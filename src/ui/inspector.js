@@ -3,7 +3,8 @@
 // "Details" expander; Full mode shows the tabs directly. Ships with a drive mirror the command bar's buttons. §8, v3.
 import { AU_KM, LIGHT_S_PER_AU, GM_SUN, auDay2ToMS2, G0_M_S2 } from '../astro/constants.js';
 import { scenicProvenance, shadowNow } from './provenance.js';
-import { orbitModelLine, orbitModelNote, orbitDoubt } from './orbitNote.js';
+import { orbitModelLine, orbitModelNote, positionNote } from './orbitNote.js';
+import { measuredWorst } from '../sim/accuracy.js';
 import { vsub, vlen } from '../astro/vec3.js';
 import { stateToElements } from '../astro/kepler.js';
 import { formatJd } from '../astro/time.js';
@@ -88,6 +89,7 @@ export function initInspector(app) {
         </div>
       </div>
       <p class="status-line" data-f="status"></p>
+      ${b ? '<div class="pos-note" data-f="position"></div>' : ''}
       ${extra ? `<p class="multi-note">+ ${extra} more selected (shift-click) — commands apply to all</p>` : ''}
       ${drive ? `<div class="insp-actions cmd-row" role="toolbar" aria-label="Ship commands">
         <button class="btn small" data-cmd="goto" title="Send to a destination and match its speed (G)">Go to</button>
@@ -187,12 +189,6 @@ export function initInspector(app) {
     return `<dt>${k}</dt><dd class="${cls}">${v}</dd>`;
   }
 
-  /** A plain warning when nobody can say well where a small body is at this date; else empty. */
-  function doubtHtml(id, jd) {
-    const why = orbitDoubt(id, jd);
-    return why ? `<span class="badge badge-warn">Position uncertain</span> <span class="muted small">${esc(why)}</span>` : '';
-  }
-
   /**
    * The place of a co-located object on a world with solid ground (brief 2.1): its latitude and longitude, or a note
    * that none has been chosen yet. Empty for everything else.
@@ -222,6 +218,7 @@ export function initInspector(app) {
     if (!getBody(id) && !o) return;
     renderBadges(s, id, o);
     renderStatus(s, id);
+    renderPosition(s, id);
     if (simple()) refreshSimple(s, id, o);
     const details = host.querySelector('details[data-f=details]');
     if (details && !details.open) return;
@@ -236,6 +233,14 @@ export function initInspector(app) {
     const st = statusOf(id, s.jd, s.ctx);
     const html = `<span class="status-dot status-${st.kind}"></span>${esc(st.text)}`;
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  }
+
+  /** One line, always in view (both looks, Simple and Full, every tab): how far this world's place can be trusted now. */
+  function renderPosition(s, id) {
+    const el = host.querySelector('[data-f=position]');
+    if (!el) return;
+    const n = positionNote(id, s.jd);
+    setHtml(el, n ? `<div class="prov-line ${n.warn ? 'prov-made' : 'prov-real'}"${n.tip ? ` title="${esc(n.tip)}"` : ''}>${esc(n.text)}</div>` : '');
   }
 
   function setHtml(el, html) {
@@ -282,7 +287,6 @@ export function initInspector(app) {
       }
     }
     if (b) html += row('Size', `${fmtKm(b.radiusKm)} radius`);
-    if (b && orbitDoubt(id, s.jd)) html += row('Certainty', doubtHtml(id, s.jd));
     if (o) html += placeRow(o, s);
     html += '</dl>';
     if (o) {
@@ -323,6 +327,7 @@ export function initInspector(app) {
     // what the Scenic look draws for this world that is not from observation (brief: mark it "illustrative")
     const prov = !o && getBody(id) && s.look === 'scenic' ? scenicProvenance(getBody(id), app.view?.scenic, s.jd) : null;
     if (prov?.illustrative) badges.push(['warn', 'Illustrative', prov.reasons.join(' ')]);
+    if (!o && positionNote(id, s.jd)?.warn) badges.push(['warn', 'Position uncertain', 'See the line that begins with “Position:”']);
     if (s.focus === id) badges.push(['plain', 'Camera follows']);
     if (s.measure && (s.measure.a === id || s.measure.b === id)) badges.push(['measure', 'Measured']);
     let html = badges.map(([k, t, tip]) => `<span class="badge badge-${k}"${tip ? ` title="${esc(tip)}"` : ''}>${esc(t)}</span>`).join('');
@@ -354,7 +359,6 @@ export function initInspector(app) {
     html += row('Position z', `${r[2].toFixed(6)} AU`, 'mono');
     html += row('From Sun', `${fmtAu(dSun)} · ${fmtMkm(dSun * AU_KM)}<br><span class="muted">signal delay ${fmtLightTime(dSun * LIGHT_S_PER_AU)}</span>`);
     html += row('Speed', `${fmtKmS(vlen(v))} <span class="muted">heliocentric</span>`);
-    if (orbitDoubt(id, s.jd)) html += row('Certainty', doubtHtml(id, s.jd));
     const parent = parentOf(id, s.ctx);
     if (parent && parent !== 'sun') {
       const ps = stateOf(parent, s.jd, s.ctx);
@@ -551,9 +555,9 @@ export function initInspector(app) {
     html += row('Orbital speed', fmtKmS(vlen(vv)));
     html += '</dl>';
     if (b?.ephem.kind === 'kepler') html += `<p class="muted small">Model: fixed Kepler elements (epoch ${formatJd(b.ephem.elements.epoch, { time: false })}).</p>`;
-    if (b?.ephem.kind === 'small') html += `<p class="muted small">${esc(orbitModelNote(b))}</p>${doubtHtml(id, s.jd)}`;
-    if (b?.ephem.kind === 'satellite') html += `<p class="muted small">Model: mean orbit fitted to JPL Horizons ${b.fit.spanYears[0]}–${b.fit.spanYears[1]} (typical error ${b.fit.rmsDeg.toFixed(2)}°, worst ${b.fit.maxDeg.toFixed(1)}° as seen from ${esc(nameOf(b.parent, s.ctx))})${b.locked ? '; locked to its rotation, so it keeps one face to its planet at any date' : ''}.</p>`;
-    if (b?.ephem.kind === 'planet' || b?.id === 'earth') html += '<p class="muted small">Model: JPL/Standish mean elements (valid 3000 BC – 3000 AD).</p>';
+    if (b?.ephem.kind === 'small') html += `<p class="muted small">${esc(orbitModelNote(b))}</p>`;
+    if (b?.ephem.kind === 'satellite') html += `<p class="muted small">Model: mean orbit fitted to JPL Horizons ${b.fit.spanYears[0]}–${b.fit.spanYears[1]} (typical error ${b.fit.rmsDeg.toFixed(2)}°, worst ${measuredWorst(id).worstDeg.toFixed(measuredWorst(id).worstDeg < 0.1 ? 2 : 1)}° as seen from ${esc(nameOf(b.parent, s.ctx))})${b.locked ? '; locked to its rotation, so it keeps one face to its planet at any date' : ''}.</p>`;
+    if (b?.ephem.kind === 'planet' || b?.id === 'earth') html += '<p class="muted small">Model: JPL/Standish mean elements (valid 3000 BC – 3000 AD).' + (measuredWorst(id) ? ` Measured against JPL Horizons from 1900 to 2300: at most ${measuredWorst(id).worstDeg.toFixed(2)}° off, seen from the Sun.` : '') + '</p>';
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   }
 

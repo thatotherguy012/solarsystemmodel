@@ -243,6 +243,7 @@ test('the inspector says what a small body follows, and warns where JPL itself i
   await show('apophis', T0);
   await expect(inspector).toContainText('Position uncertain');
   await expect(inspector).toContainText('not certain where Apophis will be after about 2106');
+  await expect(inspector.locator('[data-f="position"]')).toHaveCount(1);
   await inspector.locator('.tab[data-tab="orbit"]').click();
   await expect(inspector).toContainText('Never more than 0.02° from JPL');
   expect(problems).toEqual([]);

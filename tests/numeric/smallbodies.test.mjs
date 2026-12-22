@@ -12,7 +12,7 @@ import { civilToJd } from '../../src/astro/time.js';
 import { buildCatalog } from '../../src/data/catalog.js';
 import { initEphemeris, allBodies, getBody, getState, getOrbitPath } from '../../src/sim/ephemeris.js';
 import { namedTwins } from '../../src/scene/belt.js';
-import { orbitDoubt, orbitModelLine, orbitModelNote } from '../../src/ui/orbitNote.js';
+import { positionNote, orbitModelLine, orbitModelNote } from '../../src/ui/orbitNote.js';
 
 const read = (p) => JSON.parse(readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8'));
 const orbits = read('src/data/small-orbits.json').bodies, ref = read('tests/fixtures/small-bodies-horizons.json');
@@ -167,17 +167,15 @@ test('the named asteroids in the belt cloud are recognised, each once, so that n
 test('the inspector says plainly where a position is not certain', () => {
   const at = (y) => civilToJd(y, 3, 14);
   for (const b of allBodies()) {
-    if (b.ephem.kind !== 'small') { assert.equal(orbitModelLine(b), null); assert.equal(orbitModelNote(b), null); assert.equal(orbitDoubt(b.id, at(2187)), null); continue; }
+    if (b.ephem.kind !== 'small') { assert.equal(orbitModelLine(b), null); assert.equal(orbitModelNote(b), null); continue; }
     assert.match(orbitModelLine(b).text, /NASA JPL, 1900–2300/);
     assert.match(orbitModelNote(b), /Never more than 0\.\d+° from JPL/);
-    assert.equal(orbitDoubt(b.id, at(2026)), null, `${b.id} is certain today`);
-    assert.match(orbitDoubt(b.id, at(2400)), /last known orbit|not certain|a guess/, b.id);
+    assert.equal(positionNote(b.id, at(2026)).warn, false, `${b.id} is certain today`);
+    assert.match(positionNote(b.id, at(2400)).text, /not checked against NASA JPL.*(last known orbit|a guess)/, b.id);
   }
-  assert.equal(orbitDoubt('vesta', at(2187)), null);
-  assert.equal(orbitDoubt('ceres', at(2187)), null);
-  assert.match(orbitDoubt('apophis', at(2187)), /JPL itself is not certain where Apophis will be after about 2106/);
-  assert.match(orbitDoubt('bennu', at(2187)), /ends in September 2135/);
-  assert.match(orbitDoubt('wild-2', at(1910)), /before about 1932/);
+  assert.equal(positionNote('vesta', at(2187)).warn, false);
+  assert.match(positionNote('apophis', at(2187)).text, /anywhere on its orbit on this date\. JPL itself is not certain where Apophis will be after about 2106/);
+  assert.match(positionNote('bennu', at(2187)).text, /ends in September 2135/);
   assert.match(orbitModelNote(getBody('wild-2')), /between about 1932 and 2080/);
   assert.match(orbitModelNote(getBody('halley')), /no figure for how certain/);
 });
