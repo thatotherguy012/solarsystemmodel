@@ -317,7 +317,7 @@ export function openObjectEditor(app, id = null, prefill = null) {
     wrap.querySelector('[data-f=parent]').appendChild(picker.el);
     const presetSel = wrap.querySelector('[data-f=preset]');
     const fillPresets = () => {
-      const pole = equatorialPlane(o.parent);
+      const pole = equatorialPlane(o.parent, store.get().jd);
       const list = ORBIT_PRESETS.filter((p) => (p.parent === o.parent || p.parent === '*') && (!p.needsPole || pole) && getBody(o.parent));
       presetSel.innerHTML = list.length ? list.map((p) => `<option value="${p.id}">${esc(p.label)}</option>`).join('') : '<option value="">(none for this parent)</option>';
     };
@@ -332,7 +332,7 @@ export function openObjectEditor(app, id = null, prefill = null) {
       o.altKm = String(+(a - R).toFixed(3));
       o.e = '0';
       o.wDeg = '0';
-      const pole = p.equatorial ? equatorialPlane(o.parent) : null;
+      const pole = p.equatorial ? equatorialPlane(o.parent, store.get().jd) : null;
       o.iDeg = pole ? (pole.i / DEG).toFixed(4) : '0';
       o.omDeg = pole ? (pole.om / DEG).toFixed(4) : '0';
       renderKind();

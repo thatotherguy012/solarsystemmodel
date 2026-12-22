@@ -5,6 +5,8 @@ import { vadd, vsub, vscale, vcross, vnorm } from '../astro/vec3.js';
 import { elementsToState, stateToElements, solveKeplerElliptic, perifocalToReference, orbitPath, meanMotion } from '../astro/kepler.js';
 import { planetState, planetElementsAt, earthState, moonGeocentric, equatorialToEcliptic, PLANET_ELEMENTS } from '../astro/planets.js';
 import { soiRadius } from '../astro/nbody.js';
+import { poleDirection, bodyFrame } from '../astro/rotation.js';
+import { J2000_JD } from '../astro/constants.js';
 
 /** @type {Map<string, import('../data/catalog.js').BodyDescriptor>} */
 const bodies = new Map();
@@ -242,18 +244,35 @@ export function getOrbitPath(id, jd, segments = 720) {
 }
 
 /**
- * Inclination and node (radians, ecliptic J2000) of a body's equatorial plane, from its IAU pole.
- * Used for "equatorial" orbit presets (e.g. geostationary). Returns null when the pole is unknown.
+ * Inclination and node (radians, ecliptic J2000) of a body's equatorial plane at `jd`, from its spin pole: the
+ * full IAU model of src/astro/rotation.js (time-dependent: Mars's pole moves 1.5 degrees between 2000 and 2026),
+ * or the catalog's fixed pole for a body the kernel does not cover. Used for "equatorial" orbit presets (e.g.
+ * geostationary, areostationary). Returns null when the pole is unknown.
  */
-export function equatorialPlane(id) {
+export function equatorialPlane(id, jd = J2000_JD) {
   const b = bodies.get(id);
-  if (!b || !b.pole) return null;
-  const ra = b.pole.ra * DEG, dec = b.pole.dec * DEG;
-  const p = equatorialToEcliptic([Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)]);
+  if (!b) return null;
+  let p = poleDirection(id, jd);
+  if (!p) {
+    if (!b.pole) return null;
+    const ra = b.pole.ra * DEG, dec = b.pole.dec * DEG;
+    p = equatorialToEcliptic([Math.cos(dec) * Math.cos(ra), Math.cos(dec) * Math.sin(ra), Math.sin(dec)]);
+  }
   const i = Math.acos(Math.max(-1, Math.min(1, p[2])));
   let om = Math.atan2(p[0], -p[1]);
   if (om < 0) om += 2 * Math.PI;
   return { i, om, pole: p };
+}
+
+/**
+ * Axes of a natural body at `jd` (ecliptic J2000): z = spin pole, x = prime meridian, y = 90 degrees east; see
+ * src/astro/rotation.js. Bodies without an IAU model get a stable made-up orientation turning at their catalog spin
+ * period, flagged `illustrative`. Returns null for unknown ids.
+ */
+export function getBodyFrame(id, jd) {
+  const b = bodies.get(id);
+  if (!b) return null;
+  return bodyFrame(id, jd, { periodHours: b.rotationHours ?? null });
 }
 
 /** Clear all memoized states (e.g. after the catalog changes). */

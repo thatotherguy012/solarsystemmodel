@@ -17,7 +17,21 @@ const REPAIRED_MOONS = new Set(Object.entries(baseline.bodies).filter(([id, b]) 
  * Allowed differences. `match(path)` selects leaves; `ok(a, b, path)` (optional) bounds the size of the change.
  * Rules are added by the commit that makes the repair, so an empty list means "nothing may differ".
  */
-export const ALLOWED = [];
+export const ALLOWED = [
+  // Task 0.2: equatorialPlane() now uses the time-dependent IAU pole (full model at the date) instead of the
+  // catalog's constant terms. Measured change of direction at 2026-12-22: Mars 1.58 deg (the fault in the brief),
+  // Moon 3.05 (18.6-year precession of the lunar pole), Neptune 0.51, Earth 0.15 (26 years of precession),
+  // Mercury / Jupiter / Saturn under 0.005, Sun / Venus / Uranus / Pluto none.
+  {
+    name: 'time-dependent poles (task 0.2)',
+    match: (p) => /^\/poles\/[^/]+\/\d$/.test(p),
+    ok: (x, y, p) => Math.abs(x - y) <= Math.sin((POLE_BOUND_DEG[p.split('/')[2]] ?? 0.01) * Math.PI / 180),
+  },
+  // Task 0.2: bodies that had no pole in v0.3.0 now have one (IAU model, or a published pole for Haumea).
+  { name: 'poles for bodies that had none (task 0.2)', match: (p) => /^\/poles\/[^/]+$/.test(p), ok: (x, y) => x === '(missing)' && y === '(present)' },
+];
+/** Largest allowed change of a pole direction, degrees (see above). */
+const POLE_BOUND_DEG = { mars: 1.7, moon: 3.2, neptune: 0.6, earth: 0.2 };
 
 test('snapshot matches the v0.3.0 baseline except for the listed repairs', () => {
   const { takenFrom, takenAt, ...ref } = baseline;

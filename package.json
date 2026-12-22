@@ -13,12 +13,14 @@
     "test:numeric": "node --test tests/numeric/",
     "test:e2e": "npm run build:test && playwright test",
     "build:test": "vite build --config vite.standalone.config.js --outDir .test-build/standalone --logLevel warn",
-    "validate": "node scripts/validate-astro.mjs && node scripts/validate-nbody.mjs && node scripts/validate-maneuver.mjs && node scripts/validate-porkchop.mjs",
+    "validate": "node scripts/validate-astro.mjs && node scripts/validate-nbody.mjs && node scripts/validate-maneuver.mjs && node scripts/validate-porkchop.mjs && node scripts/validate-rotation.mjs",
     "validate:nbody": "node scripts/validate-nbody.mjs",
     "validate:maneuver": "node scripts/validate-maneuver.mjs",
     "validate:porkchop": "node scripts/validate-porkchop.mjs",
     "fetch-data": "node scripts/fetch-data.mjs",
-    "fetch-belt": "node scripts/fetch-belt.mjs"
+    "fetch-belt": "node scripts/fetch-belt.mjs",
+    "validate:rotation": "node scripts/validate-rotation.mjs",
+    "fetch-rotation": "node scripts/fetch-rotation.mjs"
   },
   "dependencies": {
     "three": "^0.186.1"

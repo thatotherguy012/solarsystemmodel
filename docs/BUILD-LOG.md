@@ -47,3 +47,47 @@ Newest entries are at the bottom of each stage.
   1.5 MB rebuilt file. At every gate the real `standalone/SolarSystem.html` is rebuilt and the file tests are run
   against it (`SSM_FILE=standalone/SolarSystem.html`).
 - Result at this point: validate 4/4 scripts, numeric 2/2, e2e 14/14 (7 flows x 2 targets).
+
+### 0.2 Rotation data
+
+- `scripts/fetch-rotation.mjs` (`npm run fetch-rotation`) downloads NAIF `pck00011.tpc` and writes
+  `src/data/rotation.json`: pole, prime meridian, periodic terms and triaxial radii for 47 catalog bodies
+  (Sun, planets, Pluto, the Moon, 24 other moons, Ceres, Pallas, Vesta, Lutetia, 52 Europa, Eros, Davida, Ida,
+  Gaspra, Itokawa, and comets Borrelly, Churyumov-Gerasimenko, Tempel 1) plus 7 systems of periodic angles
+  (Mars's are quadratic in time). The raw kernel is cached in `.cache/naif/` (git-ignored).
+- `src/astro/rotation.js`: `bodyFrame(id, jd)` returns the body's x (prime meridian), y, z (pole) axes in the
+  app's ecliptic frame; helpers `lonLatToDirection`, `directionToLonLat`, `localAxes`, `toWestLon`,
+  `fromWestLon`, `planetographicLat`, `planetocentricLat`, `poleDirection`, `iauAngles`. Longitude is east
+  positive and latitude planetocentric inside the app.
+- **Time scales.** The app's date is UTC; the models run on TDB = UTC + 69.184 s (constant: the app has no
+  leap-second table).
+- **Decision: Earth does not use the kernel's Earth model.** The kernel's `BODY399_PM` is a low-precision fit in
+  TDB days. Earth's turning is what UT measures, so Earth uses IAU 1976 precession for the pole and Greenwich mean
+  sidereal time of UT for the meridian (W = GMST - 90 deg - z). Check: the Sun is 0.35 deg east of the Greenwich
+  meridian at 12:00 UT on 2026-12-22 (equation of time +1.4 min), sub-solar latitude -23.433 deg.
+- **Bodies the kernel does not cover.** Himalia, Hyperion, Nereid, Nix, Hydra and Haumea have published spin
+  periods (sources stored in `rotation.json`, `supplement`); Haumea also has a published pole (its ring pole).
+  They, and every small body with only a catalog spin period, get a stable made-up orientation
+  (`illustrative: true`): pole within 30 degrees of ecliptic north in a direction derived from the id, meridian
+  turning at the known period. Hyperion tumbles chaotically; its steady 13-day turn is a placeholder.
+- `equatorialPlane(id, jd)` now takes the date and uses the full model, which corrects the Mars
+  "Areostationary" and other equatorial presets. `getBodyFrame(id, jd)` in `src/sim/ephemeris.js` is the
+  catalog-aware entry point.
+- **Appendix A result** (`scripts/validate-rotation.mjs`, part of `npm run validate`), worst error of
+  sub-observer and sub-solar longitude and latitude against the JPL values, tolerance 0.15 deg:
+
+  | Body | Worst error |
+  |---|---|
+  | Mars | 0.018 deg |
+  | Jupiter | 0.008 deg |
+  | Saturn | 0.053 deg |
+  | Uranus | 0.106 deg |
+  | Moon (first time this method was tried on it) | 0.014 deg |
+  | Europa seen from Jupiter | 150 deg: pending task 0.3, as the brief predicted |
+
+- **Wider than the brief said: more poles than Mars's moved.** The brief lists "the Mars pole" as an expected
+  difference. Using the time-dependent pole moves every pole that has time terms. Measured change of direction
+  at 2026-12-22 against the v0.3.0 constants: Mars 1.58 deg, Moon 3.05 deg (the lunar pole circles the ecliptic
+  pole every 18.6 years; the old constant was one instant of that), Neptune 0.51 deg, Earth 0.15 deg (26 years
+  of precession), Mercury, Jupiter and Saturn under 0.005 deg, the rest none. All are corrections. The baseline
+  test allows exactly these, each with its own bound, and nothing else.
