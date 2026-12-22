@@ -2,6 +2,7 @@
 // open, search, select, focus, play time, add a ship, send it to Mars, undo, export, import,
 // situation report, light-lag view. (Brief §4, task 0.1.)
 import { readFileSync, writeFileSync } from 'node:fs';
+import sharp from 'sharp';
 import { test, expect, reloadApp, state, objectByName, toast } from './helpers.js';
 import { civilToJd } from '../../src/astro/time.js';
 
@@ -15,21 +16,13 @@ test('opens with the example scenario and draws the scene', async ({ app }) => {
   // the renderer produced screen items for the planets
   const planets = await app.evaluate(() => window.__ssm.app.view.items.filter((i) => ['earth', 'mars', 'jupiter'].includes(i.id)).length);
   expect(planets).toBe(3);
-  // the canvas is not blank: some pixel differs from the background
-  const lit = await app.evaluate(() => {
-    const c = document.querySelector('canvas.gl-canvas');
-    const probe = document.createElement('canvas');
-    probe.width = 200; probe.height = 120;
-    const g = probe.getContext('2d');
-    return new Promise((res) => requestAnimationFrame(() => {
-      g.drawImage(c, 0, 0, probe.width, probe.height);
-      const d = g.getImageData(0, 0, probe.width, probe.height).data;
-      let n = 0;
-      for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 90) n++;
-      res(n);
-    }));
-  });
-  expect(lit).toBeGreaterThan(5);
+  // the canvas is not blank: the Sun's glow and the planets' markers are brighter than the background
+  const box = await app.locator('canvas.gl-canvas').boundingBox();
+  const png = await app.screenshot({ clip: box });
+  const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  let lit = 0;
+  for (let i = 0; i < data.length; i += info.channels) if (data[i] + data[i + 1] + data[i + 2] > 240) lit++;
+  expect(lit).toBeGreaterThan(20);
 });
 
 test('search, select and focus', async ({ app }) => {

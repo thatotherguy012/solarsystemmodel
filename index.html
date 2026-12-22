@@ -89,6 +89,13 @@
               <button role="menuitemcheckbox" data-toggle="grid" aria-checked="true">Ecliptic grid</button>
               <button role="menuitemcheckbox" data-toggle="kirkwood" aria-checked="false">Kirkwood gaps (belt)</button>
               <button role="menuitemcheckbox" data-toggle="beltMean" aria-checked="false" title="Draw each asteroid at its average distance from the Sun (semi-major axis): the resonance gaps then show clearly">Belt at average distance (shows the gaps)</button>
+              <hr class="scenic-only" />
+              <button class="scenic-only" role="menuitemcheckbox" data-sunlight aria-checked="false" title="Off: the view is exposed for whatever you look at, so Neptune is as easy to see as Earth. On: one fixed exposure, set for Earth, so the outer system is as dim as it really is.">True sunlight (as dim as it really is)</button>
+              <div class="menu-label scenic-only">Scenic quality</div>
+              <button class="scenic-only" role="menuitemradio" data-quality="auto" aria-checked="true" title="Chosen from your graphics card, and lowered if the view becomes slow">Automatic</button>
+              <button class="scenic-only" role="menuitemradio" data-quality="low" aria-checked="false" title="2K maps, fewest samples: for integrated graphics">Low</button>
+              <button class="scenic-only" role="menuitemradio" data-quality="medium" aria-checked="false" title="Maps up to 4K">Medium</button>
+              <button class="scenic-only" role="menuitemradio" data-quality="high" aria-checked="false" title="Maps up to 8K, full pixel density">High</button>
             </div>
           </div>
           <div id="follow-pill" class="follow-pill" title="The camera follows this object through time">

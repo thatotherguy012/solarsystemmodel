@@ -9,6 +9,7 @@ import { getBody, hasBody } from '../sim/ephemeris.js';
 import { positionOf, routePhase, existsAt } from '../sim/custom.js';
 import { createBodies, largestMoonOrbitAu } from './bodies.js';
 import { createScenic } from './scenic/index.js';
+import { QUALITY, pickQuality, createQualityGovernor } from './scenic/quality.js';
 import { createCustomObjects } from './customObjects.js';
 import { createGrid } from './grid.js';
 import { createStarfield } from './starfield.js';
@@ -72,6 +73,11 @@ export function createRenderer(container, opts) {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#03050a');
+
+  // ---- render on demand (brief task 1.10): when time is paused and nothing moves, nothing is redrawn.
+  // `dirty` counts frames still owed; anything that changes the picture calls invalidate().
+  let dirty = 4;
+  const invalidate = (frames = 2) => { if (frames > dirty) dirty = frames; };
   const camera = new THREE.PerspectiveCamera(FOV, 1, 1e-7, 1e7);
   camera.up.set(0, 0, 1);
   camera.position.set(0, -3.5 * Math.cos(35 * Math.PI / 180), 3.5 * Math.sin(35 * Math.PI / 180));
@@ -95,10 +101,28 @@ export function createRenderer(container, opts) {
 
   const starfield = createStarfield(scene);
   const grid = createGrid(scene);
-  const belt = createBelt(scene);
+  const belt = createBelt(scene, () => invalidate());
   const bodies = createBodies(scene, { onLabelCreated: opts.onLabelCreated });
   // The Scenic look: worlds at true size with real light (src/scene/scenic). It draws nothing in the Chart look.
-  const scenic = createScenic({ scene, renderer, bodies });
+  const scenic = createScenic({ scene, renderer, bodies, invalidate });
+  // Quality of the Scenic look: the user's choice, or an automatic pick from the graphics card with a governor that
+  // steps down if frames are slow. The Chart look always draws as before.
+  const glInfo = renderer.getContext().getExtension('WEBGL_debug_renderer_info');
+  const gpuName = glInfo ? String(renderer.getContext().getParameter(glInfo.UNMASKED_RENDERER_WEBGL)) : '';
+  const governor = createQualityGovernor(pickQuality(gpuName));
+  const basePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+  let appliedQuality = '';
+  function applyQuality(s) {
+    const level = s.quality === 'auto' ? governor.level : s.quality;
+    const key = `${s.look}|${level}`;
+    if (key === appliedQuality) return;
+    appliedQuality = key;
+    const q = QUALITY[level] ?? QUALITY.medium;
+    scenic.setQuality(q);
+    const ratio = s.look === 'scenic' ? Math.min(window.devicePixelRatio || 1, q.pixelRatio) : basePixelRatio;
+    if (renderer.getPixelRatio() !== ratio) { renderer.setPixelRatio(ratio); renderer.setSize(width, height, false); }
+    invalidate();
+  }
   const BG = { chart: new THREE.Color('#03050a'), scenic: new THREE.Color('#000000') };
   const custom = createCustomObjects(scene, { onLabelCreated: opts.onLabelCreated });
   const measure = createMeasure(scene);
@@ -124,6 +148,7 @@ export function createRenderer(container, opts) {
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     pxPerRad = (height / 2) / Math.tan((FOV * Math.PI) / 360);
+    invalidate();
   }
   new ResizeObserver(resize).observe(container);
   resize();
@@ -169,6 +194,7 @@ export function createRenderer(container, opts) {
   }
 
   store.subscribe((s, changed) => {
+    invalidate();
     if (changed.includes('focus') && s.focus !== displayedFocus) {
       moveCamera({ id: s.focus, distance: focusDistanceFor(s.focus, s.jd, s.ctx) });
     }
@@ -345,6 +371,13 @@ export function createRenderer(container, opts) {
   let selectedLabelId = null;
   const infoListeners = new Set();
 
+  // Anything the user does may change the picture in ways the store does not see (a chip that keeps its own state,
+  // a tooltip-driven preview): owe a few frames after every interaction. Cheap, and it makes missed redraws impossible.
+  for (const type of ['pointerdown', 'pointerup', 'keydown', 'keyup', 'click', 'input', 'change', 'wheel']) {
+    document.addEventListener(type, () => invalidate(3), { capture: true, passive: true });
+  }
+  const perf = { rendered: 0, skipped: 0, lastRenderT: 0, wasRendered: false, heartbeatT: 0 };
+
   function frame() {
     const now = performance.now();
     const dt = (now - lastT) / 1000;
@@ -352,6 +385,25 @@ export function createRenderer(container, opts) {
     tick(dt);
     const s = store.get();
     const { jd, ctx } = s;
+    // keep the camera outside the focused body
+    const fb = getBody(displayedFocus);
+    controls.minDistance = Math.max(2e-7, fb ? (fb.radiusKm / AU_KM) * 1.15 : 2e-7);
+    // drag inertia and wheel zoom are applied here; true while the camera is still moving
+    const moved = transition ? true : controls.update();
+    // a safety frame once a second, in case something changed the picture without telling anyone
+    if (now - perf.heartbeatT > 1000) { perf.heartbeatT = now; invalidate(1); }
+    if (!(s.playing || moved || dirty > 0 || scenic.busy())) {
+      perf.skipped++;
+      perf.wasRendered = false;
+      requestAnimationFrame(frame);
+      return;
+    }
+    if (dirty > 0) dirty--;
+    applyQuality(s);
+    if (s.look === 'scenic' && s.quality === 'auto' && governor.sample(now - perf.lastRenderT, perf.wasRendered)) applyQuality(s);
+    perf.lastRenderT = now;
+    perf.wasRendered = true;
+    perf.rendered++;
 
     // camera transition (focus offset tween + distance/direction tween + pan offset back to the focus)
     let F;
@@ -369,11 +421,7 @@ export function createRenderer(container, opts) {
       F = worldPos(displayedFocus, jd, ctx);
     }
     lastF = F;
-    // keep the camera outside the focused body
-    const fb = getBody(displayedFocus);
-    controls.minDistance = Math.max(2e-7, fb ? (fb.radiusKm / AU_KM) * 1.15 : 2e-7);
-    if (!transition) controls.update();
-    else camera.lookAt(controls.target);
+    if (transition) camera.lookAt(controls.target);
     camera.updateMatrixWorld();
 
     sunLight.position.set(-F[0], -F[1], -F[2]);
@@ -440,11 +488,11 @@ export function createRenderer(container, opts) {
     /** Subscribe to per-frame camera info ({distance, focus, jd, panned, F}). */
     onFrame(fn) { infoListeners.add(fn); return () => infoListeners.delete(fn); },
     /** Re-sync custom-object visuals (e.g. after a bulk import). */
-    syncCustom() { const s = store.get(); custom.sync(s.objects, s.ctx); },
+    syncCustom() { const s = store.get(); custom.sync(s.objects, s.ctx); invalidate(); },
     /** Redraw route paths whose N-body trajectories have arrived since they were built. */
-    refreshPaths() { custom.refreshPaths(store.get().ctx); },
+    refreshPaths() { custom.refreshPaths(store.get().ctx); invalidate(); },
     /** Command preview: heliocentric polylines and an optional target marker (see preview.js). */
-    setPreview(p) { preview.set(p); },
+    setPreview(p) { preview.set(p); invalidate(); },
     showTip,
     eclipticPointAt,
     /** Re-run hover handling for the last pointer position (e.g. when targeting starts). */
@@ -455,6 +503,10 @@ export function createRenderer(container, opts) {
     /** The Scenic look's module (maps, plugins, debug read-outs). */
     get scenic() { return scenic; },
     get renderer() { return renderer; },
+    /** Ask for the view to be redrawn (it is only redrawn when something changes). */
+    invalidate,
+    /** Frames drawn and skipped so far, the average frame time while drawing, the graphics card and the quality in use. */
+    perf: () => ({ rendered: perf.rendered, skipped: perf.skipped, frameMs: governor.frameMs, gpu: gpuName, quality: appliedQuality.split('|')[1], autoPick: pickQuality(gpuName) }),
     get controls() { return controls; },
     get items() { return lastItems; },
     existsAt,

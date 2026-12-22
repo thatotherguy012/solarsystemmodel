@@ -52,6 +52,8 @@ test.describe('missing map', () => {
 // the browser itself logs one line for the file that is not there; the app must not add anything to it
 test.use({ allowConsole: [/ERR_FILE_NOT_FOUND/] });
 test('maps sharpen as the camera approaches, and a missing map falls back quietly', async ({ app }) => {
+  // the test browser's software renderer gets Low quality (2K maps only) by default: ask for High
+  await app.evaluate(() => window.__ssm.store.set({ quality: 'high' }));
   // from far away: the smallest level only
   await lookAtSurface(app, 'mars', 0, 0, { jd: JD, radii: 30 });
   let levels = await app.evaluate(() => window.__ssm.app.view.scenic.maps.stats());
@@ -73,6 +75,7 @@ test('maps sharpen as the camera approaches, and a missing map falls back quietl
 });
 
 test('never more than three of the largest maps in graphics memory', async ({ app }) => {
+  await app.evaluate(() => window.__ssm.store.set({ quality: 'high' }));
   // visit five mapped worlds close up, one after another: each wants its largest map
   for (const body of ['mars', 'moon', 'io', 'europa', 'ganymede', 'callisto']) {
     await lookAtSurface(app, body, 0, 0, { jd: JD, radii: 1.3 });
@@ -80,4 +83,15 @@ test('never more than three of the largest maps in graphics memory', async ({ ap
     expect((await debug(app)).maps.big, `after visiting ${body}`).toBeLessThanOrEqual(3);
   }
   expect((await debug(app)).maps.big).toBe(3);
+});
+
+test('Low quality keeps to the smallest maps', async ({ app }) => {
+  // the software renderer of the test browser is picked as Low automatically
+  const perf = await app.evaluate(() => window.__ssm.app.view.perf());
+  expect(perf.autoPick).toBe('low');
+  await lookAtSurface(app, 'mars', 0, 0, { jd: JD, radii: 1.3 });
+  await app.waitForTimeout(500);
+  const m = (await debug(app)).maps;
+  expect(m.big).toBe(0);
+  expect(m.ready).toBe(1);
 });

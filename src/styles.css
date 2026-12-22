@@ -447,3 +447,8 @@ details.advanced.flat > summary { display: none; }
 .look-switch button { padding: 5px 11px; font-weight: 600; }
 /* the marker-size slider only means something in the Chart look (Scenic draws true sizes) */
 #app[data-look='scenic'] .marker-size { display: none; }
+/* View-menu items that only apply to the Scenic look */
+#app:not([data-look='scenic']) .scenic-only { display: none; }
+.menu-pop .menu-label { padding: 6px 12px 2px; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3, #7f8896); }
+.menu-pop [role='menuitemradio'][aria-checked='true']::before { content: '● '; color: var(--accent); }
+.menu-pop [role='menuitemradio'][aria-checked='false']::before { content: '○ '; opacity: 0.5; }

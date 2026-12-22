@@ -1,6 +1,6 @@
 // Top bar (scenario name, search, + Add, Scenario ▾, Tools ▾, Simple / Full switch, Help) and the view toolbar over
 // the canvas (visibility chips, marker size, View menu with the rarely used layers, "Following: X" pill, first-run tip).
-import { store, setDetail, setLook, setToggle, effectiveToggles } from '../sim/store.js';
+import { store, setDetail, setLook, setToggle, effectiveToggles, setQuality, setSunlight } from '../sim/store.js';
 import { nameOf } from '../sim/custom.js';
 
 const CHIPS = [
@@ -114,6 +114,12 @@ export function initTopbar(app) {
       setToggle(tg.dataset.toggle, !effectiveToggles()[tg.dataset.toggle]);
       return; // keep the menu open for further toggles
     }
+    const q = ev.target.closest('button[data-quality]');
+    if (q) { setQuality(q.dataset.quality); return; }
+    if (ev.target.closest('button[data-sunlight]')) {
+      setSunlight(store.get().sunlight === 'true' ? 'auto' : 'true');
+      return;
+    }
     const b = ev.target.closest('button[data-view]');
     if (!b) return;
     app.view.setView(b.dataset.view);
@@ -142,6 +148,9 @@ export function initTopbar(app) {
     const t = effectiveToggles();
     for (const b of chips.children) b.setAttribute('aria-pressed', String(!!t[b.dataset.key]));
     for (const b of $('view-menu').querySelectorAll('[data-toggle]')) b.setAttribute('aria-checked', String(!!t[b.dataset.toggle]));
+    const st = store.get();
+    for (const b of $('view-menu').querySelectorAll('[data-quality]')) b.setAttribute('aria-checked', String(b.dataset.quality === st.quality));
+    $('view-menu').querySelector('[data-sunlight]')?.setAttribute('aria-checked', String(st.sunlight === 'true'));
   };
   renderToggles();
 
@@ -209,7 +218,7 @@ export function initTopbar(app) {
 
   store.subscribe((s, changed) => {
     if (changed.includes('scenarioName')) renderName();
-    if (changed.includes('toggles') || changed.includes('scenicToggles') || changed.includes('look')) renderToggles();
+    if (['toggles', 'scenicToggles', 'look', 'quality', 'sunlight'].some((k) => changed.includes(k))) renderToggles();
     if (changed.includes('look')) renderLook();
     if (changed.includes('markerPx')) renderSlider();
     if (changed.includes('detail')) renderDetail();

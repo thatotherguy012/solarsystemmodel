@@ -26,7 +26,7 @@ const HOVER_PX = 6;
  * @returns {{update:(fc:Object)=>void, pickAt:(x:number, y:number)=>{name:string, a:number, H:number, zone:string}|null,
  *   ready:()=>boolean, count:()=>number}}
  */
-export function createBelt(scene) {
+export function createBelt(scene, onLoaded = null) {
   const group = new THREE.Group();
   group.name = 'belt';
   scene.add(group);
@@ -119,6 +119,7 @@ export function createBelt(scene) {
     group.add(points);
     helio.arr = new Float64Array(n * 3);
     loaded = true;
+    onLoaded?.();
     lastJd = NaN;
   }
 

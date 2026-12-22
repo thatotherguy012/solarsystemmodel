@@ -227,6 +227,8 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
     /** Register a feature module: { name, update(fc, ctx), setVisible?(on) }. */
     use(plugin) { plugins.push(plugin); plugin.setVisible?.(group.visible); return plugin; },
     plugins,
+    /** True while something is still arriving or settling (maps loading, exposure adapting): keep redrawing. */
+    busy: () => group.visible && (maps.stats().pending > 0 || plugins.some((p) => p.busy?.())),
     /** Quality level: { name, maxLevel (0 = 2K, 1 = 4K, 2 = 8K), ... }. */
     setQuality(q) { quality = { ...quality, ...q }; maps.setMaxLevel(quality.maxLevel); },
     /** For tests: which worlds are drawn as discs, the map statistics, the heliocentric position of a body. */

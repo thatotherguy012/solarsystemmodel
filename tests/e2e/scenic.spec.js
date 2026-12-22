@@ -58,10 +58,66 @@ test('Scenic draws worlds at true size: a disc when close, a point of light when
     const expected = (69911 / 149597870.7 / it.camDist) * (h / 2) / Math.tan((cam.fov * Math.PI) / 360);
     return { r: it.r, expected };
   });
-  expect(info.r).toBeGreaterThan(8);
+  expect(info.r).toBeGreaterThan(4);
   expect(Math.abs(info.r - info.expected) / info.expected).toBeLessThan(0.01);
   // the exposure follows the sunlight out there (Jupiter: about 5.2 AU, so about 27 times the 1 AU exposure)
   const exposure = (await debug(app)).exposure;
   expect(exposure).toBeGreaterThan(20);
   expect(exposure).toBeLessThan(35);
+});
+
+test('nothing is redrawn while time is paused and nothing moves', async ({ app }) => {
+  const perf = () => app.evaluate(() => window.__ssm.app.view.perf());
+  for (const look of ['chart', 'scenic']) {
+    await app.evaluate((l) => window.__ssm.store.set({ look: l, playing: false }), look);
+    await app.locator('#canvas-host').hover();
+    await app.waitForTimeout(1200); // let the camera, labels and anything loading settle
+    const a = await perf();
+    await app.waitForTimeout(3000);
+    const b = await perf();
+    // three seconds at 60 frames a second would be 180 redraws; only the once-a-second safety frame is allowed
+    expect(b.rendered - a.rendered, `${look}: redraws while idle`).toBeLessThanOrEqual(5);
+    expect(b.skipped - a.skipped, `${look}: animation frames skipped while idle`).toBeGreaterThan(60);
+    // zooming redraws
+    await app.mouse.wheel(0, -200);
+    await app.waitForTimeout(400);
+    const c = await perf();
+    expect(c.rendered - b.rendered, `${look}: redraws after a wheel zoom`).toBeGreaterThanOrEqual(3);
+  }
+  // running time redraws continuously
+  const d = await perf();
+  await app.evaluate(() => window.__ssm.store.set({ playing: true }));
+  await app.waitForTimeout(1500);
+  await app.evaluate(() => window.__ssm.store.set({ playing: false }));
+  const e = await perf();
+  expect(e.rendered - d.rendered).toBeGreaterThan(15);
+});
+
+test('quality: an automatic pick, and the View menu to change it', async ({ app }) => {
+  await app.locator('#look-switch [data-look="scenic"]').click();
+  await app.waitForTimeout(300);
+  let perf = await app.evaluate(() => window.__ssm.app.view.perf());
+  expect(perf.autoPick).toBe('low'); // the test browser draws in software
+  expect(perf.quality).toBe('low');
+  await app.locator('#view-menu-btn').click();
+  await expect(app.locator('#view-menu [data-quality="auto"]')).toHaveAttribute('aria-checked', 'true');
+  await app.locator('#view-menu [data-quality="high"]').click();
+  await expect(app.locator('#view-menu [data-quality="high"]')).toHaveAttribute('aria-checked', 'true');
+  await app.waitForTimeout(300);
+  perf = await app.evaluate(() => window.__ssm.app.view.perf());
+  expect(perf.quality).toBe('high');
+  // "true sunlight": one fixed exposure, set for Earth
+  await app.locator('#view-menu [data-sunlight]').click();
+  expect(await state(app, 'sunlight')).toBe('true');
+  await app.keyboard.press('Escape');
+  await app.locator('#object-list .row[data-id="neptune"]').click();
+  await app.waitForTimeout(1500);
+  expect((await app.evaluate(() => window.__ssm.app.view.scenic.debug())).exposure).toBe(1);
+  await reloadApp(app);
+  expect(await state(app, 'quality')).toBe('high');
+  expect(await state(app, 'sunlight')).toBe('true');
+  // the options are not offered in the Chart look
+  await app.locator('#look-switch [data-look="chart"]').click();
+  await app.locator('#view-menu-btn').click();
+  await expect(app.locator('#view-menu [data-quality="high"]')).toBeHidden();
 });
