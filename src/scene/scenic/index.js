@@ -32,6 +32,7 @@ import { createSky } from './sky.js';
 import { createRings } from './rings.js';
 import { createExposure } from './exposure.js';
 import { createSun } from './sun.js';
+import { createAtmospheres } from './atmosphere.js';
 
 /** Below this apparent radius (pixels) a world is drawn as a point of light instead of a disc. */
 export const DISC_MIN_PX = 1.4;
@@ -122,7 +123,8 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
   const exposure = createExposure();
   const sun = createSun({ maps, exposure });
   // draw order: sky (-1000), points of light (1), rings (2), atmospheres (3), the Sun's glare (1000)
-  const plugins = [sky, createRings({ maps }), sun];
+  const atmospheres = createAtmospheres();
+  const plugins = [sky, createRings({ maps }), sun, atmospheres];
   let quality = { name: 'high', maxLevel: 2 };
 
   /**
@@ -262,6 +264,7 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
       glareDim: shared.uGlareDim.value, exposureState: { ...exposure.state, sun: { ...exposure.state.sun } }, sun: sun.debug(),
     }),
     sun,
+    atmospheres,
     positionOf: (id, jd) => getPosition(id, jd),
   };
 }
