@@ -197,3 +197,15 @@ Newest entries are at the bottom of each stage.
 - **Not done:** masses for these seven. SBDB has no GM for them, so the app still estimates mass from size at
   2000 kg/m3. With the corrected sizes that estimate is now reasonable (Haumea 4.3e21 kg against a measured
   4.0e21 kg) where before it was over 30 times too large for Eris.
+
+### Gate 0 (2026-12-22)
+
+- `npm test`: validate 6/6 scripts (astro, N-body, maneuver, porkchop, rotation, moons), numeric 8/8,
+  end-to-end 18/18 (9 tests x dev server and file opened from disk).
+- Appendix A: all twelve rows pass (worst planet row 0.106 deg, Uranus; Europa from Jupiter 0.021 deg).
+- Differences from the v0.3.0 fixture, from the baseline test's own output: 839 moon position and velocity
+  values (28 moons x 5 dates), 7 dwarf-planet radii, 21 pole components that moved, 37 bodies that gained a
+  pole. Nothing else: every planet, small body, the Moon, all four legs of the example scenario and the
+  launch-window grid are identical to v0.3.0. No leg of the example scenario touches a repaired moon.
+- Light edition rebuilt: `standalone/SolarSystem.html`, 1,538,009 bytes (1.54 MB; limit 3 MB). The nine
+  from-disk tests pass against that exact file.
