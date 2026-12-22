@@ -14,6 +14,7 @@
     "test": "npm run validate && npm run test:numeric && npm run test:e2e",
     "test:numeric": "node --test tests/numeric/",
     "test:e2e": "npm run build:test && playwright test",
+    "test:real": "playwright test --config playwright.real.config.js",
     "build:test": "node scripts/build-edition.mjs --edition light --out .test-build/standalone --quiet && node scripts/maps/make-test-maps.mjs && node scripts/build-edition.mjs --edition full --out .test-build/full --quiet",
     "validate": "node scripts/validate-astro.mjs && node scripts/validate-nbody.mjs && node scripts/validate-maneuver.mjs && node scripts/validate-porkchop.mjs && node scripts/validate-rotation.mjs && node scripts/validate-moons.mjs",
     "validate:nbody": "node scripts/validate-nbody.mjs",

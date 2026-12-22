@@ -1,0 +1,234 @@
+// The delivered full edition, as its owner opens it: real maps, Edge, the real graphics card, 125 % scaling.
+// Run with `npm run test:real` (see playwright.real.config.js). Every test here exists because the ordinary tests,
+// on synthetic maps and a software renderer, passed while the real thing looked broken or did not work as told.
+import { existsSync } from 'node:fs';
+import { test, expect, state, pixelAt, lookAtSurface, settle, drawnLines, selectObject, cameraAtRest } from '../e2e/helpers.js';
+import { civilToJd } from '../../src/astro/time.js';
+
+test.beforeEach(({}, testInfo) => {
+  test.skip(!existsSync(testInfo.project.metadata.file), 'the full edition has not been built on this computer (npm run maps, npm run build:full)');
+});
+
+const JD = civilToJd(2026, 12, 22);
+const debug = (page) => page.evaluate(() => window.__ssm.app.view.scenic.debug());
+const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+
+test('it runs on the real graphics card at 125 % scaling', async ({ app }) => {
+  const info = await app.evaluate(() => {
+    const gl = document.querySelector('canvas.gl-canvas').getContext('webgl2');
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    return { dpr: window.devicePixelRatio, renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '' };
+  });
+  expect(info.dpr).toBe(1.25);
+  expect(info.renderer, 'a real graphics card, not the software renderer').not.toMatch(/SwiftShader|llvmpipe|Basic Render/i);
+});
+
+test('first sight: Scenic, no loose lines, a note that says why, the Sun on screen', async ({ app }) => {
+  expect(await state(app, 'look')).toBe('scenic');
+  await settle(app);
+  expect(await drawnLines(app)).toEqual({ orbit: 0, route: 0, ring: 0 });
+  await expect(app.locator('#lines-strip')).toBeVisible();
+  // the Sun is the followed object at the centre of the view: its glare is bright, the corner of the sky is dark
+  const rect = await app.locator('canvas.gl-canvas').boundingBox();
+  const sun = await pixelAt(app, rect.x + rect.width / 2, rect.y + rect.height / 2, 3);
+  expect(lum(sun), 'the Sun at the centre').toBeGreaterThan(180);
+  const corner = await pixelAt(app, rect.x + rect.width - 30, rect.y + rect.height - 60, 3);
+  expect(lum(corner), 'empty sky').toBeLessThan(60);
+  await app.locator('#lines-strip [data-f=show]').click();
+  await expect.poll(async () => (await drawnLines(app)).orbit).toBeGreaterThan(8);
+  expect((await drawnLines(app)).route).toBeGreaterThan(0);
+});
+
+test('real maps load and sit the right way round: Earth, Mars, the Moon', async ({ app }) => {
+  // the Sahara (23 N, 10 E) is bright sand; the Atlantic (0 N, 330 E) is dark blue
+  let v = await lookAtSurface(app, 'earth', 10, 23, { jd: JD, radii: 3 });
+  const d = await debug(app);
+  expect(d.maps.hasManifest).toBe(true);
+  expect(d.maps.bytesLoaded, 'real map bytes were loaded').toBeGreaterThan(1e6);
+  const sahara = await pixelAt(app, v.centre.x, v.centre.y, 6);
+  expect(sahara[0], `Sahara is sand-coloured: ${sahara.map((x) => x.toFixed(0))}`).toBeGreaterThan(sahara[2] * 1.2);
+  v = await lookAtSurface(app, 'earth', 330, 0, { jd: JD, radii: 3 });
+  const sea = await pixelAt(app, v.centre.x, v.centre.y, 6);
+  expect(sea[2], `the Atlantic is blue: ${sea.map((x) => x.toFixed(0))}`).toBeGreaterThan(sea[0] * 1.15);
+  expect(lum(sahara)).toBeGreaterThan(lum(sea) * 1.3);
+  // Mars: the bright Tharsis plains (0 N, 250 E) against dark Syrtis Major (8 N, 69 E)
+  v = await lookAtSurface(app, 'mars', 250, 0, { jd: JD, radii: 4 });
+  const tharsis = await pixelAt(app, v.centre.x, v.centre.y, 6);
+  v = await lookAtSurface(app, 'mars', 69, 8, { jd: JD, radii: 4 });
+  const syrtis = await pixelAt(app, v.centre.x, v.centre.y, 6);
+  expect(lum(tharsis), `Tharsis ${tharsis.map((x) => x.toFixed(0))} is brighter than Syrtis Major ${syrtis.map((x) => x.toFixed(0))}`).toBeGreaterThan(lum(syrtis) * 1.2);
+  // the Moon: dark Mare Imbrium (33 N, 344 E) against the bright southern highlands (45 S, 0 E)
+  v = await lookAtSurface(app, 'moon', 344, 33, { jd: JD, radii: 4 });
+  const mare = await pixelAt(app, v.centre.x, v.centre.y, 6);
+  v = await lookAtSurface(app, 'moon', 0, -45, { jd: JD, radii: 4 });
+  const highland = await pixelAt(app, v.centre.x, v.centre.y, 6);
+  expect(lum(highland), `highlands ${highland.map((x) => x.toFixed(0))} are brighter than Mare Imbrium ${mare.map((x) => x.toFixed(0))}`).toBeGreaterThan(lum(mare) * 1.2);
+});
+
+test('selecting Jupiter in Scenic shows Jupiter, and both moon shadows are on it at 12:30 on 2026-12-22', async ({ app }) => {
+  await app.evaluate((jd) => window.__ssm.store.set({ jd, playing: false }), JD + 12.5 / 24);
+  await app.evaluate(() => window.__ssm.app.pick('jupiter'));
+  await cameraAtRest(app);
+  await settle(app);
+  // the globe is big on screen (the first delivery left it about 22 pixels wide inside its moons' orbits)
+  const px = await app.evaluate(() => window.__ssm.app.view.scenic.items.get('jupiter').px);
+  expect(px, "Jupiter's radius in pixels").toBeGreaterThan(80);
+  // two separate dark spots on the bright disc: count the very dark pixels inside 80 % of the disc
+  const c = await app.evaluate(() => {
+    const rect = document.querySelector('canvas.gl-canvas').getBoundingClientRect();
+    const it = window.__ssm.app.view.items.find((i) => i.id === 'jupiter');
+    return { x: rect.left + it.x, y: rect.top + it.y };
+  });
+  const R = Math.floor(px * 0.8);
+  const png = await app.screenshot({ clip: { x: Math.round(c.x - R), y: Math.round(c.y - R), width: 2 * R, height: 2 * R } });
+  const sharp = (await import('sharp')).default;
+  const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  let dark = 0, lit = 0;
+  for (let y = 0; y < info.height; y++) for (let x = 0; x < info.width; x++) {
+    const dx = x - info.width / 2, dy = y - info.height / 2;
+    if (dx * dx + dy * dy > (info.width / 2) ** 2) continue;
+    const i = (y * info.width + x) * 3, l = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    if (l < 25) dark++; else if (l > 70) lit++;
+  }
+  expect(lit, 'most of the disc is sunlit').toBeGreaterThan(dark * 10);
+  expect(dark, 'shadow spots are there').toBeGreaterThan(20);
+});
+
+test('Olympus Base is drawn at its place on Mars and turns with the planet', async ({ app }) => {
+  await app.evaluate((jd) => window.__ssm.store.set({ jd, playing: false }), JD + 8 / 24);
+  const id = await selectObject(app, 'Olympus Base');
+  await cameraAtRest(app);
+  await settle(app);
+  const where = () => app.evaluate((oid) => {
+    const { store, app: a, api } = window.__ssm;
+    const v = a.view, s = store.get();
+    const it = v.items.find((i) => i.id === oid);
+    const mars = v.items.find((i) => i.id === 'mars');
+    const o = s.objects.find((x) => x.id === oid);
+    const d = api.lonLatToDirection(api.getBodyFrame('mars', s.jd), o.motion.lon, o.motion.lat);
+    const R = api.getBody('mars').radiusKm / 149597870.7;
+    const rect = document.querySelector('canvas.gl-canvas').getBoundingClientRect();
+    // Mars is the followed world while its base is selected: its centre is where the view draws it
+    const p = v.camera.position.clone().set(mars.rel[0] + d[0] * R, mars.rel[1] + d[1] * R, mars.rel[2] + d[2] * R).project(v.camera);
+    return { marker: { x: it.x, y: it.y, visible: it.visible }, place: { x: (p.x + 1) * 0.5 * rect.width, y: (1 - p.y) * 0.5 * rect.height }, marsR: mars.r, marsXY: { x: mars.x, y: mars.y } };
+  }, id);
+  const a = await where();
+  expect(a.marsR, 'Mars shows a disc').toBeGreaterThan(40);
+  expect(a.marker.visible).toBe(true);
+  expect(Math.hypot(a.marker.x - a.place.x, a.marker.y - a.place.y), 'the marker sits on 18.65 N, 226.2 E').toBeLessThan(3);
+  // three hours later the planet has turned by 44 degrees, and the marker with it
+  await app.evaluate(() => { const s = window.__ssm.store; s.set({ jd: s.get().jd + 3 / 24 }); });
+  await settle(app);
+  const b = await where();
+  expect(Math.hypot(b.marker.x - b.place.x, b.marker.y - b.place.y)).toBeLessThan(3);
+  expect(Math.hypot(b.marker.x - a.marker.x, b.marker.y - a.marker.y), 'it moved with the ground').toBeGreaterThan(15);
+});
+
+test('the Europa walk-through of the hand-back report works as written', async ({ app }) => {
+  await app.evaluate((jd) => window.__ssm.store.set({ jd, playing: false }), JD);
+  await app.evaluate(() => window.__ssm.app.pick('europa'));
+  await cameraAtRest(app);
+  await app.getByRole('button', { name: /View from the surface/ }).click();
+  await expect.poll(() => state(app, 'globePick').then((g) => g?.body ?? null)).toBe('europa');
+  await cameraAtRest(app);
+  await settle(app);
+  const rect = await app.locator('canvas.gl-canvas').boundingBox();
+  const cx = rect.x + rect.width / 2, cy = rect.y + rect.height / 2;
+  // the globe is lit like a map while a place is picked: its middle is bright even though it is night there
+  const mid = await pixelAt(app, cx, cy, 8);
+  expect(lum(mid), `the globe in the picker is lit: ${mid.map((x) => x.toFixed(0))}`).toBeGreaterThan(90);
+  await app.mouse.move(cx, cy);
+  await expect(app.locator('.view-tip')).toContainText('Jupiter');
+  await expect(app.locator('.view-tip')).toContainText('° up');
+  await app.mouse.click(cx, cy);
+  await expect.poll(() => state(app, 'beThere').then((b) => b?.spec?.body ?? null)).toBe('europa');
+  await settle(app);
+  // Jupiter is high in that sky, 12 degrees wide
+  const sky = await app.evaluate(() => JSON.parse(JSON.stringify(window.__ssm.app.beTherePanel.current())));
+  const jup = sky.sky.entries.find((e) => e.id === 'jupiter') ?? null;
+  expect(jup, 'Jupiter is listed in the sky').not.toBeNull();
+  expect(jup.altDeg).toBeGreaterThan(60);
+  expect(Math.abs(jup.sizeDeg - 12.17)).toBeLessThan(0.1);
+  // look straight up: Jupiter is in the picture
+  await app.evaluate(() => window.__ssm.app.view.beThere.lookAtBody('jupiter', window.__ssm.store.get().jd, window.__ssm.store.get().ctx));
+  await settle(app);
+  const it = await app.evaluate(() => { const i = window.__ssm.app.view.items.find((x) => x.id === 'jupiter'); return { x: i.x, y: i.y, visible: i.visible }; });
+  expect(it.visible).toBe(true);
+  // (the view is wider inside "View from here": measure the canvas again)
+  const box = await app.locator('canvas.gl-canvas').boundingBox();
+  const on = await pixelAt(app, box.x + it.x, box.y + it.y, 4);
+  expect(lum(on), 'Jupiter is drawn where its name is').toBeGreaterThan(60);
+  // and it is not burnt out to plain white: its cloud bands can be told apart
+  const strip = await app.screenshot({ clip: { x: Math.round(box.x + it.x - 2), y: Math.round(box.y + it.y - 40), width: 4, height: 80 } });
+  const sharpMod = (await import('sharp')).default;
+  const st = await sharpMod(strip).removeAlpha().stats();
+  expect(Math.max(...st.channels.map((c) => c.stdev)), 'bands across Jupiter differ in brightness').toBeGreaterThan(4);
+  await app.keyboard.press('Escape');
+  await expect.poll(() => state(app, 'beThere')).toBeNull();
+});
+
+test('View from Olympus Base shows ground and sky, saves a picture, and leaving puts the view back', async ({ app }) => {
+  await app.evaluate((jd) => window.__ssm.store.set({ jd, playing: false }), JD + 8 / 24);
+  await selectObject(app, 'Olympus Base');
+  await cameraAtRest(app);
+  const before = await app.evaluate(() => { const v = window.__ssm.app.view, s = window.__ssm.store.get(); return { pos: v.camera.position.toArray(), jd: s.jd, selection: s.selection, look: s.look }; });
+  await app.getByRole('button', { name: 'View from here' }).click();
+  await expect.poll(() => state(app, 'beThere').then((b) => !!b)).toBe(true);
+  await settle(app);
+  // level view: sky in the upper half, ground in the lower half, and they differ
+  await app.evaluate(() => window.__ssm.app.view.beThere.lookAt(180, 0));
+  await settle(app);
+  const rect = await app.locator('canvas.gl-canvas').boundingBox();
+  const skyPx = await pixelAt(app, rect.x + rect.width / 2, rect.y + rect.height * 0.2, 6);
+  const groundPx = await pixelAt(app, rect.x + rect.width / 2, rect.y + rect.height * 0.85, 6);
+  expect(lum(groundPx), `ground is drawn: ${groundPx.map((x) => x.toFixed(0))}`).toBeGreaterThan(15);
+  expect(Math.abs(lum(skyPx) - lum(groundPx)) + Math.abs(skyPx[2] - groundPx[2]), 'sky and ground differ').toBeGreaterThan(12);
+  await app.locator('#be-there-panel [data-a="pic"]').click();
+  const [download] = await Promise.all([app.waitForEvent('download'), app.locator('#be-there-panel [data-pic="1920x1080"]').click()]);
+  expect(download.suggestedFilename()).toContain('1920x1080');
+  const file = await download.path();
+  const sharp = (await import('sharp')).default;
+  const meta = await sharp(file).metadata();
+  expect([meta.width, meta.height]).toEqual([1920, 1080]);
+  const stats = await sharp(file).stats();
+  expect(Math.max(...stats.channels.map((c) => c.stdev)), 'the saved picture is not one flat colour').toBeGreaterThan(5);
+  await app.keyboard.press('Escape');
+  await expect.poll(() => state(app, 'beThere')).toBeNull();
+  await cameraAtRest(app);
+  const after = await app.evaluate(() => { const v = window.__ssm.app.view, s = window.__ssm.store.get(); return { pos: v.camera.position.toArray(), jd: s.jd, selection: s.selection, look: s.look }; });
+  expect(after.jd).toBe(before.jd);
+  expect(after.selection).toBe(before.selection);
+  expect(after.look).toBe(before.look);
+  after.pos.forEach((x, i) => expect(Math.abs(x - before.pos[i])).toBeLessThanOrEqual(1e-12 + 1e-9 * Math.abs(before.pos[i])));
+});
+
+test('speed on this screen: a demanding view holds at least 30 frames a second', async ({ app }) => {
+  await lookAtSurface(app, 'earth', 10, 23, { jd: JD, radii: 2.2 });
+  const fps = await app.evaluate(() => new Promise((res) => {
+    const v = window.__ssm.app.view;
+    const n0 = v.perf().rendered, t0 = performance.now();
+    const tick = () => { v.invalidate(2); if (performance.now() - t0 < 3000) requestAnimationFrame(tick); else res(((v.perf().rendered - n0) * 1000) / (performance.now() - t0)); };
+    tick();
+  }));
+  console.log(`Earth close-up at 1536 x 730, 125 % scaling: ${fps.toFixed(0)} frames a second`);
+  expect(fps).toBeGreaterThan(30);
+});
+
+test('close on Earth the sharpest maps load once and the view goes idle (no map file is read twice)', async ({ app }) => {
+  // The first delivery read earth-color-8k.js and earth-spec-8k.js over and over at this zoom (2 GB in five
+  // minutes): Earth has four 8K layers and the Milky Way is a fifth, for three places in memory.
+  await lookAtSurface(app, 'earth', 10, 23, { jd: JD, radii: 1.16 });
+  await app.waitForTimeout(6000);
+  await settle(app);
+  const first = (await debug(app)).maps;
+  await app.waitForTimeout(5000);
+  const later = (await debug(app)).maps;
+  expect(later.pending, 'nothing is still loading').toBe(0);
+  expect(later.reloads, 'no map file was read a second time').toBe(0);
+  expect(later.bytesLoaded, 'nothing more was read while idle').toBe(first.bytesLoaded);
+  expect(later.big, 'at most three 8K maps in memory (the brief)').toBeLessThanOrEqual(3);
+  expect(later.readyKeys, "Earth's surface picture has its 8K map").toContain('earth-color-8k');
+  // and the view is idle: no frames are drawn with nothing happening
+  const idle = await app.evaluate(() => new Promise((res) => { const v = window.__ssm.app.view; const n0 = v.perf().rendered; setTimeout(() => res(v.perf().rendered - n0), 3000); }));
+  expect(idle, 'frames drawn in three idle seconds').toBeLessThanOrEqual(6);
+});

@@ -380,7 +380,8 @@ test('"View from the surface…" asks for a place on the globe, and Esc cancels 
   await expect(button).toHaveText('View from the surface…');
   // Esc while picking cancels the pick and nothing else: no view, and the selection is still there
   await button.click();
-  await expect(banner(app)).toContainText('Click the place on the Moon. Press Esc to cancel.');
+  await expect(banner(app)).toContainText('Click the place on the Moon.');
+  await expect(banner(app)).toContainText('Esc cancels');
   await app.keyboard.press('Escape');
   await expect(banner(app)).toBeHidden();
   expect(await state(app, 'globePick')).toBe(null);
@@ -468,7 +469,7 @@ test('"Save picture" gives a PNG of exactly the size asked for, named after the 
     app.waitForEvent('download'),
     app.evaluate(() => { window.__ssm.app.beTherePanel.savePicture(640, 360); }),
   ]);
-  expect(small.suggestedFilename()).toMatch(/^View from Olympus Base \d{4}-\d{2}-\d{2} \d{4} UTC\.png$/);
+  expect(small.suggestedFilename()).toMatch(/^View from Olympus Base \d{4}-\d{2}-\d{2} \d{4} UTC 640x360\.png$/);
   const smallPath = testInfo.outputPath('small.png');
   await small.saveAs(smallPath);
   const meta = await sharp(smallPath).metadata();

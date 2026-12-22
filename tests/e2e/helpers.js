@@ -211,3 +211,22 @@ export async function clickGlobe(page, bodyId) {
   }, bodyId);
   await page.mouse.click(at.x, at.y);
 }
+
+// ------------------------------------------------------------------ lines in the view (tests/e2e/lines.spec.js)
+
+/**
+ * Which lines are actually drawn in the 3D view just now: counts of visible line objects, { orbit, route, ring }
+ * (orbit lines of natural bodies, ships' routes, the orbit rings of stations). What a chip says is not what is on
+ * the screen, so tests about lines read this. Visibility is set when a frame is drawn: poll it after a change.
+ */
+export const drawnLines = (page) => page.evaluate(() => {
+  const out = { orbit: 0, route: 0, ring: 0 };
+  window.__ssm.app.view.scene.traverse((o) => {
+    if (!o.isLine) return;
+    for (let p = o; p; p = p.parent) if (!p.visible) return;
+    if (/^orbit-/.test(o.name)) out.orbit++;
+    else if (/^route-/.test(o.name)) out.route++;
+    else if (/^ring-/.test(o.name)) out.ring++;
+  });
+  return out;
+});

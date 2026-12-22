@@ -21,6 +21,8 @@ test('the full edition starts in Scenic and its first frame loads next to nothin
 });
 
 test('a map sits the right way round: landmarks, east and north (Mars)', async ({ app }) => {
+  // (the example scenario's Olympus Base is drawn on that very spot: put the user's markers away for this)
+  await app.evaluate(() => { const s = window.__ssm.store; s.set({ hiddenIds: s.get().objects.map((o) => o.id) }); });
   // straight down on Olympus Mons (18.65 N, 226.2 E): the test map has a red disc there
   let v = await lookAtSurface(app, 'mars', 226.2, 18.65, { jd: JD });
   expect(red(await pixelAt(app, v.centre.x, v.centre.y)), 'Olympus Mons under the camera').toBe(true);
