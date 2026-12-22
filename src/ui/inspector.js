@@ -3,6 +3,7 @@
 // "Details" expander; Full mode shows the tabs directly. Ships with a drive mirror the command bar's buttons. §8, v3.
 import { AU_KM, LIGHT_S_PER_AU, GM_SUN, auDay2ToMS2, G0_M_S2 } from '../astro/constants.js';
 import { scenicProvenance, shadowNow } from './provenance.js';
+import { orbitModelLine, orbitModelNote, orbitDoubt } from './orbitNote.js';
 import { vsub, vlen } from '../astro/vec3.js';
 import { stateToElements } from '../astro/kepler.js';
 import { formatJd } from '../astro/time.js';
@@ -159,8 +160,10 @@ export function initInspector(app) {
       if (b.rotationHours) staticRows += row('Rotation', `${Math.abs(b.rotationHours) > 72 ? `${(Math.abs(b.rotationHours) / 24).toFixed(2)} d` : `${Math.abs(b.rotationHours).toFixed(3)} h`}${b.rotationHours < 0 ? ' (retrograde)' : ''}`);
       if (b.designation) staticRows += row('Designation', esc(b.designation));
       if (b.orbitClass) staticRows += row('Orbit class', esc(b.orbitClass));
-      if (b.epochJd) staticRows += row('Elements epoch', `${formatJd(b.epochJd, { time: false })} <span class="muted">(SBDB)</span>`);
-      if (b.fit) staticRows += row('Orbit model', `Horizons fit ${b.fit.spanYears[0]}–${b.fit.spanYears[1]}${b.locked ? ' <span class="muted">(tidally locked)</span>' : ''}`);
+      const line = orbitModelLine(b);
+      if (line) staticRows += row('Orbit model', `${esc(line.text)} <span class="muted">(${esc(line.extra)})</span>`);
+      else if (b.epochJd) staticRows += row('Elements epoch', `${formatJd(b.epochJd, { time: false })} <span class="muted">(SBDB)</span>`);
+      if (b.fit?.spanYears) staticRows += row('Orbit model', `Horizons fit ${b.fit.spanYears[0]}–${b.fit.spanYears[1]}${b.locked ? ' <span class="muted">(tidally locked)</span>' : ''}`);
     } else {
       staticRows += row('Motion', esc(motionSummary(o, s.ctx)));
       staticRows += placeRow(o, s);
@@ -182,6 +185,12 @@ export function initInspector(app) {
 
   function row(k, v, cls = '') {
     return `<dt>${k}</dt><dd class="${cls}">${v}</dd>`;
+  }
+
+  /** A plain warning when nobody can say well where a small body is at this date; else empty. */
+  function doubtHtml(id, jd) {
+    const why = orbitDoubt(id, jd);
+    return why ? `<span class="badge badge-warn">Position uncertain</span> <span class="muted small">${esc(why)}</span>` : '';
   }
 
   /**
@@ -273,6 +282,7 @@ export function initInspector(app) {
       }
     }
     if (b) html += row('Size', `${fmtKm(b.radiusKm)} radius`);
+    if (b && orbitDoubt(id, s.jd)) html += row('Certainty', doubtHtml(id, s.jd));
     if (o) html += placeRow(o, s);
     html += '</dl>';
     if (o) {
@@ -344,6 +354,7 @@ export function initInspector(app) {
     html += row('Position z', `${r[2].toFixed(6)} AU`, 'mono');
     html += row('From Sun', `${fmtAu(dSun)} · ${fmtMkm(dSun * AU_KM)}<br><span class="muted">signal delay ${fmtLightTime(dSun * LIGHT_S_PER_AU)}</span>`);
     html += row('Speed', `${fmtKmS(vlen(v))} <span class="muted">heliocentric</span>`);
+    if (orbitDoubt(id, s.jd)) html += row('Certainty', doubtHtml(id, s.jd));
     const parent = parentOf(id, s.ctx);
     if (parent && parent !== 'sun') {
       const ps = stateOf(parent, s.jd, s.ctx);
@@ -540,6 +551,7 @@ export function initInspector(app) {
     html += row('Orbital speed', fmtKmS(vlen(vv)));
     html += '</dl>';
     if (b?.ephem.kind === 'kepler') html += `<p class="muted small">Model: fixed Kepler elements (epoch ${formatJd(b.ephem.elements.epoch, { time: false })}).</p>`;
+    if (b?.ephem.kind === 'small') html += `<p class="muted small">${esc(orbitModelNote(b))}</p>${doubtHtml(id, s.jd)}`;
     if (b?.ephem.kind === 'satellite') html += `<p class="muted small">Model: mean orbit fitted to JPL Horizons ${b.fit.spanYears[0]}–${b.fit.spanYears[1]} (typical error ${b.fit.rmsDeg.toFixed(2)}°, worst ${b.fit.maxDeg.toFixed(1)}° as seen from ${esc(nameOf(b.parent, s.ctx))})${b.locked ? '; locked to its rotation, so it keeps one face to its planet at any date' : ''}.</p>`;
     if (b?.ephem.kind === 'planet' || b?.id === 'earth') html += '<p class="muted small">Model: JPL/Standish mean elements (valid 3000 BC – 3000 AD).</p>';
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
