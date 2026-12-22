@@ -18,7 +18,7 @@ let lastRequest = 0;
 export async function horizonsText(params, { refresh = false, label = 'q' } = {}) {
   const p = { format: 'text', ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, `'${v}'`])) };
   const qs = Object.entries(p).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-  const file = resolve(HORIZONS_CACHE, `${label}-${createHash('sha1').update(qs).digest('hex').slice(0, 12)}.txt`);
+  const file = resolve(HORIZONS_CACHE, `${label.replace(/[\\/:*?"<>|]/g, '_')}-${createHash('sha1').update(qs).digest('hex').slice(0, 12)}.txt`);
   if (!refresh && existsSync(file)) return readFile(file, 'utf8');
   let lastErr;
   for (let k = 0; k < 4; k++) {
