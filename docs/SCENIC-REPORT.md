@@ -33,12 +33,17 @@ in `docs/screenshots/scenic/`, ten from the ground and from ships in `docs/scree
 | Real (checked against NASA JPL) | Illustrative (marked so in the app) |
 |---|---|
 | Planets' positions (within 0.2° from 2026 to 2187), true sizes, each world's tilt and spin | Any surface nobody has photographed, including the unseen parts of Pluto, Charon and Triton; every surface in the light edition |
-| Moons: 24 of 28 within 0.65° from 1900 to 2300; Ariel 1.1°, Himalia 2.2°, Hyperion 4.2°, Nereid up to 12° | Earth's clouds (one fixed pattern), the Sun's spots, where Jupiter's Red Spot sits |
+| Moons: 24 of 28 within 0.65° from 1900 to 2300; Ariel 1.1°, Himalia 2.2°, Hyperion 4.2°, Nereid up to 12°. The 73 named asteroids, dwarf planets and comets: within 0.02° of JPL's orbits from 1900 to 2300 | Earth's clouds (one fixed pattern), the Sun's spots, where Jupiter's Red Spot sits |
 | Sunlight, shadows, eclipses, Saturn's ring edges, 9,096 real stars | The ground under your feet: real colour, generated shape |
 | From a place: directions, sizes, phases, and sunrise, sunset and eclipse times (also in polar night) | The colours of a sky; the haze of Mars, Venus, Titan, Pluto and Triton rests partly on estimates, and the inspector says which |
 
-**Not accurate at far dates, and not new:** asteroids, comets and dwarf planets follow a fixed ellipse. In 2187 Ceres
-is drawn 12° (88 million km) from where JPL has it, Hygiea 33°, Pluto 1.7°. Halley misses its 2061 return.
+**At far dates:** asteroids, dwarf planets and comets used to follow a fixed ellipse, and in 2187 Ceres stood 12°
+(88 million km) from where JPL has it, Hygiea 33°, Pluto 1.7°. That is repaired: in 2187 Ceres and Vesta are within
+about 10,000 km of JPL's place, and no named small body is more than 0.02° from JPL's orbit at any date from 1900 to 2300.
+Halley comes back on 28 July 2061. What stays uncertain is what JPL itself does not know: where Apophis is after 2106 or
+Bennu after 2135, for example, and the exact day on which a comet returns a century from now. The app says so in the
+inspector ("Position uncertain"). Outside 1900 to 2300 these bodies slowly drift off. The unnamed dots of the belt
+cloud still follow fixed ellipses.
 
 ## 4. What changed in your saved scenario
 
@@ -50,6 +55,9 @@ is drawn 12° (88 million km) from where JPL has it, Hygiea 33°, Pluto 1.7°. H
 - **Your scenario as it was is kept**, and the message has a **Download the old copy** button; it is also under
   **Scenario ▾**. If the browser has no room to keep it, nothing is written over it until you have been offered
   the file.
+- **The asteroids, dwarf planets and comets moved too**, some by hundreds of millions of kilometres. The same message
+  lists the trips to them that changed. If you have already had the message about the moons, you get one more, about
+  these only.
 - **If you open the old tool again**, it saves in the old form and the new one corrects it again. That is safe, and
   the copy from before each correction is kept.
 - A base saved before today has no place on its world: the first **View from here** asks you to click one.
@@ -57,7 +65,6 @@ is drawn 12° (88 million km) from where JPL has it, Hygiea 33°, Pluto 1.7°. H
 ## 5. What did not get done, and why
 
 - **Speed on the RTX 3080 and on integrated graphics:** not measured. This PC has a GTX 1080.
-- **Small worlds at far dates** (above): the fix is to fit their orbits to JPL as was done for the moons. Not in the brief.
 - **Air does not bend light:** a real sunrise comes about two minutes before the app's, and the Moon in a lunar
   eclipse is black here, not copper.
 - **No weather, no hills, no comet tails.** The Sun seen close is a plain disc. Saturn from behind lacks its faint
@@ -76,8 +83,8 @@ is drawn 12° (88 million km) from where JPL has it, Hygiea 33°, Pluto 1.7°. H
 
 | | |
 |---|---|
-| Size | Light edition 1,990,077 bytes (limit 3 MB). Full edition 88 files, 202.4 MB (limit 400); largest file 13.7 MB (limit 40) |
+| Size | Light edition 2,547,676 bytes (limit 3 MB). Full edition 88 files, 203.0 MB (limit 400); largest file 13.7 MB (limit 40) |
 | Speed on your screen (Edge, GTX 1080, 1536 × 730 view at 125 %) | 60 frames a second, which is the screen's own limit, in Earth's close-up; the reviewers measured 60 in twelve views. Target 60 |
-| Tests | Chrome: 6 validation scripts, 170 unit tests and 102 click-through tests passed. Edge: 102 passed. Firefox: 102 passed. From disk against the real light-edition file: 47 passed. These use small test maps and software drawing, so they run anywhere |
-| On the real full edition | 9 of 9 passed: the full edition as you open it, with its real maps, in Edge, on the GTX 1080, at 1536 × 730 and 125 % |
+| Tests | After the small worlds were corrected: 7 validation scripts, 187 unit tests and 106 click-through tests passed in Chrome. Before that, on the version of the review: Edge 102 passed, Firefox 102 passed, from disk against the real light-edition file 47 passed. These use small test maps and software drawing, so they run anywhere |
+| On the real full edition | 10 of 10 passed: the full edition as you open it, with its real maps, in Edge, on the GTX 1080, at 1536 × 730 and 125 % |
 | Against JPL | Rotation within 0.11° on the brief's test rows. Jupiter from Europa 12.167° wide, 81.58% lit (JPL 12.167°, 81.57%). Sun from Olympus Mons within 0.01°. Sunrise after Tromsø's polar night within 22 minutes (the app measures latitude from Earth's centre and has no bending of light) |

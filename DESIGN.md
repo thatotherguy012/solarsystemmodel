@@ -723,12 +723,19 @@ The brief is `docs/SCENIC_EDITION_BRIEF.md`; decisions and measurements are in `
   (`model`, evaluated by `src/astro/satellites.js`) instead of osculating elements at J2000; catalog entries have
   `ephem.kind: 'satellite'`. Locked moons take their mean longitude from their rotation model. The fit
   (`scripts/lib/moon-fit.mjs`) is run by `npm run fetch-data -- --moons`.
+- **Small bodies** (replaces the use of §3.1's elements for positions and the small-body line of §11):
+  `src/data/small-orbits.json` holds each body's ellipse from JPL Horizons at a list of dates from 1898 to 2302, and
+  `src/astro/smallbodies.js` runs a cubic spline through each of its six numbers. Catalog entries have
+  `ephem.kind: 'small'` with the record as `model`; `elements` (SBDB) only size things by the orbit. A body without a
+  record falls back to `'kepler'`. Run `npm run fetch-small-orbits` after adding a body. The record's `sure` holds the
+  years in which JPL's own uncertainty is under 0.5°; `src/ui/orbitNote.js` turns it into the inspector's words. In
+  the belt cloud the dots of named bodies take their place from the ephemeris (`namedTwins`).
 - **Sizes**: `scripts/fetch-data.mjs` has a table of measured sizes with sources (`MEASURED_SIZES`); records carry
   `radiusSource` (`measured` | `sbdb` | `estimated`), `radiusNote` and, for Haumea, `semiAxesKm`. An estimated size
   is marked in the inspector. Haumea is drawn as an ellipsoid turning with its body frame.
-- **Scenario documents** carry an optional `"ephemeris": 2`. A document without it was saved with the old moon
-  orbits: see `src/sim/migrate.js` (backup to `ssm.scenario.v1.before-scenic`, re-solving of trips that involve a
-  moon, one message).
+- **Scenario documents** carry an optional `"ephemeris": 3`. A document without it was saved with the old moon
+  orbits and the old small bodies, one with 2 with the old small bodies only: see `src/sim/migrate.js` (backup to
+  `ssm.scenario.v1.before-scenic`, re-solving of trips that involve a corrected world, one message).
 
 **Stage 1: beautiful from orbit.** Two looks, switched in the view bar and remembered per browser
 (`store.look`): **Chart** is the v3 look, untouched; **Scenic** draws worlds at true size with real light.

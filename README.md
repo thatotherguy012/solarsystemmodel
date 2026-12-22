@@ -15,7 +15,7 @@ No installation, no Node.js, no server:
 - **any system:** double-click **`standalone/SolarSystem.html`**.
 
 Either one opens the app in your default browser straight from disk. `standalone/SolarSystem.html` is a single
-self-contained file (about 1.9 MB, a quarter of it the asteroid-belt data) with all code, styles and data inside it, so it works offline and you can copy
+self-contained file (about 2.5 MB, much of it the asteroid-belt data and the orbits of the named asteroids and comets) with all code, styles and data inside it, so it works offline and you can copy
 it anywhere.
 
 You don't need to clone the repository to get it. On the GitHub repository page, either use **Code → Download ZIP**
@@ -134,15 +134,18 @@ npm run test:e2e     # click-through tests in a real browser, from the dev serve
 npm run test:real    # the full edition itself as it is opened: real maps, Microsoft Edge, the real graphics card,
                      # a 1536 x 730 view at 125 % scaling. Needs full-edition/ built and a graphics card.
 npm run validate     # numeric checks: astrodynamics core (vs JPL Horizons), N-body, torch maneuvers, launch windows,
-                     # rotation (vs Horizons sub-solar points) and moons (vs Horizons positions)
+                     # rotation (vs Horizons sub-solar points), moons and small bodies (vs Horizons positions)
 npm run validate:rotation  # only the rotation checks
 npm run validate:moons     # only the moon-position checks
+npm run validate:small-bodies  # only the positions of the named asteroids, dwarf planets and comets
 npm run fetch-rotation     # re-download the IAU rotation models (NAIF pck00011.tpc) into src/data/rotation.json
 npm run fetch-stars        # re-download the Yale Bright Star Catalogue into src/data/stars.json
 npm run validate:nbody     # only the N-body checks (integrator, targeting, flybys, parking orbits, gravity audit)
 npm run validate:maneuver  # only the constant-thrust rendezvous / intercept checks
 npm run validate:porkchop  # only the launch-window (porkchop) checks
 npm run fetch-data   # re-download small-body (SBDB) and moon (Horizons) data into src/data/
+npm run fetch-small-orbits # re-download the orbits of the named small bodies from 1900 to 2300 (Horizons) into
+                     # src/data/small-orbits.json. Run it after adding a body to the list in scripts/fetch-data.mjs
 npm run fetch-belt   # re-download the asteroid-belt cloud (SBDB query: every asteroid with H < 13) into src/data/belt.json
 ```
 
@@ -580,10 +583,20 @@ Route stops may use `"ref": null` with `x, y, z` (AU) for a fixed point. Body id
   valid 3000 BC–3000 AD; typical error a few arcminutes in heliocentric longitude (Jupiter up to ~5′ far from
   J2000), i.e. ~10⁵–10⁶ km. Good for story geometry, not for navigation.
 - **Moon**: truncated Meeus series (*Astronomical Algorithms*, ch. 47), ~0.02° (≈150 km).
-- **Small bodies**: [JPL Small-Body Database](https://ssd-api.jpl.nasa.gov/doc/sbdb.html) osculating elements at
-  their epoch, propagated as unperturbed Kepler orbits. Accurate for a few decades around the epoch for
-  main-belt asteroids; comets and NEOs drift quickly (planetary perturbations and outgassing ignored).
-  Re-run `npm run fetch-data` to refresh.
+- **Asteroids, dwarf planets and comets** (the 73 with names): each follows the orbit [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/)
+  has for it from 1900 to 2300, including the slow changes the planets make to it. Seen from the Sun, dwarf planets,
+  main-belt asteroids, Trojans and centaurs are never more than about 0.01° from JPL (Ceres and Vesta in 2187: about
+  10,000 km), near-Earth objects and comets never more than about 0.02°. Pluto is placed at the balance point it
+  shares with Charon. `npm run validate:small-bodies` checks every one of them.
+  - **What nobody knows**: after a very close pass of a planet JPL itself cannot say where a body will be. The app then
+    shows JPL's best guess and the inspector says "Position uncertain": Apophis after 2106, Borrelly after 2118, Bennu
+    after 2135 (where JPL's orbit ends), Giacobini-Zinner after 2172, Wirtanen after 2210, Churyumov-Gerasimenko after
+    2222, Encke after 2244, Ryugu after 2256, Hartley 2 before 1942 and after 2185, Wild 2 before 1932 and after 2080.
+  - **Comets** are also pushed by their own jets, a little differently at each return. Halley's returns of 1910 and 1986
+    come out within half a day; a comet with strong jets can be days off a century away (Encke in 1901: 5 days,
+    Giacobini-Zinner in 1900: 15 days).
+  - **Before 1900 and after 2300** each body goes on along its last orbit. A century outside, main-belt asteroids and
+    dwarf planets are usually within 2° (the worst, Davida, 10°); the others may be anywhere on their orbit.
 - **Moons**: a long-term mean orbit for each moon (a slowly turning ellipse in a slowly turning plane), fitted to [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) over 1900–2300, or as far as Horizons goes (Saturn's moons to 2250; Neptune's, Pluto's and Himalia to 2199). The 22 moons that keep one face to their planet take their position along the orbit from their IAU rotation model, so they stay locked at any date. Error as seen from the planet, over the fitted years: typically under 0.2°; at worst 0.65° for 21 of the locked moons and 1.1° for Ariel; Himalia up to 2.2°, Hyperion up to 4.2° (it is in resonance with Titan), and Nereid about 1° most of the time but briefly up to 12° as it whips through its closest approach. Outside the fitted years the orbits keep turning at the fitted rates and stay locked, but nothing checks them there. `npm run validate:moons` checks every moon against Horizons at ten dates across 2000–2200. Re-run the fit with `npm run fetch-data -- --moons`.
 - **Rotation**: pole and prime meridian of 47 bodies from NAIF's `pck00011.tpc` (the IAU 2015 models with their periodic terms), checked against Horizons sub-observer points to 0.11° or better (`npm run validate:rotation`). Earth turns on UT. A body with no published orientation gets a stable made-up one and is marked illustrative.
 - **Ballistic legs**: integrated (adaptive Dormand–Prince 5(4)) in the gravity of the Sun and the 8 planets — Earth
@@ -604,7 +617,8 @@ Route stops may use `"ref": null` with `x, y, z` (AU) for a fixed point. Body id
   flagged.
 - **Drift** (engines off): integrated in the Sun + 8 planets field for four years (impacts flagged), two-body beyond.
 - **Asteroid-belt cloud**: SBDB osculating elements (H < 13, a < 6 AU, 6 significant digits) propagated as fixed Kepler
-  orbits, like the named asteroids.
+  orbits. The belt as a whole looks as it should at any date, but a single dot can be tens of degrees from its true place a
+  century or two away. The dots of the named asteroids are the exception: they stand where those really are.
 - **Brachistochrone legs** are straight lines at constant thrust with a midpoint flip; gravity does not bend them but
   is accounted for by the gravity audit (required engine acceleration and Δv). Constant-thrust legs below ~0.01 g are
   outside the model's validity: the Sun's pull at 1 AU (0.0006 g) becomes comparable to the thrust and a straight
@@ -643,12 +657,15 @@ Launch Solar System (Full).cmd  Windows launcher for the full edition
 scripts/maps/               the map pipeline: sources and licences, recipes, orientation (landmark) checks, packing
 scripts/fetch-rotation.mjs  downloads the IAU rotation models into src/data/rotation.json
 scripts/fetch-stars.mjs     downloads the Bright Star Catalogue into src/data/stars.json
-scripts/validate-rotation.mjs, validate-moons.mjs   rotation and moon positions against JPL Horizons
+scripts/validate-rotation.mjs, validate-moons.mjs, validate-small-bodies.mjs   rotation, moon and small-body
+                            positions against JPL Horizons
 scripts/dev/                screenshot, picture-set and speed-measuring tools used while building
 tests/numeric/              unit tests (node --test), including the v0.3.0 baseline that guards against regressions
 tests/e2e/                  click-through tests (Playwright): dev server, light edition from disk, full edition
 docs/                       the brief, the build log, map credits, screenshots
 scripts/fetch-data.mjs      downloads SBDB + Horizons data into src/data/*.json
+scripts/fetch-small-orbits.mjs  downloads the orbits of the named small bodies, 1900 to 2300 (Horizons), into
+                            src/data/small-orbits.json
 scripts/fetch-belt.mjs      downloads the asteroid-belt cloud (SBDB query, H < 13) into src/data/belt.json
 scripts/validate-astro.mjs  numeric validation of src/astro/
 scripts/validate-nbody.mjs  numeric validation of src/astro/nbody.js

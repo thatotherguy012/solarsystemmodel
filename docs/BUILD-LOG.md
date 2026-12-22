@@ -944,3 +944,247 @@ worlds in view).
 
 **Commits.** This review's work is committed in seven parts by area (data, simulation, Scenic rendering, the view,
 the interface, tests, documents and builds), not as one. Earlier stages remain as they were pushed.
+
+## The small bodies follow JPL (2026-12-22, after the review)
+
+The review left one thing on the list: "asteroids, comets and dwarf planets follow a fixed ellipse". In 2187 Ceres was
+drawn 88 million km from where JPL has it. This section is the repair, done as it was done for the moons (0.3).
+
+### Measured first
+
+All 73 named small bodies, the app against JPL Horizons. Columns 1900 to 2299: how far apart the two directions are,
+seen from the Sun, with v0.3.0's fixed ellipse (degrees; 2187 is the story's date, 2187-03-14 06:42). "Worst before":
+the largest such angle at any of Horizons' dates from 1900 to 2300. "Worst now": the same for the new orbits, but
+stricter, as it counts being too near or too far as well (distance apart divided by distance from the Sun). "JPL
+sure": the years in which JPL's own stated uncertainty (one sigma, seen from the Sun) stays under half a degree.
+The table is printed by `node scripts/dev/small-body-table.mjs`.
+
+**Dwarf planets**
+
+| Body | 1900 | 2000 | 2066 | 2111 | 2187 | 2299 | 2187, million km | worst before | worst now | JPL sure |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Pluto | 0.15 | 0.05 | 0.23 | 0.55 | 1.7 | 1.5 | 179 | 2.9° | 0.002° | all |
+| Ceres | 9.1 | 2.0 | 2.7 | 7.5 | 12 | 23 | 88 | 26° | 0.010° | all |
+| Eris | 0.14 | 0.01 | 0.02 | 0.07 | 0.38 | 0.31 | 68 | 0.94° | 0.002° | all |
+| Haumea | 0.57 | 0.03 | 0.12 | 0.44 | 0.23 | 0.26 | 33 | 0.57° | 0.002° | all |
+| Makemake | 0.21 | 0.04 | 0.07 | 0.35 | 1.6 | 0.98 | 158 | 1.7° | 0.002° | all |
+| Gonggong | 0.45 | 0.03 | 0.02 | 0.04 | 0.08 | 0.58 | 66 | 0.58° | 0.002° | all |
+| Quaoar | 0.69 | 0.06 | 0.07 | 0.16 | 1.2 | 2.0 | 147 | 2.0° | 0.002° | all |
+| Sedna | 0.04 | 0.02 | 0.06 | 0.12 | 0.03 | 0.17 | 55 | 0.17° | 0.002° | all |
+| Orcus | 0.60 | 0.06 | 0.07 | 0.72 | 1.8 | 1.0 | 179 | 2.1° | 0.002° | all |
+
+**Main-belt asteroids**
+
+| Body | 1900 | 2000 | 2066 | 2111 | 2187 | 2299 | 2187, million km | worst before | worst now | JPL sure |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Pallas | 8.9 | 5.2 | 1.0 | 9.3 | 7.4 | 28 | 65 | 29° | 0.010° | all |
+| Juno | 7.6 | 1.4 | 3.1 | 6.9 | 7.2 | 12 | 63 | 28° | 0.010° | all |
+| Vesta | 1.9 | 1.3 | 0.80 | 1.2 | 2.3 | 4.2 | 15 | 7.0° | 0.010° | all |
+| Astraea | 4.9 | 2.4 | 2.0 | 1.3 | 2.1 | 5.6 | 16 | 6.5° | 0.010° | all |
+| Hebe | 1.5 | 0.09 | 0.52 | 0.90 | 2.0 | 2.7 | 14 | 4.5° | 0.010° | all |
+| Iris | 7.2 | 0.82 | 1.2 | 2.8 | 9.5 | 5.3 | 48 | 17° | 0.010° | all |
+| Flora | 0.28 | 0.11 | 0.12 | 0.30 | 0.23 | 1.1 | 1.3 | 1.1° | 0.010° | all |
+| Metis | 0.17 | 0.12 | 0.07 | 0.04 | 0.11 | 1.2 | 1.6 | 2.0° | 0.010° | all |
+| Hygiea | 44 | 12 | 0.90 | 23 | 33 | 63 | 300 | 81° | 0.010° | all |
+| Eunomia | 18 | 2.0 | 3.8 | 9.8 | 17 | 34 | 110 | 38° | 0.010° | all |
+| Psyche | 18 | 3.9 | 5.0 | 12 | 16 | 40 | 130 | 41° | 0.010° | all |
+| Fortuna | 4.9 | 1.0 | 3.1 | 2.2 | 4.3 | 15 | 32 | 17° | 0.010° | all |
+| Lutetia | 5.5 | 2.0 | 1.3 | 7.4 | 12 | 19 | 70 | 25° | 0.010° | all |
+| Themis | 30 | 5.3 | 7.4 | 19 | 52 | 61 | 392 | 86° | 0.010° | all |
+| Amphitrite | 0.24 | 0.33 | 0.31 | 0.50 | 0.43 | 0.48 | 2.9 | 1.3° | 0.010° | all |
+| Euphrosyne | 42 | 7.6 | 0.88 | 12 | 34 | 51 | 246 | 81° | 0.010° | all |
+| Europa (52) | 14 | 1.5 | 5.2 | 5.8 | 12 | 30 | 106 | 37° | 0.010° | all |
+| Cybele | 76 | 16 | 17 | 44 | 76 | 159 | 649 | 168° | 0.010° | all |
+| Sylvia | 17 | 4.5 | 4.3 | 10 | 19 | 28 | 158 | 34° | 0.010° | all |
+| Thisbe | 12 | 5.1 | 2.5 | 12 | 11 | 35 | 92 | 38° | 0.010° | all |
+| Camilla | 28 | 9.7 | 12 | 21 | 31 | 67 | 292 | 67° | 0.010° | all |
+| Hermione | 27 | 5.4 | 5.2 | 15 | 25 | 36 | 225 | 51° | 0.010° | all |
+| Kleopatra | 3.4 | 0.37 | 0.63 | 0.15 | 1.2 | 5.1 | 8.0 | 8.8° | 0.010° | all |
+| Ida | 6.4 | 1.2 | 1.5 | 3.9 | 7.7 | 13 | 59 | 15° | 0.010° | all |
+| Mathilde | 2.2 | 0.42 | 2.5 | 1.1 | 9.8 | 6.8 | 54 | 21° | 0.010° | all |
+| Bamberga | 10 | 1.2 | 8.6 | 7.7 | 4.6 | 26 | 43 | 40° | 0.010° | all |
+| Davida | 51 | 2.8 | 9.7 | 52 | 49 | 88 | 421 | 141° | 0.010° | all |
+| Herculina | 19 | 2.9 | 4.5 | 10 | 14 | 31 | 115 | 43° | 0.010° | all |
+| Interamnia | 23 | 3.4 | 9.9 | 10 | 20 | 38 | 173 | 57° | 0.010° | all |
+| Gaspra | 1.2 | 0.18 | 0.41 | 1.2 | 1.7 | 2.6 | 9.9 | 3.2° | 0.010° | all |
+
+**Trojans**
+
+| Body | 1900 | 2000 | 2066 | 2111 | 2187 | 2299 | 2187, million km | worst before | worst now | JPL sure |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Achilles | 18 | 5.7 | 2.4 | 1.4 | 19 | 33 | 257 | 40° | 0.010° | all |
+| Hektor | 99 | 8.4 | 1.7 | 44 | 98 | 173 | 1209 | 180° | 0.010° | all |
+| Patroclus | 4.0 | 2.5 | 5.4 | 12 | 7.5 | 14 | 109 | 23° | 0.010° | all |
+| Priamus | 14 | 10.0 | 9.6 | 9.9 | 11 | 18 | 138 | 34° | 0.010° | all |
+
+**Centaurs**
+
+| Body | 1900 | 2000 | 2066 | 2111 | 2187 | 2299 | 2187, million km | worst before | worst now | JPL sure |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Chiron | 6.3 | 1.4 | 0.51 | 2.1 | 17 | 89 | 651 | 106° | 0.010° | all |
+| Chariklo | 0.93 | 0.09 | 0.78 | 0.29 | 2.2 | 2.9 | 79 | 4.4° | 0.009° | all |
+| Hidalgo | 14 | 0.82 | 3.5 | 5.0 | 12 | 20 | 282 | 179° | 0.010° | all |
+| Pholus | 12 | 0.07 | 0.10 | 0.35 | 1.4 | 1.2 | 74 | 13° | 0.010° | all |
+
+**Near-Earth objects**
+
+| Body | 1900 | 2000 | 2066 | 2111 | 2187 | 2299 | 2187, million km | worst before | worst now | JPL sure |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Eros | 1.4 | 0.82 | 0.80 | 1.1 | 1.8 | 2.9 | 8.3 | 5.1° | 0.019° | all |
+| Ganymed | 2.4 | 0.05 | 1.4 | 5.6 | 3.9 | 6.3 | 41 | 55° | 0.020° | all |
+| Icarus | 10 | 0.07 | 0.37 | 0.52 | 2.0 | 8.0 | 11 | 179° | 0.022° | all |
+| Apollo | 21 | 0.52 | 6.7 | 167 | 56 | 137 | 282 | 180° | 0.021° | all |
+| Amor | 38 | 0.11 | 0.52 | 5.3 | 16 | 24 | 102 | 76° | 0.020° | all |
+| Phaethon | 0.36 | 0.17 | 0.31 | 0.48 | 175 | 7.1 | 117 | 179° | 0.022° | all |
+| Cruithne | 0.45 | 4.0 | 5.1 | 15 | 40 | 119 | 144 | 180° | 0.021° | all |
+| Toutatis | 14 | 10 | 9.3 | 20 | 169 | 44 | 603 | 180° | 0.020° | all |
+| Itokawa | 8.3 | 0.50 | 18 | 20 | 9.5 | 92 | 24 | 97° | 0.020° | all |
+| Didymos | 1.1 | 4.6 | 0.04 | 8.8 | 31 | 58 | 109 | 152° | 0.019° | all |
+| Apophis | 65 | 0.09 | 59 | 97 | 44 | 168 | 95 | 180° | 0.020° | 1900–2106 |
+| Bennu | — | 7.9 | 28 | 77 | — | — | — | 180° | 0.020° | 1900–2135 |
+| Ryugu | 3.7 | 12 | 33 | 164 | 104 | 178 | 298 | 180° | 0.020° | 1900–2256 |
+| Aten | 22 | 3.6 | 4.6 | 7.9 | 1.9 | 0.18 | 5.2 | 41° | 0.020° | all |
+
+**Comets**
+
+| Body | 1900 | 2000 | 2066 | 2111 | 2187 | 2299 | 2187, million km | worst before | worst now | JPL sure |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Halley | 0.06 | 0.29 | 0.29 | 0.72 | 1.3 | 2.8 | 356 | 180° | 0.020° | not stated |
+| Encke | 4.5 | 0.81 | 18 | 2.4 | 4.4 | 7.0 | 47 | 179° | 0.022° | 1900–2244 |
+| Tempel 1 | 13 | 35 | 151 | 175 | 12 | 33 | 140 | 180° | 0.020° | all |
+| Churyumov-Gerasimenko | 153 | 2.2 | 40 | 55 | 22 | 69 | 329 | 180° | 0.020° | 1900–2222 |
+| Wild 2 | 113 | 0.01 | 14 | 41 | 4.2 | 45 | 59 | 180° | 0.020° | 1932–2080 |
+| Hartley 2 | 114 | 1.5 | 11 | 27 | 13 | 54 | 151 | 179° | 0.020° | 1942–2185 |
+| Swift-Tuttle | 0.72 | 0.03 | 0.09 | 0.19 | 0.29 | 0.53 | 70 | 178° | 0.018° | all |
+| Hale-Bopp | 0.76 | 0.40 | 0.08 | 0.11 | 0.14 | 0.15 | 70 | 4.4° | 0.004° | all |
+| Wirtanen | 85 | 0.25 | 144 | 174 | 31 | 44 | 197 | 180° | 0.020° | 1900–2210 |
+| Tempel-Tuttle | 29 | 0.00 | 6.5 | 0.83 | 0.91 | 3.0 | 51 | 179° | 0.021° | all |
+| Giacobini-Zinner | 5.4 | 4.1 | 25 | 83 | 41 | 80 | 544 | 179° | 0.023° | 1900–2172 |
+| Borrelly | 19 | 0.53 | 1.9 | 68 | 35 | 7.8 | 254 | 147° | 0.019° | 1900–2118 |
+
+So the fault was not only at far dates for all: Hygiea was already 12 degrees out in 2000, Hektor 8, Cybele 16.
+Pluto's error (1.7 degrees in 2187, 179 million km) also moved its polar seasons by half a year.
+
+### The remedy, and why the same one for every class
+
+**Each body's ellipse now changes with time.** `src/data/small-orbits.json` holds, per body, the ellipse JPL has it on
+at a list of dates from 1898 to 2302, and `src/astro/smallbodies.js` draws a smooth curve (a cubic spline) through
+each of its six numbers. The dates are 1,024 days apart where little happens and down to hours where a planet passes.
+
+The first idea was the moons' method, a mean orbit that turns at steady rates. It was rejected for these reasons:
+
+| Class | Why steady rates do not do | With the table: worst error, 1900 to 2300 |
+|---|---|---|
+| Dwarf planets beyond Neptune, Pluto | They crawl: four centuries are one or two orbits, too few for a mean orbit to mean anything. The Sun's own wobble about the balance point of the planets changes their ellipses every twelve years | 0.002° |
+| Ceres, main-belt asteroids | Jupiter pulls them about in many large cycles, some lasting centuries (they swing Hygiea and Themis to and fro by 10° along their orbits, Davida by 26°) | 0.010° |
+| Jupiter's Trojans | They swing to and fro about the points 60° ahead of and behind Jupiter, in about 150 years | 0.010° |
+| Centaurs | They cross the giant planets' orbits and are thrown about irregularly | 0.010° |
+| Near-Earth objects | A close pass of the Earth puts them on a new orbit within hours (Apophis on 2029-04-13) | 0.022° |
+| Comets | The same at Jupiter | 0.023° |
+
+One method for all is also less code to go wrong than six. The price is size: 0.55 MB, so the light edition grew from
+1.99 to 2.55 MB (limit 3 MB).
+
+- **The fit** (`scripts/lib/small-body-fit.mjs`, run by `npm run fetch-small-orbits`): JPL's states are turned into
+  six numbers in the body's own frame that never become singular (1/a, two for the eccentricity, two for the tilt, one
+  for the place along the orbit). Starting from 1,024-day steps, an interval is halved until every Horizons sample in
+  it is within the tolerance; dates that turn out not to be needed are dropped; the numbers are packed as 2- or 3-byte
+  integers; the error is then measured again with the packed data and the app's own code. Horizons is asked for finer
+  steps around each close pass of a planet.
+- **Speeds** come from the positions, as for the planets and moons, so the two always agree. They are never more
+  than 65 m/s from JPL's for all but a dozen bodies. The large exceptions are close passes: Apophis for a day and a
+  half around 2029-04-13 (7 km/s at the worst moment; its place is then within 5,400 km), Bennu in the last days of its
+  table, 67P in early 1959, Hartley 2 in 1971 and 2195 and Wild 2 in 1974 (each at Jupiter, 0.3 to 1.1 km/s).
+- **Wild 2** passed Jupiter at under a million km on 1974-09-10, and for a week its path round the Sun was not an
+  ellipse at all. It has two tables, and for the 27 days between them eight of JPL's own places and speeds joined by
+  smooth curves. (The first version bridged the gap with a single curve: 0.10° off, and its speed jumped from 7 to
+  18 km/s. The test for jumps found it.)
+- **Pluto** stays, as before, at the balance point it shares with Charon. Its own centre circles that point at 2,100 km.
+- **Bennu**: Horizons' orbit ends on 2135-09-30, five days after it passes the Earth at half the Moon's distance;
+  nobody can see beyond that. The table ends there.
+- **Before 1900 and after 2300** a body goes on along its last ellipse; main-belt asteroids do so at their average
+  pace, which keeps them far closer (Vesta in 1700: 0.3° off instead of 6.2°). Measured in 1800 and 2400: main-belt
+  asteroids and dwarf planets typically 0.7° off, four in five within 1.4°, the worst Davida, 10° in 1800. The other
+  classes can be anywhere on their orbit.
+
+### Where nobody knows
+
+The task asked for comets that cannot be fitted honestly to be labelled. All of them could be fitted to JPL's orbit,
+but for ten bodies JPL itself is unsure of its orbit in part of the span (and for Halley it states no figure), and the
+app says so:
+
+- **Orbits JPL is unsure of** (the last column of the table). The inspector shows "Position uncertain" and one plain
+  sentence when the date is outside the years listed. In 2187 that applies to Apophis, Bennu, Wild 2, Hartley 2 (from
+  2185), Giacobini-Zinner and Borrelly. For Apophis in 2187 JPL's own figure is many whole turns: it is unknown.
+- **Comets are pushed by their jets**, differently at each return. JPL's single orbit for all returns is exact near the
+  returns it was fitted to and drifts before them. Against JPL's separate orbits for each past return, the app's
+  perihelion dates are: Halley 1910 0.0 days and 1986 0.4; Tempel 1, 67P, Hartley 2, Swift-Tuttle and Tempel-Tuttle
+  within 0.2 days; Wild 2 0.4; Wirtanen 1.6 in 1947; Borrelly 2.7 in 1905; Encke 5.4 in 1901; Giacobini-Zinner 14.8 in
+  1900 (`scripts/dev/comet-returns.mjs`). Help and the Orbit tab say this. Halley's next returns in the app:
+  2061-07-28, 2134-03-27, 2209-02-03.
+
+### Checks
+
+- `scripts/validate-small-bodies.mjs`, now part of `npm run validate`: every body against stored Horizons states at the
+  moons' ten dates across 2000 to 2200 and five more (1900, 1950, the story date, 2250, 2299), none of them used in the
+  fit. Worst of all: Itokawa, 0.019°. **On 2187-03-14 06:42 Ceres is 0.0010° (7,291 km) and Vesta 0.0017° (11,573 km)
+  from Horizons.**
+- `tests/numeric/smallbodies.test.mjs`: the packing, the curves, no jump at any joint, Wild 2 at Jupiter, speed against
+  position, the drawn orbit passing through the body, Halley's returns, dates far outside, the labels.
+- An independent one: the height of the Sun over Pluto's equator in 2096, from Horizons' own Pluto model, agrees with
+  the app to 0.002°; with the old ellipse it was 0.37° out.
+
+### What changed in the v0.3.0 baseline, exactly
+
+`tests/numeric/baseline.test.mjs` has four new rules, and nothing else differs:
+
+1. Position and velocity of the 73 small bodies at all five dates: 2,190 numbers.
+2. The example scenario's Vesta Mining Camp, which stands on Vesta: 18 numbers, under 0.001 AU.
+3. The example's Ardent, second leg, Mars to Ceres: 12 position numbers (under 0.002 AU), and
+4. ten figures of that leg (length, thrust, speeds), each under a thousandth. Its dates do not change.
+
+No planet and no moon moved. Compared directly with the last delivered version (`d668767`) at 400 dates from 1900 to
+2300, the Sun, the eight planets and 26 moons have the same position and speed to the last digit. Pluto's three moons
+went with Pluto and keep their place round it to within a millimetre.
+In `tests/numeric/skyview-fixes.test.mjs` three dates were corrected: the start of polar night and day on Pluto and
+Charon come five to six months earlier, because Pluto is further along.
+
+### Saved work
+
+- The marker in a scenario is now `"ephemeris": 3` (format still version 1). No marker: saved by v0.3.0, everything has
+  moved. 2: the moons were right, the small bodies not. A document is upgraded once, from whichever it has.
+- Trips that begin, end or change course at a small body (or at Pluto's moons, or at a base or ship that depends on
+  one) are worked out again; everything else stays as saved. From 2, trips to moons are not touched.
+- The same one message lists what changed. Its title and text name what moved: the moons and the small worlds, or only
+  the small worlds. The seven resized dwarf planets are mentioned only for documents without a marker.
+- The copies are kept as before: the first one ever is never overwritten, the latest one is beside it. The downloaded
+  copy is called `...-before-position-correction.json`.
+
+### Also changed
+
+- **The belt cloud** was out of scope and its data is untouched: its dots stay on fixed orbits. But 38 of them are named
+  asteroids of the app, so hovering in 2187 would have found a second Ceres 88 million km from the real one. Those
+  dots now stand where the named body stands (`namedTwins` in `src/scene/belt.js`).
+- `scripts/lib/horizons.mjs` cleans the names of its cache files (Hale-Bopp's designation has a slash).
+- The app's Earth is itself 18,900 km from JPL's on 2029-04-13, so Apophis's pass, 38,000 km from the Earth's centre, can
+  be shown only roughly. That is the planets' accuracy, not touched here.
+
+### Tests and size (copied from the runs, on the code as committed)
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0: seven scripts, all "ALL ... PASSED" |
+| `npm run test:numeric` | 187 unit tests pass, 0 fail |
+| Click-through tests in Chrome (the three groups of `npm run test:e2e`, one after the other) | 106 passed: 49 from the source files, 49 from disk, 8 on the full edition with test maps |
+| `npm run test:real`: the real `full-edition/SolarSystem.html`, Edge, GTX 1080, 1536 x 730 at 125 % | 10 passed (1.6 min), one of them new: a base on Vesta in 2187 |
+
+The parts of `npm test` were run separately, not as one command. A first try with two click-through groups at once drove
+this PC to 100 % and one test timed out ("Copy description"); alone, on the final build, the group passes whole. Not run
+this time: Edge and Firefox for the click-through tests.
+
+**Looked at** in Edge at 1536 x 730 and 125 %: the example's Vesta Mining Camp on 2187-03-14 06:42, selected, then
+from the ground. The inspector gives 2.5716 AU from the Sun, 2.7529 AU from the Earth and a signal delay of 22 min 54 s;
+Horizons gives 2.57156, 2.75290 and 22.895 min. Also looked at: Apophis with its "Position uncertain", the upgrade
+message, and Ceres on its line in the belt in Chart.
+
+**Size:** light edition 2,547,676 bytes (limit 3 MB; it was 1,990,077). Full edition 88 files, 202,971,959 bytes.
