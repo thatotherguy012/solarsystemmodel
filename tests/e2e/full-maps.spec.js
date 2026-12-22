@@ -6,8 +6,9 @@ import { civilToJd } from '../../src/astro/time.js';
 
 const JD = civilToJd(2026, 12, 22);
 const debug = (page) => page.evaluate(() => window.__ssm.app.view.scenic.debug());
-const red = (c) => c[0] > 150 && c[1] < 90 && c[2] < 90;
-const green = (c) => c[1] > 150 && c[0] < 90 && c[2] < 90;
+// a pure colour of the test map, whatever the lighting and tone curve make of its brightness
+const red = (c) => c[0] > 90 && c[1] < 0.4 * c[0] && c[2] < 0.4 * c[0];
+const green = (c) => c[1] > 90 && c[0] < 0.4 * c[1] && c[2] < 0.4 * c[1];
 
 test('the full edition starts in Scenic and its first frame loads next to nothing', async ({ app }) => {
   expect(await app.evaluate(() => window.__ssm.edition)).toBe('full');
@@ -109,7 +110,7 @@ test('the sky map sits the right way round, and the named stars are where the ma
     return [x, y * Math.cos(EPS) + z * Math.sin(EPS), -y * Math.sin(EPS) + z * Math.cos(EPS)]; // equatorial -> ecliptic
   };
   // a channel counts as "on" well above the others (the small test map is a JPEG, so edges bleed a little)
-  const on = (c, k) => c[k] > 150, off = (c, k) => c[k] < 145 && Math.max(...c) - c[k] > 90;
+  const on = (c, k) => c[k] > 100 && c[k] > 0.7 * Math.max(...c), off = (c, k) => c[k] < 0.55 * Math.max(...c);
   const is = {
     red: (c) => on(c, 0) && off(c, 1) && off(c, 2), green: (c) => on(c, 1) && off(c, 0) && off(c, 2),
     blue: (c) => on(c, 2) && off(c, 0) && off(c, 1), magenta: (c) => on(c, 0) && on(c, 2) && off(c, 1),
@@ -142,14 +143,25 @@ test('the sky map sits the right way round, and the named stars are where the ma
       const look = [0, 1, 2].map((k) => d[k] + 0.27 * side[k] / n);
       const cam = app.view.camera;
       app.view.moveCamera({ id: 'sun', distance: 40, dir: cam.position.clone().set(-look[0], -look[1], -look[2]), animate: false, recentre: true });
-      return new Promise((res) => setTimeout(() => {
-        const rect = document.querySelector('canvas.gl-canvas').getBoundingClientRect();
-        const v = cam.position.clone().set(cam.position.x + d[0] * 1e4, cam.position.y + d[1] * 1e4, cam.position.z + d[2] * 1e4).project(cam);
-        res({ x: rect.left + (v.x + 1) * 0.5 * rect.width, y: rect.top + (1 - v.y) * 0.5 * rect.height });
-      }, 250));
+      // wait until the camera has really moved there (a frame has to be drawn first), then project the place
+      const ln = Math.hypot(...look);
+      return new Promise((res) => {
+        const t0 = performance.now();
+        const check = () => {
+          const p = cam.position, n = p.length() || 1;
+          const aligned = -(p.x * look[0] + p.y * look[1] + p.z * look[2]) / (n * ln) > 0.9999;
+          if (!aligned && performance.now() - t0 < 8000) { setTimeout(check, 50); return; }
+          cam.updateMatrixWorld();
+          const rect = document.querySelector('canvas.gl-canvas').getBoundingClientRect();
+          const v = p.clone().set(p.x + d[0] * 1e4, p.y + d[1] * 1e4, p.z + d[2] * 1e4).project(cam);
+          res({ x: rect.left + (v.x + 1) * 0.5 * rect.width, y: rect.top + (1 - v.y) * 0.5 * rect.height });
+        };
+        setTimeout(check, 100);
+      });
     }, { name, dir });
     await app.waitForFunction(() => window.__ssm.app.view.scenic.debug().maps.pending === 0);
     await app.waitForTimeout(300);
+    expect(Number.isFinite(p.x) && Number.isFinite(p.y) && p.x > 0 && p.y > 0, `${name} lands on the page: ${JSON.stringify(p)}`).toBe(true);
     const c = await pixelAt(app, p.x, p.y);
     expect(is[colour](c), `${name} should be ${colour}: ${c.map((x) => x.toFixed(0))}`).toBe(true);
   }

@@ -406,6 +406,7 @@ export function createRenderer(container, opts) {
     perf.rendered++;
 
     // camera transition (focus offset tween + distance/direction tween + pan offset back to the focus)
+    const moving = !!transition;
     let F;
     if (transition) {
       const u = transition.dur > 0 ? (now - transition.t0) / (transition.dur * 1000) : 1;
@@ -421,13 +422,19 @@ export function createRenderer(container, opts) {
       F = worldPos(displayedFocus, jd, ctx);
     }
     lastF = F;
+    // During a camera move the tween placed the camera: aim it at the target. On the move's last frame the tween has
+    // just ended, so let the controls aim it (they were skipped at the top of this frame); otherwise that one frame
+    // would be drawn with the old orientation.
     if (transition) camera.lookAt(controls.target);
+    else if (moving) controls.update();
     camera.updateMatrixWorld();
 
     sunLight.position.set(-F[0], -F[1], -F[2]);
     const fc = {
       jd, F, ctx, camera, camPos: camera.position, camDistance: camDistance(), pxPerRad, width, height, toggles: effectiveToggles(s), markerPx: s.markerPx,
       look: s.look, sunlight: s.sunlight, quality: s.quality,
+      // the Scenic look draws the Sun itself (src/scene/scenic/sun.js): bodies.js hides its marker sphere and glow
+      scenicSun: true,
       selection: s.selection, focus: displayedFocus, measure: s.measure, items: [], screen: new Map(), project,
       hidden: hiddenSetOf(s), playing: s.playing, rate: s.rate,
     };

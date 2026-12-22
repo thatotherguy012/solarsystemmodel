@@ -30,6 +30,8 @@ import { createBodyMaterial, updateBodyMaterial } from './bodyMaterial.js';
 import { setExposure, sphereMagnitude, pointLook, sharedUniforms, SUN_RADIUS_AU } from './lighting.js';
 import { createSky } from './sky.js';
 import { createRings } from './rings.js';
+import { createExposure } from './exposure.js';
+import { createSun } from './sun.js';
 
 /** Below this apparent radius (pixels) a world is drawn as a point of light instead of a disc. */
 export const DISC_MIN_PX = 1.4;
@@ -111,12 +113,16 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
   const sky = createSky({ maps });
   group.add(sky.object);
 
+  const shared = sharedUniforms();
   const basis = new THREE.Matrix4(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3();
   const col = new THREE.Color();
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   /** @type {{name:string, update:(fc:Object, ctx:Object)=>void, setVisible?:(v:boolean)=>void}[]} */
-  // draw order: sky (-1000), points of light (1), rings (2), atmospheres (3)
-  const plugins = [sky, createRings({ maps })];
+  // exposure: what an eye or a camera would settle on for this view (exposure.js); the Sun and its glare (sun.js)
+  const exposure = createExposure();
+  const sun = createSun({ maps, exposure });
+  // draw order: sky (-1000), points of light (1), rings (2), atmospheres (3), the Sun's glare (1000)
+  const plugins = [sky, createRings({ maps }), sun];
   let quality = { name: 'high', maxLevel: 2 };
 
   /**
@@ -152,21 +158,20 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
     group.add(it.mesh);
   }
 
-  /** Exposure for this frame: "auto" follows the sunlight where the camera is looking, "true" keeps the 1 AU value. */
-  function exposureFor(fc) {
-    if (fc.sunlight === 'true') return 1;
-    const F = fc.F;
-    const d2 = F[0] * F[0] + F[1] * F[1] + F[2] * F[2];
-    // near the Sun itself the disc sets the exposure (the Sun plugin refines this); elsewhere undo the 1/d^2 falloff
-    return Math.min(Math.max(d2, 0.02), 6000);
-  }
-
   function update(fc) {
     const on = fc.look === 'scenic';
     if (group.visible !== on) { group.visible = on; for (const p of plugins) p.setVisible?.(on); }
     if (!on) return;
     const { jd, F, camPos, pxPerRad } = fc;
-    setExposure(exposureFor(fc));
+    // Meter the view and step the adaptation: "auto" follows the sunlight where the camera looks (so Neptune is as
+    // well exposed as Earth), "true sunlight" keeps the one exposure that is right at Earth. Stars and the Milky Way
+    // fade (uGlareDim) when a bright surface or the Sun fills the view.
+    const ex = exposure.update(fc, { items, sunPos: [-F[0], -F[1], -F[2]] });
+    setExposure(ex.exposure);
+    shared.uGlareDim.value = ex.glareDim;
+    // a point of light is brightened by the glare's exposure, not the full one, so the Sun, worlds seen as points
+    // and the stars keep their order of brightness wherever the camera is
+    const pointGain = -2.5 * Math.log10(Math.max(ex.glareExposure, 1e-12));
     let n = 0;
     for (const it of items.values()) {
       const e = it.e;
@@ -212,7 +217,7 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
         const toCam = [camPos.x - rel[0], camPos.y - rel[1], camPos.z - rel[2]];
         const dc = Math.hypot(toCam[0], toCam[1], toCam[2]) || 1e-12;
         const phase = Math.acos(Math.max(-1, Math.min(1, dot(it.sunDir, toCam) / dc)));
-        const mag = sphereMagnitude(a, it.surface.albedo, dSun, dc, phase) - 2.5 * Math.log10(sharedUniforms().uExposure.value);
+        const mag = sphereMagnitude(a, it.surface.albedo, dSun, dc, phase) + pointGain;
         const look = pointLook(mag);
         const fade = px < DISC_MIN_PX ? 1 : Math.max(0, 1 - (px - DISC_MIN_PX) / (3 - DISC_MIN_PX));
         col.set(it.body.color).lerp(WHITE, 0.55);
@@ -252,7 +257,11 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
     },
     sky,
     /** For tests: which worlds are drawn as discs, the map statistics, the heliocentric position of a body. */
-    debug: () => ({ discs: [...items.values()].filter((i) => i.disc).map((i) => i.body.id), maps: maps.stats(), exposure: sharedUniforms().uExposure.value }),
+    debug: () => ({
+      discs: [...items.values()].filter((i) => i.disc).map((i) => i.body.id), maps: maps.stats(), exposure: shared.uExposure.value,
+      glareDim: shared.uGlareDim.value, exposureState: { ...exposure.state, sun: { ...exposure.state.sun } }, sun: sun.debug(),
+    }),
+    sun,
     positionOf: (id, jd) => getPosition(id, jd),
   };
 }

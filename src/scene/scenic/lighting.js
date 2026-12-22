@@ -12,8 +12,8 @@
 // the body the camera follows, so Neptune (30 AU, sunlight 900 times weaker) looks as well lit as Earth. In "true
 // sunlight" mode it stays at the 1 AU value, to show how dim it really is out there.
 //
-// TONE MAPPING. `scenicTonemap(rgb)` (GLSL below) applies the exposure and a filmic curve with a soft shoulder, so
-// highlights roll off instead of clipping to flat white. The renderer's own toneMapping stays off (NoToneMapping):
+// TONE MAPPING. `scenicTonemap(rgb)` (GLSL below) applies the exposure and a curve that is linear in the mid-tones
+// with a soft shoulder, so highlights roll off instead of clipping to flat white. The renderer's own toneMapping stays off (NoToneMapping):
 // the Chart look and the user's markers, lines and labels must not change. A scenic fragment shader therefore ends
 //     gl_FragColor = vec4(scenicTonemap(radiance), alpha);
 //     #include <colorspace_fragment>
@@ -47,15 +47,16 @@ export const getExposure = () => shared.uExposure.value;
 /** GLSL: declarations + scenicTonemap(). Include once in a fragment shader, after three's <common>. */
 export const TONEMAP_GLSL = /* glsl */ `
 uniform float uExposure;
-// Filmic curve (Hable / "Uncharted 2" form) with white point W: near-linear in the mid-tones, soft shoulder.
-vec3 scenicCurve(vec3 x) {
-  const float A = 0.22, B = 0.30, C = 0.10, D = 0.20, E = 0.01, F = 0.30;
-  return ((x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F)) - E / F;
-}
+// Linear up to T, so differences of albedo read truly (the Moon stays dark grey beside Earth's clouds: a cloud is
+// 6.7 times the Moon's brightness and shows as 6.1 times), then an extended-Reinhard shoulder up to the white point
+// WHITE, so the lit side of fresh ice or a cloud deck rolls off instead of clipping to flat white.
 vec3 scenicTonemap(vec3 radiance) {
-  const float W = 11.2;
-  vec3 c = scenicCurve(max(radiance, 0.0) * uExposure * 2.0) / scenicCurve(vec3(W));
-  return clamp(c, 0.0, 1.0);
+  const float T = 0.6, WHITE = 6.0;
+  vec3 x = max(radiance, 0.0) * uExposure;
+  vec3 u = max(x - T, 0.0) / (1.0 - T);
+  float U = (WHITE - T) / (1.0 - T);
+  vec3 s = u * (1.0 + u / (U * U)) / (1.0 + u);
+  return clamp(min(x, vec3(T)) + (1.0 - T) * s, 0.0, 1.0);
 }
 `;
 
