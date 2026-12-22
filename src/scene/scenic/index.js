@@ -27,7 +27,8 @@ import { surfaceOf } from '../../data/surfaces.js';
 import { createMapManager } from './maps.js';
 import { bodySphere } from './geometry.js';
 import { createBodyMaterial, updateBodyMaterial } from './bodyMaterial.js';
-import { setExposure, sphereMagnitude, pointLook, pointTexture, sharedUniforms, SUN_RADIUS_AU } from './lighting.js';
+import { setExposure, sphereMagnitude, pointLook, sharedUniforms, SUN_RADIUS_AU } from './lighting.js';
+import { createSky } from './sky.js';
 
 /** Below this apparent radius (pixels) a world is drawn as a point of light instead of a disc. */
 export const DISC_MIN_PX = 1.4;
@@ -36,27 +37,34 @@ export const MAX_OCCLUDERS = 8;
 /** Map level by apparent radius in pixels: 2K below the first, 4K below the second, 8K above. */
 const LEVEL_PX = [220, 520];
 
+// A point of light is drawn exactly as sky.js draws a star: a Gaussian evaluated per pixel, whose peak is
+// pointLook().intensity and whose half-width is pointLook().sizePx. A world among the stars then looks like a star
+// of the same magnitude (a mip-mapped sprite came out as a softer, dimmer blob).
 const POINT_VERT = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
-attribute float aSize;
-attribute vec3 aColor;
+attribute float aSize;   // radius of the visible core, CSS pixels
+attribute vec3 aColor;   // colour * intensity, linear
+uniform float uPixelRatio;
 varying vec3 vColor;
+varying vec2 vShape;     // x = sprite width in device pixels, y = 1 / (2 sigma^2)
 void main() {
   vColor = aColor;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  gl_PointSize = aSize;
+  float sigma = max(0.85 * aSize * uPixelRatio, 0.42);
+  gl_PointSize = 2.0 * ceil(4.0 * sigma) + 1.0;
+  vShape = vec2(gl_PointSize, 0.5 / (sigma * sigma));
   #include <logdepthbuf_vertex>
 }`;
 const POINT_FRAG = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_fragment>
-uniform sampler2D uSprite;
 varying vec3 vColor;
+varying vec2 vShape;
 void main() {
   #include <logdepthbuf_fragment>
-  float a = texture2D(uSprite, gl_PointCoord).r;
-  gl_FragColor = vec4(vColor * a, a);
+  vec2 d = (gl_PointCoord - 0.5) * vShape.x;
+  gl_FragColor = vec4(vColor * exp(-dot(d, d) * vShape.y), 1.0);
   #include <colorspace_fragment>
 }`;
 
@@ -91,18 +99,22 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
   pGeom.setAttribute('aColor', new THREE.BufferAttribute(pCol, 3).setUsage(THREE.DynamicDrawUsage));
   pGeom.setAttribute('aSize', new THREE.BufferAttribute(pSize, 1).setUsage(THREE.DynamicDrawUsage));
   const points = new THREE.Points(pGeom, new THREE.ShaderMaterial({
-    vertexShader: POINT_VERT, fragmentShader: POINT_FRAG, uniforms: { ...sharedUniforms(), uSprite: { value: pointTexture() } },
+    vertexShader: POINT_VERT, fragmentShader: POINT_FRAG, uniforms: { ...sharedUniforms(), uPixelRatio: { value: 1 } },
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   }));
   points.frustumCulled = false;
   points.renderOrder = 1;
   group.add(points);
 
+  // ---- the sky: real bright stars, and the Milky Way where the edition has its map (sky.js)
+  const sky = createSky({ maps });
+  group.add(sky.object);
+
   const basis = new THREE.Matrix4(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3();
   const col = new THREE.Color();
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   /** @type {{name:string, update:(fc:Object, ctx:Object)=>void, setVisible?:(v:boolean)=>void}[]} */
-  const plugins = [];
+  const plugins = [sky];
   let quality = { name: 'high', maxLevel: 2 };
 
   /**
@@ -205,11 +217,12 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
         const k = look.intensity * fade;
         pPos[3 * n] = rel[0]; pPos[3 * n + 1] = rel[1]; pPos[3 * n + 2] = rel[2];
         pCol[3 * n] = col.r * k; pCol[3 * n + 1] = col.g * k; pCol[3 * n + 2] = col.b * k;
-        // sprite diameter: the soft sprite's visible core is about 40% of its width
-        pSize[n] = Math.max(look.sizePx * 2.5, px * 2.5) * 2 * renderer.getPixelRatio();
+        // never smaller than the disc it stands in for, so it grows smoothly into the disc
+        pSize[n] = Math.max(look.sizePx, px);
         n++;
       }
     }
+    points.material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
     pGeom.setDrawRange(0, n);
     pGeom.attributes.position.needsUpdate = true;
     pGeom.attributes.aColor.needsUpdate = true;
@@ -230,7 +243,12 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
     /** True while something is still arriving or settling (maps loading, exposure adapting): keep redrawing. */
     busy: () => group.visible && (maps.stats().pending > 0 || plugins.some((p) => p.busy?.())),
     /** Quality level: { name, maxLevel (0 = 2K, 1 = 4K, 2 = 8K), ... }. */
-    setQuality(q) { quality = { ...quality, ...q }; maps.setMaxLevel(quality.maxLevel); },
+    setQuality(q) {
+      quality = { ...quality, ...q };
+      maps.setMaxLevel(quality.maxLevel);
+      if (quality.starLimitMag) sky.setLimitMag(quality.starLimitMag);
+    },
+    sky,
     /** For tests: which worlds are drawn as discs, the map statistics, the heliocentric position of a body. */
     debug: () => ({ discs: [...items.values()].filter((i) => i.disc).map((i) => i.body.id), maps: maps.stats(), exposure: sharedUniforms().uExposure.value }),
     positionOf: (id, jd) => getPosition(id, jd),

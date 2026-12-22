@@ -94,5 +94,63 @@ test('Low quality keeps to the smallest maps', async ({ app }) => {
   await app.waitForTimeout(500);
   const m = (await debug(app)).maps;
   expect(m.big).toBe(0);
-  expect(m.ready).toBe(1);
+  // Mars at 2K and, where the edition has one, the Milky Way at 2K: nothing sharper
+  expect(m.ready).toBeLessThanOrEqual(2);
+  expect(m.bytesLoaded).toBeLessThan(20000);
+});
+
+test('the sky map sits the right way round, and the named stars are where the map says', async ({ app }) => {
+  // The synthetic sky map (equatorial frame, right ascension to the right) has coloured discs at known places.
+  // Aim the view near each place and read the colour where that direction lands on the page.
+  const EPS = (23.4392911 * Math.PI) / 180;
+  const fromRaDec = (ra, dec) => {
+    const a = (ra * Math.PI) / 180, d = (dec * Math.PI) / 180;
+    const x = Math.cos(d) * Math.cos(a), y = Math.cos(d) * Math.sin(a), z = Math.sin(d);
+    return [x, y * Math.cos(EPS) + z * Math.sin(EPS), -y * Math.sin(EPS) + z * Math.cos(EPS)]; // equatorial -> ecliptic
+  };
+  // a channel counts as "on" well above the others (the small test map is a JPEG, so edges bleed a little)
+  const on = (c, k) => c[k] > 150, off = (c, k) => c[k] < 145 && Math.max(...c) - c[k] > 90;
+  const is = {
+    red: (c) => on(c, 0) && off(c, 1) && off(c, 2), green: (c) => on(c, 1) && off(c, 0) && off(c, 2),
+    blue: (c) => on(c, 2) && off(c, 0) && off(c, 1), magenta: (c) => on(c, 0) && on(c, 2) && off(c, 1),
+    yellow: (c) => on(c, 0) && on(c, 1) && off(c, 2), cyan: (c) => on(c, 1) && on(c, 2) && off(c, 0),
+  };
+  await app.evaluate(() => {
+    const { store, app } = window.__ssm;
+    store.set({ look: 'scenic', focus: 'sun', selection: null, playing: false });
+    store.set({ scenicToggles: { ...store.get().scenicToggles, labels: false, custom: false, asteroids: false, comets: false, moons: false } });
+    const sky = app.view.scenic.sky;
+    sky.setMilkyWayLook({ gain: 1, saturation: 1, contrast: 1 }); // show the map as stored
+    sky.setLimitMag(-5); // no star points over the markers
+  });
+  const places = [
+    ['the galactic centre', fromRaDec(266.4, -29.0), 'red'],
+    ['RA 6h, Dec 0', fromRaDec(90, 0), 'yellow'],
+    ['RA 0, Dec 0', fromRaDec(0, 0), 'cyan'],
+    ['the north celestial pole', fromRaDec(0, 90), 'blue'],
+    // the star catalogue and the map must agree: the map's Vega and Sirius discs are where the catalogue's stars are
+    ['Vega', null, 'green'], ['Sirius', null, 'magenta'],
+  ];
+  for (const [name, dir, colour] of places) {
+    const p = await app.evaluate(({ name, dir }) => {
+      const { app } = window.__ssm;
+      const d = dir ?? app.view.scenic.sky.starDirection(name).toArray();
+      // look 15 degrees to one side of the place, so the Sun (the centre of the view) is not on top of it
+      const ref = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+      const side = [d[1] * ref[2] - d[2] * ref[1], d[2] * ref[0] - d[0] * ref[2], d[0] * ref[1] - d[1] * ref[0]];
+      const n = Math.hypot(...side);
+      const look = [0, 1, 2].map((k) => d[k] + 0.27 * side[k] / n);
+      const cam = app.view.camera;
+      app.view.moveCamera({ id: 'sun', distance: 40, dir: cam.position.clone().set(-look[0], -look[1], -look[2]), animate: false, recentre: true });
+      return new Promise((res) => setTimeout(() => {
+        const rect = document.querySelector('canvas.gl-canvas').getBoundingClientRect();
+        const v = cam.position.clone().set(cam.position.x + d[0] * 1e4, cam.position.y + d[1] * 1e4, cam.position.z + d[2] * 1e4).project(cam);
+        res({ x: rect.left + (v.x + 1) * 0.5 * rect.width, y: rect.top + (1 - v.y) * 0.5 * rect.height });
+      }, 250));
+    }, { name, dir });
+    await app.waitForFunction(() => window.__ssm.app.view.scenic.debug().maps.pending === 0);
+    await app.waitForTimeout(300);
+    const c = await pixelAt(app, p.x, p.y);
+    expect(is[colour](c), `${name} should be ${colour}: ${c.map((x) => x.toFixed(0))}`).toBe(true);
+  }
 });

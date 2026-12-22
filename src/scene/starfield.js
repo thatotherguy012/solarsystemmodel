@@ -33,6 +33,10 @@ export function createStarfield(scene, count = 5000) {
   scene.add(points);
   return {
     /** Keep the sphere centred on the camera so stars show no parallax. */
-    update(fc) { points.position.copy(fc.camPos); },
+    update(fc) {
+      // the Scenic look draws the real stars instead (src/scene/scenic/sky.js)
+      points.visible = fc.look !== 'scenic';
+      points.position.copy(fc.camPos);
+    },
   };
 }
