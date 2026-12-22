@@ -1,0 +1,98 @@
+// Development tool: take the standard set of scenic screenshots (the gate pictures of the scenic-edition brief),
+// each from a camera placed by date, body, and the surface point it looks down on.
+//
+//   node scripts/dev/shots.mjs --target full --out docs/screenshots/scenic [--only earth-day,saturn] [--look scenic]
+//                              [--size 1600x900] [--format jpg] [--wait 7000] [--no-ui] [--set stage1]
+//
+// The camera direction is worked out here, in Node, from the body's rotation model, and handed to the page as a
+// plain direction. That way the same view can be taken from any build, including the original v0.3.0 build that
+// knows nothing about rotation (for the before-and-after sheet):
+//   node scripts/dev/shots.mjs --target "<path to the v0.3.0 SolarSystem.html>" --look chart --out <dir>
+import { spawnSync } from 'node:child_process';
+import { resolve, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { mkdirSync, existsSync, rmSync } from 'node:fs';
+import sharp from 'sharp';
+import { buildCatalog } from '../../src/data/catalog.js';
+import { initEphemeris, getBody, getBodyFrame, getPosition } from '../../src/sim/ephemeris.js';
+import { lonLatToDirection } from '../../src/astro/rotation.js';
+import { parseDateToJd } from '../../src/astro/time.js';
+
+initEphemeris(buildCatalog());
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const arg = (name, def) => { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? process.argv[i + 1] : def; };
+const flag = (name) => process.argv.includes(`--${name}`);
+
+/**
+ * The views. `at` = [east longitude, latitude] of the surface point under the camera, or `sunward: degrees` to place
+ * the camera that many degrees round from the Sun's direction (0 = Sun behind the camera, 180 = looking at the Sun
+ * past the body), tilted `north` degrees toward the body's north pole. `radii` = camera distance in body radii.
+ * `eval` runs in the page after the view is set (new builds only).
+ */
+export const VIEWS = {
+  stage1: [
+    { name: '01-earth-day', body: 'earth', date: '2026-12-22 10:30', at: [20, 5], radii: 4.2, caption: 'Earth: Africa and Europe in daylight' },
+    { name: '02-earth-night', body: 'earth', date: '2026-12-22 20:00', sunward: 150, north: 25, radii: 3.2, caption: 'Earth: city lights on the night side, a thin sunlit crescent' },
+    { name: '03-moon', body: 'moon', date: '2026-12-17 12:00', at: [0, 0], radii: 4.4, caption: 'The Moon near first quarter, near side' },
+    { name: '04-mars', body: 'mars', date: '2026-12-22 03:00', at: [250, 10], radii: 4.0, caption: 'Mars: Tharsis and Olympus Mons' },
+    { name: '05-jupiter', body: 'jupiter', date: '2026-12-22 00:00', sunward: 20, north: 3, radii: 5.0, caption: 'Jupiter with its moons' },
+    { name: '06-saturn', body: 'saturn', date: '2026-12-22 00:00', sunward: 35, north: 22, radii: 9.0, caption: 'Saturn: sunlit rings, the planet\'s shadow on them and their shadow on the planet' },
+    { name: '07-saturn-backlit', body: 'saturn', date: '2026-12-22 00:00', sunward: 172, north: 12, radii: 11.0, caption: 'Saturn backlit: the rings seen with the Sun behind the planet' },
+    { name: '08-titan', body: 'titan', date: '2026-12-22 00:00', sunward: 70, north: 10, radii: 4.0, caption: 'Titan: orange haze' },
+    { name: '09-io', body: 'io', date: '2026-12-22 06:00', sunward: 25, north: 5, radii: 4.0, caption: 'Io' },
+    { name: '10-pluto', body: 'pluto', date: '2026-12-22 00:00', at: [175, 20], radii: 4.2, caption: 'Pluto: Sputnik Planitia' },
+    { name: '11-neptune', body: 'neptune', date: '2026-12-22 00:00', sunward: 40, north: 15, radii: 4.5, caption: 'Neptune, exposed automatically for sunlight 900 times weaker than at Earth' },
+    { name: '12-sun-from-mercury', body: 'mercury', date: '2026-12-22 00:00', sunward: 168, north: 4, radii: 7.0, caption: 'The Sun from behind Mercury' },
+  ],
+};
+
+/** Unit vector from the body toward the camera for a view, in ecliptic axes. */
+export function cameraDirection(v) {
+  const jd = parseDateToJd(v.date);
+  const frame = getBodyFrame(v.body, jd);
+  if (v.at) return lonLatToDirection(frame, v.at[0], v.at[1]);
+  const p = getPosition(v.body, jd);
+  const n = Math.hypot(p[0], p[1], p[2]);
+  const toSun = [-p[0] / n, -p[1] / n, -p[2] / n];
+  // rotate the Sun's direction about the body's pole by `sunward`, then tilt toward the pole by `north`
+  const z = frame.z;
+  const a = (v.sunward * Math.PI) / 180, b = ((v.north ?? 0) * Math.PI) / 180;
+  const dotz = toSun[0] * z[0] + toSun[1] * z[1] + toSun[2] * z[2];
+  const eq = [toSun[0] - dotz * z[0], toSun[1] - dotz * z[1], toSun[2] - dotz * z[2]];
+  const en = Math.hypot(...eq) || 1;
+  const e1 = eq.map((x) => x / en);
+  const e2 = [z[1] * e1[2] - z[2] * e1[1], z[2] * e1[0] - z[0] * e1[2], z[0] * e1[1] - z[1] * e1[0]];
+  const h = [0, 1, 2].map((k) => e1[k] * Math.cos(a) + e2[k] * Math.sin(a));
+  return [0, 1, 2].map((k) => h[k] * Math.cos(b) + z[k] * Math.sin(b));
+}
+
+async function main() {
+  const set = VIEWS[arg('set', 'stage1')];
+  const only = arg('only', '').split(',').filter(Boolean);
+  const outDir = resolve(ROOT, arg('out', 'docs/screenshots/scenic'));
+  const target = arg('target', 'full');
+  const look = arg('look', 'scenic');
+  const format = arg('format', 'jpg');
+  mkdirSync(outDir, { recursive: true });
+  for (const v of set) {
+    if (only.length && !only.some((o) => v.name.includes(o))) continue;
+    const dir = cameraDirection(v);
+    const km = v.radii * getBody(v.body).radiusKm;
+    const png = join(outDir, `${v.name}.png`);
+    // `look` and the other options are set through the store where the build has them; the v0.3.0 build ignores them
+    const evalJs = `try { window.__ssm.store.set({ look: ${JSON.stringify(look)}, quality: 'high' }); } catch (e) {} ${v.eval ?? ''}`;
+    const args = [join(ROOT, 'scripts/dev/screenshot.mjs'), '--target', target, '--out', png, '--gpu', '--size', arg('size', '1600x900'),
+      '--date', v.date, '--focus', v.body, '--no-select', '--distance-km', String(km), '--dir', dir.map((x) => x.toFixed(6)).join(','),
+      '--eval', evalJs, '--wait', arg('wait', '7000')];
+    if (!flag('ui')) args.push('--hide-ui');
+    const r = spawnSync(process.execPath, args, { cwd: ROOT, encoding: 'utf8' });
+    process.stdout.write(r.stdout.replace(/\n$/, '') + '\n');
+    if (r.status !== 0) process.stdout.write(`  (problems reported for ${v.name})\n${r.stderr}`);
+    if (format === 'jpg' && existsSync(png)) {
+      await sharp(png).jpeg({ quality: 88, mozjpeg: true }).toFile(join(outDir, `${v.name}.jpg`));
+      rmSync(png);
+    }
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();
