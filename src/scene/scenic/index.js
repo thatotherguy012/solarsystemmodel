@@ -29,6 +29,7 @@ import { bodySphere } from './geometry.js';
 import { createBodyMaterial, updateBodyMaterial } from './bodyMaterial.js';
 import { setExposure, sphereMagnitude, pointLook, sharedUniforms, SUN_RADIUS_AU } from './lighting.js';
 import { createSky } from './sky.js';
+import { createRings } from './rings.js';
 
 /** Below this apparent radius (pixels) a world is drawn as a point of light instead of a disc. */
 export const DISC_MIN_PX = 1.4;
@@ -114,7 +115,8 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
   const col = new THREE.Color();
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   /** @type {{name:string, update:(fc:Object, ctx:Object)=>void, setVisible?:(v:boolean)=>void}[]} */
-  const plugins = [sky];
+  // draw order: sky (-1000), points of light (1), rings (2), atmospheres (3)
+  const plugins = [sky, createRings({ maps })];
   let quality = { name: 'high', maxLevel: 2 };
 
   /**

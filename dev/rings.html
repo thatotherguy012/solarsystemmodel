@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scenic rings: development page</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #info { position: fixed; left: 8px; bottom: 6px; font: 12px/1.35 Consolas, monospace; color: #8a8f98; white-space: pre; pointer-events: none; }
+</style>
+</head>
+<body>
+<!--
+  Saturn's rings on their own (src/scene/scenic/rings.js), driven through the real plugin interface.
+  Query parameters (all optional):
+    sunElev=20     Sun's elevation above the ring plane, degrees (Saturn's seasons: 0 to 26.7)
+    view=lit       lit | unlit: which face of the rings the camera looks at
+    camElev=20     camera's elevation above (lit) or below (unlit) the ring plane, degrees
+    phase=25       phase angle Sun - Saturn - camera, degrees (0 = Sun behind the camera, 180 = Sun behind Saturn);
+                   it is clamped to what the two elevations allow
+    dist=8         camera distance in Saturn radii        fov=30   field of view, degrees
+    look=x,y       aim at this point of the ring plane (Saturn radii, x towards the Sun's side)
+    cam=x,y,z      put the camera exactly here instead (Saturn radii, body axes), e.g. just above the rings
+    sunDist=9.55   distance from the Sun in AU            exposure=auto | <number>
+    stars=1        a field of background stars (to see them through the rings)
+    map=synthetic | marks    a made-up ring map through the full-edition code path ("marks" tints the Cassini
+                   Division red and the Encke Gap's surroundings green, to check the map's radial registration)
+    fine=0         switch off the illustrative fine grooves of the light edition (or give their strength)
+    frame=tilt     put Saturn in a tilted, shifted body frame (the picture must be the same, only rotated)
+    planet=0       hide the globe
+    bg=ffffff      background colour (hex), to see how much the rings hide of what is behind them
+-->
+<div id="info"></div>
+<script type="module" src="./rings.js"></script>
+</body>
+</html>
