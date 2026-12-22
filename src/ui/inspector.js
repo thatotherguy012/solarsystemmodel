@@ -150,7 +150,8 @@ export function initInspector(app) {
       if (b.rotationHours) staticRows += row('Rotation', `${Math.abs(b.rotationHours) > 72 ? `${(Math.abs(b.rotationHours) / 24).toFixed(2)} d` : `${Math.abs(b.rotationHours).toFixed(3)} h`}${b.rotationHours < 0 ? ' (retrograde)' : ''}`);
       if (b.designation) staticRows += row('Designation', esc(b.designation));
       if (b.orbitClass) staticRows += row('Orbit class', esc(b.orbitClass));
-      if (b.epochJd) staticRows += row('Elements epoch', `${formatJd(b.epochJd, { time: false })} <span class="muted">(${b.type === 'moon' ? 'Horizons' : 'SBDB'})</span>`);
+      if (b.epochJd) staticRows += row('Elements epoch', `${formatJd(b.epochJd, { time: false })} <span class="muted">(SBDB)</span>`);
+      if (b.fit) staticRows += row('Orbit model', `Horizons fit ${b.fit.spanYears[0]}–${b.fit.spanYears[1]}${b.locked ? ' <span class="muted">(tidally locked)</span>' : ''}`);
     } else {
       staticRows += row('Motion', esc(motionSummary(o, s.ctx)));
       const d = driveOf(o);
@@ -500,6 +501,7 @@ export function initInspector(app) {
     html += row('Orbital speed', fmtKmS(vlen(vv)));
     html += '</dl>';
     if (b?.ephem.kind === 'kepler') html += `<p class="muted small">Model: fixed Kepler elements (epoch ${formatJd(b.ephem.elements.epoch, { time: false })}).</p>`;
+    if (b?.ephem.kind === 'satellite') html += `<p class="muted small">Model: mean orbit fitted to JPL Horizons ${b.fit.spanYears[0]}–${b.fit.spanYears[1]} (typical error ${b.fit.rmsDeg.toFixed(2)}°, worst ${b.fit.maxDeg.toFixed(1)}° as seen from ${esc(nameOf(b.parent, s.ctx))})${b.locked ? '; locked to its rotation, so it keeps one face to its planet at any date' : ''}.</p>`;
     if (b?.ephem.kind === 'planet' || b?.id === 'earth') html += '<p class="muted small">Model: JPL/Standish mean elements (valid 3000 BC – 3000 AD).</p>';
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   }

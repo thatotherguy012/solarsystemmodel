@@ -478,8 +478,8 @@ Route stops may use `"ref": null` with `x, y, z` (AU) for a fixed point. Body id
   their epoch, propagated as unperturbed Kepler orbits. Accurate for a few decades around the epoch for
   main-belt asteroids; comets and NEOs drift quickly (planetary perturbations and outgassing ignored).
   Re-run `npm run fetch-data` to refresh.
-- **Moons**: [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) osculating elements at J2000 propagated as fixed
-  Kepler orbits; orbit planes are right, phases drift over decades.
+- **Moons**: a long-term mean orbit for each moon (a slowly turning ellipse in a slowly turning plane), fitted to [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) over 1900–2300, or as far as Horizons goes (Saturn's moons to 2250; Neptune's, Pluto's and Himalia to 2199). The 22 moons that keep one face to their planet take their position along the orbit from their IAU rotation model, so they stay locked at any date. Error as seen from the planet: typically under 0.2°, at worst 0.6° for the locked moons; Himalia and Nereid about 1° (Nereid briefly up to 12° as it whips through its closest approach), Hyperion 2–4° (it is in resonance with Titan). Outside the fitted years the orbits keep turning at the fitted rates and stay locked, but nothing checks them there. `npm run validate:moons` checks every moon against Horizons at ten dates across 2000–2200. Re-run the fit with `npm run fetch-data -- --moons`.
+- **Rotation**: pole and prime meridian of 47 bodies from NAIF's `pck00011.tpc` (the IAU 2015 models with their periodic terms), checked against Horizons sub-observer points to 0.11° or better (`npm run validate:rotation`). Earth turns on UT. A body with no published orientation gets a stable made-up one and is marked illustrative.
 - **Ballistic legs**: integrated (adaptive Dormand–Prince 5(4)) in the gravity of the Sun and the 8 planets — Earth
   and the Moon act as one body with their combined mass at the Earth–Moon barycentre — and targeted by differential
   correction from the two-body Lambert solution so the ship arrives on time. **Patched-conic endpoints**: the

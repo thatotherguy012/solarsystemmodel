@@ -2,13 +2,26 @@
 // Run: npm run fetch-data   (Node 22+, uses global fetch). Never used at runtime.
 //
 //   src/data/smallbodies.json  <- JPL SBDB API (osculating heliocentric elements + physical params)
-//   src/data/moons.json        <- JPL Horizons API (osculating elements at J2000 relative to the parent)
+//   src/data/moons.json        <- JPL Horizons API: a long-term mean orbit for every moon, fitted to Horizons state
+//                                 vectors over the dates Horizons covers (scripts/lib/moon-fit.mjs; the model is
+//                                 src/astro/satellites.js). Needs src/data/rotation.json (npm run fetch-rotation).
+//   tests/fixtures/moons-horizons.json <- Horizons positions at ten dates across 2000-2200 (scripts/validate-moons.mjs)
 //
-// Requests are made sequentially, ~250 ms apart. Individual failures are logged and skipped (moons fall
-// back to the physical table below); the script always writes whatever it obtained.
-import { writeFile, mkdir } from 'node:fs/promises';
+// Options:
+//   --moons     only the moons (smallbodies.json is left alone)
+//   --small     only the small bodies
+//   --refresh   ignore the Horizons cache in .cache/horizons/ and download again
+//
+// Requests are made sequentially, ~250-350 ms apart. Individual failures are logged and skipped; a moon whose fit
+// fails keeps its previous record. The script always writes whatever it obtained.
+import { writeFile, mkdir, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { horizonsHeader } from './lib/horizons.mjs';
+import { fitMoon, referencePositions, toSamples, modelPosition, TEST_DATES } from './lib/moon-fit.mjs';
+import { planetState } from '../src/astro/planets.js';
+import rotationData from '../src/data/rotation.json' with { type: 'json' };
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = resolve(ROOT, 'src', 'data');
@@ -44,21 +57,40 @@ const SMALL_BODIES = {
   ],
 };
 
-/** Moons: [Horizons id, name, parent Horizons center, parent app id] (DESIGN.md §3.2). */
+/**
+ * Moons: [Horizons id, name, Horizons centre, parent app id, locked].
+ * `locked` moons keep one face to their planet: their mean longitude is tied to their IAU rotation model, so they
+ * stay locked at any date. The six others are fitted freely.
+ */
 const MOONS = [
-  [401, 'Phobos', 499, 'mars'], [402, 'Deimos', 499, 'mars'],
-  [501, 'Io', 599, 'jupiter'], [502, 'Europa', 599, 'jupiter'], [503, 'Ganymede', 599, 'jupiter'],
-  [504, 'Callisto', 599, 'jupiter'], [505, 'Amalthea', 599, 'jupiter'], [506, 'Himalia', 599, 'jupiter'],
-  [601, 'Mimas', 699, 'saturn'], [602, 'Enceladus', 699, 'saturn'], [603, 'Tethys', 699, 'saturn'],
-  [604, 'Dione', 699, 'saturn'], [605, 'Rhea', 699, 'saturn'], [606, 'Titan', 699, 'saturn'],
-  [607, 'Hyperion', 699, 'saturn'], [608, 'Iapetus', 699, 'saturn'], [609, 'Phoebe', 699, 'saturn'],
-  [705, 'Miranda', 799, 'uranus'], [701, 'Ariel', 799, 'uranus'], [702, 'Umbriel', 799, 'uranus'],
-  [703, 'Titania', 799, 'uranus'], [704, 'Oberon', 799, 'uranus'],
-  [801, 'Triton', 899, 'neptune'], [802, 'Nereid', 899, 'neptune'], [808, 'Proteus', 899, 'neptune'],
-  // Nix and Hydra orbit the Pluto-Charon barycenter (center code 9): Pluto-centric osculating elements
-  // would be badly distorted by Charon (e ~0.2-0.37 instead of ~0.01), so they are fetched barycentric.
-  [901, 'Charon', 999, 'pluto'], [902, 'Nix', 9, 'pluto'], [903, 'Hydra', 9, 'pluto'],
+  [401, 'Phobos', 499, 'mars', true], [402, 'Deimos', 499, 'mars', true],
+  [501, 'Io', 599, 'jupiter', true], [502, 'Europa', 599, 'jupiter', true], [503, 'Ganymede', 599, 'jupiter', true],
+  [504, 'Callisto', 599, 'jupiter', true], [505, 'Amalthea', 599, 'jupiter', true], [506, 'Himalia', 599, 'jupiter', false],
+  [601, 'Mimas', 699, 'saturn', true], [602, 'Enceladus', 699, 'saturn', true], [603, 'Tethys', 699, 'saturn', true],
+  [604, 'Dione', 699, 'saturn', true], [605, 'Rhea', 699, 'saturn', true], [606, 'Titan', 699, 'saturn', true],
+  [607, 'Hyperion', 699, 'saturn', false], [608, 'Iapetus', 699, 'saturn', true], [609, 'Phoebe', 699, 'saturn', false],
+  [705, 'Miranda', 799, 'uranus', true], [701, 'Ariel', 799, 'uranus', true], [702, 'Umbriel', 799, 'uranus', true],
+  [703, 'Titania', 799, 'uranus', true], [704, 'Oberon', 799, 'uranus', true],
+  [801, 'Triton', 899, 'neptune', true], [802, 'Nereid', 899, 'neptune', false], [808, 'Proteus', 899, 'neptune', true],
+  // Nix and Hydra orbit the Pluto-Charon barycentre (centre code 9): about Pluto itself their path is a wobbling
+  // loop, not an ellipse. They are fitted about the barycentre and the app adds the barycentre's offset from Pluto.
+  [901, 'Charon', 999, 'pluto', true], [902, 'Nix', 9, 'pluto', false], [903, 'Hydra', 9, 'pluto', false],
 ];
+/** First and last full year of each satellite ephemeris in Horizons (probed 2026-12-21). */
+const COVERAGE = { mars: [1601, 2599], jupiter: [1601, 2599], saturn: [1751, 2249], uranus: [1601, 2399], neptune: [1801, 2199], pluto: [1801, 2199] };
+const COVERAGE_OVERRIDE = { himalia: [1801, 2198] };
+/** Approximate orbital periods (days) of the free moons, only used to choose a sampling step. */
+const FREE_PERIODS = { himalia: 250.56, hyperion: 21.28, phoebe: 550.3, nereid: 360.13, nix: 24.85, hydra: 38.2 };
+/** GM of the moons' centres, km^3/s^2 (catalog values; Pluto from SMALL_PHYS below). */
+const PARENT_GM = { mars: 42828.37, jupiter: 126686534, saturn: 37931187, uranus: 5793939, neptune: 6836529, pluto: 869.6 };
+const PLANET_KEYS = { mars: 'mars', jupiter: 'jupiter', saturn: 'saturn', uranus: 'uranus', neptune: 'neptune' };
+/**
+ * IAU prime-meridian terms (index into the kernel's NUT_PREC_PM list) that the fit replaces with its own.
+ * Mimas: term 5 (S5, -44.85 deg) is the Mimas-Tethys libration. Its IAU period and amplitude differ from Horizons
+ * enough that patching it needs two large, nearly cancelling sinusoids; fitting the libration afresh gives one clean
+ * term (43.4 deg, 70.6 yr) that behaves outside the fitted span.
+ */
+const DROP_PM_TERMS = { mimas: [4] };
 
 /** Fallback physical data for moons: name -> [radius km, GM km^3/s^2 | null] (DESIGN.md §3.4). */
 const MOON_PHYS = {
@@ -147,33 +179,10 @@ async function fetchSmallBody(sstr, name, category, usedIds) {
   };
 }
 
-function horizonsUrl(id, center) {
-  const p = {
-    format: 'text', COMMAND: `'${id}'`, OBJ_DATA: "'YES'", MAKE_EPHEM: "'YES'", EPHEM_TYPE: "'ELEMENTS'",
-    CENTER: `'500@${center}'`, START_TIME: "'2000-01-01 12:00'", STOP_TIME: "'2000-01-02'", STEP_SIZE: "'2d'",
-    REF_PLANE: "'ECLIPTIC'", OUT_UNITS: "'KM-S'",
-  };
-  const qs = Object.entries(p).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-  return `https://ssd.jpl.nasa.gov/api/horizons.api?${qs}`;
-}
-
-async function fetchMoon([hid, name, center, parent]) {
-  const text = await fetchWithRetry(horizonsUrl(hid, center));
-  const soe = text.indexOf('$$SOE'), eoe = text.indexOf('$$EOE');
-  if (soe < 0 || eoe < 0) throw new Error('no $$SOE block in Horizons response');
-  const lines = text.slice(soe + 5, eoe).trim().split('\n');
-  const epochJd = num(lines[0].trim().split(/\s+/)[0]); // "2451545.000000000 = A.D. 2000-Jan-01 12:00:00.0000 TDB"
-  const vals = {};
-  const re = /\b(EC|QR|IN|OM|W|Tp|N|MA|TA|A|AD|PR)\s*=\s*([-+0-9.E]+)/g;
-  let m;
-  const body = lines.slice(1).join('\n');
-  while ((m = re.exec(body))) vals[m[1]] = Number(m[2]);
-  for (const k of ['EC', 'IN', 'OM', 'W', 'N', 'MA', 'A']) {
-    if (!Number.isFinite(vals[k])) throw new Error(`missing ${k} in Horizons elements`);
-  }
-  const header = text.slice(0, soe);
-  // Radius: prefer "Mean radius (km) = x"; accept "Radius (km) = x" unless it is triaxial ("a x b x c").
+/** Radius (km) and GM (km^3/s^2) from a Horizons object-data header, with the fallback table. */
+function physicalData(header, name) {
   let radiusKm = null;
+  // Radius: prefer "Mean radius (km) = x"; accept "Radius (km) = x" unless it is triaxial ("a x b x c").
   const mr = header.match(/Mean radius \(km\)\s*=\s*([0-9.]+)/i);
   if (mr) radiusKm = Number(mr[1]);
   else {
@@ -185,63 +194,126 @@ async function fetchMoon([hid, name, center, parent]) {
   const fb = MOON_PHYS[name];
   if (!(radiusKm > 0)) radiusKm = fb ? fb[0] : 10;
   if (!(gm > 0)) gm = fb ? fb[1] : null;
-  return {
-    id: slug(name),
-    name,
-    parent,
-    horizonsId: hid,
-    epochJd: epochJd ?? 2451545.0,
-    elements: {
-      aKm: round(vals.A, 10), e: round(vals.EC, 8), iDeg: round(vals.IN, 8), omDeg: round(vals.OM, 8),
-      wDeg: round(vals.W, 8), maDeg: round(vals.MA, 8), nDegPerDay: round(vals.N * 86400, 10),
-    },
-    radiusKm,
-    gmKm3S2: gm,
+  return { radiusKm, gmKm3S2: gm };
+}
+
+/** Unit normal of a parent's heliocentric orbit (ecliptic J2000). */
+function parentOrbitPole(parent, small) {
+  const key = PLANET_KEYS[parent];
+  if (key) {
+    const s = planetState(key, 2451545.0);
+    const h = [s.r[1] * s.v[2] - s.r[2] * s.v[1], s.r[2] * s.v[0] - s.r[0] * s.v[2], s.r[0] * s.v[1] - s.r[1] * s.v[0]];
+    const n = Math.hypot(...h);
+    return h.map((x) => x / n);
+  }
+  const el = small.find((b) => b.id === parent)?.elements;
+  if (!el) return [0, 0, 1];
+  const i = el.iDeg * Math.PI / 180, om = el.omDeg * Math.PI / 180;
+  return [Math.sin(i) * Math.sin(om), -Math.sin(i) * Math.cos(om), Math.cos(i)];
+}
+
+async function fetchMoon([hid, name, center, parent, locked], small, refresh) {
+  const id = slug(name);
+  const phys = physicalData(await horizonsHeader(hid, { refresh }), name);
+  const charonGm = MOON_PHYS.Charon[1];
+  const barycentric = center === 9;
+  const muKm = barycentric ? PARENT_GM.pluto + charonGm : PARENT_GM[parent] + (phys.gmKm3S2 ?? 0);
+  const rot = rotationData.bodies[id];
+  if (locked && !rot) throw new Error(`${name} is marked locked but rotation.json has no model for it`);
+  const periodDays = locked ? 360 / Math.abs(rot.pm[1]) : FREE_PERIODS[id];
+  const def = {
+    hid, id, name, center, parent, locked, muKm, periodDays,
+    coverage: COVERAGE_OVERRIDE[id] ?? COVERAGE[parent], orbitPole: parentOrbitPole(parent, small), dropPmTerms: DROP_PM_TERMS[id] ?? null,
   };
+  const { model, fit } = await fitMoon(def, { refresh, log: (s) => console.log(s) });
+  model.meanRateDegPerDay = Number((locked ? rot.pm[1] + (model.lonDriftDegPerDay ?? 0) : model.lonRateDegPerDay).toFixed(10));
+  if (barycentric) {
+    // position relative to Pluto = position about the barycentre + (Charon's share of the mass) x (Pluto -> Charon)
+    model.center = 'barycenter';
+    model.baryOf = 'charon';
+    model.baryFraction = Number((charonGm / (PARENT_GM.pluto + charonGm)).toFixed(6));
+  }
+  // independent check at the ten test dates
+  const refRows = await referencePositions(def, { refresh });
+  const ref = toSamples(refRows.map((s) => ({ jd: s.jdTdb, r: s.rKm, v: [0, 0, 0] })), def);
+  const errs = ref.map((s) => {
+    const r = modelPosition({ ...model, id }, s).r;
+    const c = (r[0] * s.r[0] + r[1] * s.r[1] + r[2] * s.r[2]) / (Math.hypot(...r) * Math.hypot(...s.r));
+    return Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI;
+  });
+  fit.testDatesMaxDeg = Number(Math.max(...errs).toFixed(4));
+  return { record: { id, name, parent, horizonsId: hid, radiusKm: phys.radiusKm, gmKm3S2: phys.gmKm3S2, model, fit }, reference: refRows.map((s) => s.rKm) };
 }
 
 async function main() {
+  const args = new Set(process.argv.slice(2));
+  const doSmall = args.has('--small') || !args.has('--moons');
+  const doMoons = args.has('--moons') || !args.has('--small');
+  const refresh = args.has('--refresh');
   await mkdir(OUT_DIR, { recursive: true });
   const failures = [];
+  const meta = { source: '', fetchedAt: new Date().toISOString() };
+  const smallPath = resolve(OUT_DIR, 'smallbodies.json'), moonsPath = resolve(OUT_DIR, 'moons.json');
 
   // Reserve ids used by natural bodies that are not small bodies so collisions get disambiguated.
   const usedIds = new Set(['sun', 'mercury', 'venus', 'earth', 'moon', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune',
     ...MOONS.map((m) => slug(m[1]))]);
 
-  console.log('--- Small bodies (JPL SBDB) ---');
-  const small = [];
-  for (const [category, list] of Object.entries(SMALL_BODIES)) {
-    for (const [sstr, name] of list) {
-      try {
-        const rec = await fetchSmallBody(sstr, name, category, usedIds);
-        small.push(rec);
-        console.log(`ok   ${category.padEnd(8)} ${rec.id.padEnd(24)} a=${rec.elements.a?.toFixed(4)} e=${rec.elements.e?.toFixed(4)} R=${rec.radiusKm} km`);
-      } catch (err) {
-        failures.push(`${sstr} (${name}): ${err.message}`);
-        console.log(`FAIL ${category.padEnd(8)} ${sstr} (${name}): ${err.message}`);
+  let small = existsSync(smallPath) ? JSON.parse(await readFile(smallPath, 'utf8')).bodies : [];
+  if (doSmall) {
+    console.log('--- Small bodies (JPL SBDB) ---');
+    small = [];
+    for (const [category, list] of Object.entries(SMALL_BODIES)) {
+      for (const [sstr, name] of list) {
+        try {
+          const rec = await fetchSmallBody(sstr, name, category, usedIds);
+          small.push(rec);
+          console.log(`ok   ${category.padEnd(8)} ${rec.id.padEnd(24)} a=${rec.elements.a?.toFixed(4)} e=${rec.elements.e?.toFixed(4)} R=${rec.radiusKm} km`);
+        } catch (err) {
+          failures.push(`${sstr} (${name}): ${err.message}`);
+          console.log(`FAIL ${category.padEnd(8)} ${sstr} (${name}): ${err.message}`);
+        }
+        await sleep(DELAY_MS);
       }
-      await sleep(DELAY_MS);
     }
+    await writeFile(smallPath, JSON.stringify({ ...meta, source: 'JPL SBDB API (https://ssd-api.jpl.nasa.gov/sbdb.api)', bodies: small }, null, 1) + '\n');
+    console.log(`Wrote ${small.length} small bodies.`);
   }
 
-  console.log('--- Moons (JPL Horizons) ---');
-  const moons = [];
-  for (const def of MOONS) {
-    try {
-      const rec = await fetchMoon(def);
-      moons.push(rec);
-      console.log(`ok   ${rec.parent.padEnd(8)} ${rec.id.padEnd(10)} a=${rec.elements.aKm.toFixed(1)} km e=${rec.elements.e} R=${rec.radiusKm} km GM=${rec.gmKm3S2}`);
-    } catch (err) {
-      failures.push(`${def[0]} (${def[1]}): ${err.message}`);
-      console.log(`FAIL ${def[0]} (${def[1]}): ${err.message}`);
+  if (doMoons) {
+    console.log('--- Moons (JPL Horizons): fitting long-term mean orbits ---');
+    const previous = existsSync(moonsPath) ? JSON.parse(await readFile(moonsPath, 'utf8')).moons : [];
+    const moons = [], reference = {};
+    for (const def of MOONS) {
+      const id = slug(def[1]);
+      console.log(`${def[1]} (${def[0]})${def[4] ? ', locked' : ', free'}`);
+      try {
+        const { record, reference: ref } = await fetchMoon(def, small, refresh);
+        moons.push(record);
+        reference[id] = ref;
+        const f = record.fit;
+        console.log(`ok   ${id.padEnd(10)} a=${record.model.aKm.toFixed(0)} km e=${record.model.e.toFixed(5)} rms ${f.rmsDeg} deg, worst ${f.maxDeg} deg, ten dates worst ${f.testDatesMaxDeg} deg${f.corrections.length ? ' [' + f.corrections.length + ' correction(s)]' : ''}`);
+      } catch (err) {
+        failures.push(`${def[0]} (${def[1]}): ${err.message}`);
+        console.log(`FAIL ${def[0]} (${def[1]}): ${err.message}`);
+        const old = previous.find((m) => m.id === id);
+        if (old?.model) moons.push(old);
+      }
     }
-    await sleep(DELAY_MS);
+    await writeFile(moonsPath, JSON.stringify({
+      ...meta,
+      source: 'JPL Horizons API (https://ssd.jpl.nasa.gov/api/horizons.api): mean orbits fitted to state vectors relative to the parent, ecliptic J2000',
+      note: 'model: see src/astro/satellites.js. Angles in degrees, rates in degrees per day from J2000 TDB, pole = unit vector of the reference plane (ecliptic J2000). fit: residuals against Horizons, degrees as seen from the planet.',
+      moons,
+    }, null, 1) + '\n');
+    const fixture = resolve(ROOT, 'tests', 'fixtures', 'moons-horizons.json');
+    await mkdir(dirname(fixture), { recursive: true });
+    await writeFile(fixture, JSON.stringify({
+      source: 'JPL Horizons state vectors relative to the parent body centre (Nix, Hydra: the Pluto system barycentre), ecliptic J2000, km',
+      fetchedAt: meta.fetchedAt, jdTdb: TEST_DATES, moons: reference,
+    }) + '\n');
+    console.log(`Wrote ${moons.length} moons and the ten-date reference fixture.`);
   }
-
-  const meta = { source: '', fetchedAt: new Date().toISOString() };
-  await writeFile(resolve(OUT_DIR, 'smallbodies.json'), JSON.stringify({ ...meta, source: 'JPL SBDB API (https://ssd-api.jpl.nasa.gov/sbdb.api)', bodies: small }, null, 1) + '\n');
-  await writeFile(resolve(OUT_DIR, 'moons.json'), JSON.stringify({ ...meta, source: 'JPL Horizons API (https://ssd.jpl.nasa.gov/api/horizons.api), osculating elements at J2000, ecliptic J2000 frame', moons }, null, 1) + '\n');
-  console.log(`\nWrote ${small.length} small bodies and ${moons.length} moons to src/data/.`);
   if (failures.length) {
     console.log(`${failures.length} failure(s):\n  ${failures.join('\n  ')}`);
   }

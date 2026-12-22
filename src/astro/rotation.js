@@ -14,6 +14,7 @@
 //     UT measures, so Earth's prime meridian is computed from UT directly (sidereal time), not from the kernel's
 //     low-precision Earth model.
 import rotationData from '../data/rotation.json' with { type: 'json' };
+import moonData from '../data/moons.json' with { type: 'json' };
 import { DEG, J2000_JD, JULIAN_CENTURY } from './constants.js';
 import { equatorialToEcliptic } from './planets.js';
 
@@ -25,6 +26,33 @@ const SYSTEMS = rotationData.systems;
 const SUPPLEMENT = rotationData.supplement ?? {};
 
 const mod360 = (x) => ((x % 360) + 360) % 360;
+
+/**
+ * Spin corrections for locked moons. A few IAU rotation models run at a rate, or with a libration, that differs
+ * from the moon's real orbit as JPL Horizons has it (Iapetus, Mimas, Miranda and others). A moon that keeps one face
+ * to its planet turns exactly as fast as it orbits, so where the orbit fit (scripts/lib/moon-fit.mjs) needed a
+ * longitude drift or sinusoids on top of the IAU-derived mean longitude, the same terms are added to the moon's
+ * prime-meridian angle here. Orbit and rotation then stay locked at any date.
+ *
+ * `drop` lists IAU prime-meridian terms (indices into nutPm) that the fit replaced with its own: Mimas's 44.85-degree
+ * libration term, whose period and amplitude differ enough from Horizons that correcting it would need two large,
+ * nearly cancelling sinusoids (fine inside the fitted span, wild outside it).
+ */
+const SPIN_CORRECTIONS = new Map();
+for (const m of moonData.moons ?? []) {
+  const c = m.model;
+  if (c?.locked && (c.lonDriftDegPerDay || c.lonTerms?.length || c.dropIauPmTerms?.length)) {
+    SPIN_CORRECTIONS.set(m.id, { drift: c.lonDriftDegPerDay ?? 0, terms: c.lonTerms ?? [], drop: c.dropIauPmTerms ?? null });
+  }
+}
+/** Correction (degrees) added to a locked moon's IAU prime-meridian angle at d days from J2000 TDB; 0 for others. */
+export function spinCorrectionDeg(id, d) {
+  const c = SPIN_CORRECTIONS.get(id);
+  if (!c) return 0;
+  let w = c.drift * d;
+  for (const [amp, rate, phase] of c.terms) w += amp * Math.sin((rate * d + phase) * DEG);
+  return w;
+}
 
 /** True when the body has a real (IAU) pole and prime-meridian model. */
 export const hasRotationModel = (id) => id in BODIES;
@@ -42,10 +70,12 @@ export const ROTATION_INFO = { source: rotationData.source, url: rotationData.ur
 
 /**
  * IAU pole right ascension, declination and prime-meridian angle W (degrees, ICRF) at `jd` (UTC).
- * Earth uses precession + sidereal time from UT. Returns null when the body has no model.
+ * Earth uses precession + sidereal time from UT. Locked moons include their spin correction (see above) unless
+ * `raw` is set (`dropPm` then lists prime-meridian terms to leave out; used by the orbit fit). Returns null when
+ * the body has no model.
  * @returns {{raDeg:number, decDeg:number, wDeg:number}|null}
  */
-export function iauAngles(id, jd) {
+export function iauAngles(id, jd, raw = false, dropPm = null) {
   if (id === 'earth') return earthAngles(jd);
   const b = BODIES[id];
   if (!b) return null;
@@ -53,12 +83,13 @@ export function iauAngles(id, jd) {
   const T = d / JULIAN_CENTURY;
   let ra = b.ra[0] + b.ra[1] * T + (b.ra[2] ?? 0) * T * T;
   let dec = b.dec[0] + b.dec[1] * T + (b.dec[2] ?? 0) * T * T;
-  let w = b.pm[0] + b.pm[1] * d + (b.pm[2] ?? 0) * d * d;
+  let w = b.pm[0] + b.pm[1] * d + (b.pm[2] ?? 0) * d * d + (raw ? 0 : spinCorrectionDeg(id, d));
+  const drop = raw ? dropPm : SPIN_CORRECTIONS.get(id)?.drop;
   if (b.system) {
     const angles = SYSTEMS[b.system].angles;
     const n = Math.max(b.nutRa.length, b.nutDec.length, b.nutPm.length);
     for (let i = 0; i < n; i++) {
-      const cr = b.nutRa[i] ?? 0, cd = b.nutDec[i] ?? 0, cw = b.nutPm[i] ?? 0;
+      const cr = b.nutRa[i] ?? 0, cd = b.nutDec[i] ?? 0, cw = drop?.includes(i) ? 0 : b.nutPm[i] ?? 0;
       if (!cr && !cd && !cw) continue;
       const a = angles[i];
       const th = (a[0] + a[1] * T + (a[2] ?? 0) * T * T) * DEG;
@@ -119,11 +150,12 @@ function hash01(id, salt = 0) {
  *
  * @param {string} id
  * @param {number} jd UTC
- * @param {{periodHours?:number|null}} [opts]
+ * @param {{periodHours?:number|null, raw?:boolean, dropPm?:number[]}} [opts] `raw`: the IAU model without the spin
+ *   correction (with `dropPm`: without those prime-meridian terms)
  * @returns {{x:number[], y:number[], z:number[], illustrative:boolean, kind:'iau'|'earth'|'pole-only'|'made-up'}}
  */
 export function bodyFrame(id, jd, opts = {}) {
-  const ang = iauAngles(id, jd);
+  const ang = iauAngles(id, jd, !!opts.raw, opts.dropPm ?? null);
   if (ang) return { ...frameFromAngles(ang.raDeg, ang.decDeg, ang.wDeg), illustrative: false, kind: id === 'earth' ? 'earth' : 'iau' };
   const sup = SUPPLEMENT[id];
   const period = sup?.periodHours ?? opts.periodHours ?? null;

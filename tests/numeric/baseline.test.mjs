@@ -18,6 +18,9 @@ const REPAIRED_MOONS = new Set(Object.entries(baseline.bodies).filter(([id, b]) 
  * Rules are added by the commit that makes the repair, so an empty list means "nothing may differ".
  */
 export const ALLOWED = [
+  // Task 0.3: every moon except Earth's Moon moved from year-2000 osculating elements to a long-term mean orbit
+  // fitted to JPL Horizons, so its position and velocity differ at every date (that is the repair).
+  { name: 'moon positions (task 0.3)', match: (p) => { const m = p.match(/^\/positions\/[^/]+\/([^/]+)\/[rv]\/\d$/); return !!m && REPAIRED_MOONS.has(m[1]); } },
   // Task 0.2: equatorialPlane() now uses the time-dependent IAU pole (full model at the date) instead of the
   // catalog's constant terms. Measured change of direction at 2026-12-22: Mars 1.58 deg (the fault in the brief),
   // Moon 3.05 (18.6-year precession of the lunar pole), Neptune 0.51, Earth 0.15 (26 years of precession),

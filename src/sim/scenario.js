@@ -2,6 +2,7 @@
 import { store, newId, DEFAULT_TOGGLES } from './store.js';
 import { createContext, resolveRoute, MOTION_KINDS, OBJECT_TYPES } from './custom.js';
 import { nowJd, parseDateToJd } from '../astro/time.js';
+import { EPHEMERIS_VERSION, backupBeforeScenic, migrateScenario, setMigrationReport } from './migrate.js';
 
 export const STORAGE_KEY = 'ssm.scenario.v1';
 export const SCENARIO_VERSION = 1;
@@ -10,6 +11,8 @@ export const SCENARIO_VERSION = 1;
 export function serializeScenario(state = store.get()) {
   return {
     version: SCENARIO_VERSION,
+    // which generation of moon orbits the solved times belong to (optional field; see src/sim/migrate.js)
+    ephemeris: EPHEMERIS_VERSION,
     name: state.scenarioName,
     savedAt: new Date().toISOString(),
     objects: state.objects,
@@ -54,7 +57,13 @@ export function validateScenario(doc) {
     if (!e || !Number.isFinite(e.jd)) { errors.push(`events[${i}] has no numeric jd.`); return; }
     events.push({ id: String(e.id ?? newId()), jd: e.jd, title: String(e.title ?? 'Event'), notes: String(e.notes ?? ''), color: typeof e.color === 'string' ? e.color : '#ffcc66' });
   });
-  return { ok: true, errors, scenario: { version: SCENARIO_VERSION, name: String(doc.name ?? 'Imported scenario'), objects, events, view: doc.view ?? null } };
+  return {
+    ok: true, errors,
+    scenario: {
+      version: SCENARIO_VERSION, ephemeris: Number(doc.ephemeris) >= EPHEMERIS_VERSION ? Number(doc.ephemeris) : 1,
+      name: String(doc.name ?? 'Imported scenario'), objects, events, view: doc.view ?? null,
+    },
+  };
 }
 
 /** A drive record { kind: 'torch', accelG } | { kind: 'coast' } | { kind: 'none' }, or null when invalid / absent. */
@@ -132,7 +141,18 @@ export function loadFromStorage() {
   try {
     const res = validateScenario(JSON.parse(raw));
     if (!res.ok) return false;
-    applyScenario(res.scenario, 'replace');
+    let sc = res.scenario;
+    if (sc.ephemeris < EPHEMERIS_VERSION) {
+      // Saved with the old moon positions: keep an untouched copy first, then re-solve the trips that involve moons.
+      const backedUp = backupBeforeScenic(raw);
+      const mig = migrateScenario(sc);
+      sc = mig.scenario;
+      setMigrationReport({ changes: mig.changes, touched: mig.touched, backedUp, source: 'autosave' });
+      applyScenario(sc, 'replace');
+      saveNow();
+      return true;
+    }
+    applyScenario(sc, 'replace');
     return true;
   } catch {
     return false;
@@ -189,7 +209,7 @@ export function exportScenario() {
 
 /** An empty scenario document. */
 export function emptyScenario() {
-  return { version: SCENARIO_VERSION, name: 'Untitled scenario', objects: [], events: [], view: { jd: nowJd(), focus: 'sun', cameraDistance: 3.5 } };
+  return { version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, name: 'Untitled scenario', objects: [], events: [], view: { jd: nowJd(), focus: 'sun', cameraDistance: 3.5 } };
 }
 
 /**
@@ -249,7 +269,7 @@ export function exampleScenario(now = nowJd()) {
     { id: 'ev-opposition', jd: t + 400, title: 'Opposition watch', notes: '', color: '#5aa9ff' },
   ];
   return {
-    version: SCENARIO_VERSION, name: 'Example scenario', objects, events,
+    version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, name: 'Example scenario', objects, events,
     view: { jd: t, focus: 'sun', selection: null, toggles: { ...DEFAULT_TOGGLES }, markerPx: 4, cameraDistance: 3.5 },
   };
 }

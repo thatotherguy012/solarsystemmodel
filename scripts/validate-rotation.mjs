@@ -42,7 +42,7 @@ export function subPoints(target, observer, jd) {
  * Set while the moons still run on their year-2000 elements (brief task 0.3): Europa's sub-observer point as seen
  * from Jupiter is then far off and is reported as PENDING instead of failing. Removed when the moons are repaired.
  */
-const MOONS_PENDING = true;
+const MOONS_PENDING = false;
 
 // [target, observer, date (UT), sub-observer lon, lat, sub-solar lon, lat, longitude sense, tolerance deg]
 const D22 = civilToJd(2026, 12, 22), D23 = civilToJd(2026, 12, 23);

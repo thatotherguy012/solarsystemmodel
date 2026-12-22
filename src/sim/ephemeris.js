@@ -6,6 +6,7 @@ import { elementsToState, stateToElements, solveKeplerElliptic, perifocalToRefer
 import { planetState, planetElementsAt, earthState, moonGeocentric, equatorialToEcliptic, PLANET_ELEMENTS } from '../astro/planets.js';
 import { soiRadius } from '../astro/nbody.js';
 import { poleDirection, bodyFrame } from '../astro/rotation.js';
+import { satelliteState } from '../astro/satellites.js';
 import { J2000_JD } from '../astro/constants.js';
 
 /** @type {Map<string, import('../data/catalog.js').BodyDescriptor>} */
@@ -83,6 +84,21 @@ function keplerMu(b) {
   return el.n * el.n * Math.abs(el.a * el.a * el.a);
 }
 
+/**
+ * State of a moon relative to its parent from its mean-orbit model. `barycentric` returns the state about the
+ * model's own centre instead: Nix and Hydra are modelled about the Pluto-Charon barycentre, which sits
+ * `baryFraction` of the way from Pluto to Charon.
+ */
+function satelliteRelative(b, jd, barycentric = false) {
+  const model = b.ephem.model;
+  const rel = satelliteState(model, jd);
+  if (barycentric || !model.baryOf) return rel;
+  const other = bodies.get(model.baryOf);
+  if (!other || other.ephem.kind !== 'satellite') return rel;
+  const c = satelliteState(other.ephem.model, jd), f = model.baryFraction ?? 0;
+  return { r: vadd(rel.r, vscale(c.r, f)), v: vadd(rel.v, vscale(c.v, f)) };
+}
+
 function computeState(b, jd) {
   const eph = b.ephem;
   switch (eph.kind) {
@@ -103,6 +119,11 @@ function computeState(b, jd) {
     case 'kepler': {
       const rel = elementsToState(eph.elements, keplerMu(b), jd);
       if (eph.muKey === 'sun' || !b.parent || b.parent === 'sun') return rel;
+      const p = getState(b.parent, jd);
+      return { r: vadd(p.r, rel.r), v: vadd(p.v, rel.v) };
+    }
+    case 'satellite': {
+      const rel = satelliteRelative(b, jd);
       const p = getState(b.parent, jd);
       return { r: vadd(p.r, rel.r), v: vadd(p.v, rel.v) };
     }
@@ -137,6 +158,11 @@ export function getStateUncached(id, jd) {
   if (!b) return { r: [0, 0, 0], v: [0, 0, 0] };
   if (b.ephem.kind === 'kepler' && b.parent && b.parent !== 'sun') {
     const rel = elementsToState(b.ephem.elements, keplerMu(b), jd);
+    const p = getStateUncached(b.parent, jd);
+    return { r: vadd(p.r, rel.r), v: vadd(p.v, rel.v) };
+  }
+  if (b.ephem.kind === 'satellite') {
+    const rel = satelliteRelative(b, jd);
     const p = getStateUncached(b.parent, jd);
     return { r: vadd(p.r, rel.r), v: vadd(p.v, rel.v) };
   }
@@ -194,9 +220,28 @@ export function getOrbitElements(id, jd) {
     }
     case 'kepler':
       return { center: b.parent ?? 'sun', el: eph.elements, mu: keplerMu(b) };
+    case 'satellite': {
+      // the ellipse the moon is on right now (it turns slowly, so it is re-read as the moon moves); for a moon
+      // modelled about a barycentre this is the ellipse about that barycentre (see orbitCentreOffset)
+      const rel = satelliteRelative(b, jd, true);
+      const mu = keplerMu(b);
+      return { center: b.parent, el: stateToElements(rel.r, rel.v, mu, jd), mu };
+    }
     default:
       return null;
   }
+}
+
+/**
+ * Offset (AU) of the centre of a moon's drawn orbit from its parent: zero except for moons modelled about a
+ * barycentre (Nix, Hydra: the Pluto-Charon barycentre, which circles Pluto every 6.4 days).
+ */
+export function orbitCentreOffset(id, jd) {
+  const b = bodies.get(id);
+  const model = b?.ephem.kind === 'satellite' ? b.ephem.model : null;
+  const other = model?.baryOf ? bodies.get(model.baryOf) : null;
+  if (!other || other.ephem.kind !== 'satellite') return null;
+  return vscale(satelliteState(other.ephem.model, jd).r, model.baryFraction ?? 0);
 }
 
 /** Mean anomaly of elements `el` at jd. */

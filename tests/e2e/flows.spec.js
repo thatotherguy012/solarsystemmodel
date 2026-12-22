@@ -2,7 +2,7 @@
 // open, search, select, focus, play time, add a ship, send it to Mars, undo, export, import,
 // situation report, light-lag view. (Brief §4, task 0.1.)
 import { readFileSync, writeFileSync } from 'node:fs';
-import { test, expect, state, objectByName, toast } from './helpers.js';
+import { test, expect, reloadApp, state, objectByName, toast } from './helpers.js';
 import { civilToJd } from '../../src/astro/time.js';
 
 test('opens with the example scenario and draws the scene', async ({ app }) => {
@@ -130,8 +130,7 @@ test('export, then import the file again', async ({ app }, testInfo) => {
   await expect(app.locator('#scenario-name')).toHaveText('Round trip');
   expect((await state(app, 'objects')).length).toBe(6);
   // it was also autosaved, so a reload brings it back
-  await app.reload();
-  await app.waitForFunction(() => window.__ssm && window.__ssm.app.view.items.length > 0);
+  await reloadApp(app);
   await expect(app.locator('#scenario-name')).toHaveText('Round trip');
 });
 

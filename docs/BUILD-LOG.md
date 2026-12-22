@@ -91,3 +91,81 @@ Newest entries are at the bottom of each stage.
   pole every 18.6 years; the old constant was one instant of that), Neptune 0.51 deg, Earth 0.15 deg (26 years
   of precession), Mercury, Jupiter and Saturn under 0.005 deg, the rest none. All are corrections. The baseline
   test allows exactly these, each with its own bound, and nothing else.
+
+### 0.3 Moons
+
+- **Model** (`src/astro/satellites.js`): each moon has a precessing ellipse: a reference ("Laplace") plane with a
+  fitted pole, an inclination to it, a node and a periapsis that turn at fitted rates, and a mean longitude.
+  Velocities are a central difference of the model position. Earth's Moon is unchanged (Meeus series).
+- **Locked moons (22)** take their mean longitude from their IAU rotation model: the direction opposite the
+  moon's prime meridian is the direction planet to moon averaged over an orbit. So the orbital rate *is* the
+  rotation rate, including the IAU model's own long terms, and the lock holds at any date. A small constant
+  offset per moon is fitted (the angle between the IAU meridian and the mean sub-planet point: 0 to 7 deg).
+- **Free moons (6)**: Himalia, Hyperion, Phoebe, Nereid, Nix, Hydra use a fitted longitude and rate, plus fitted
+  sinusoids where they help.
+- **Fit** (`scripts/lib/moon-fit.mjs`, run by `npm run fetch-data -- --moons`; Horizons responses cached in
+  `.cache/horizons/`, about 21 MB, git-ignored): per moon, about 1500 state vectors across the fitted span plus
+  3000 across 1996-2036 (4.87-day step, to resolve ellipses that turn in under a year). Rates are seeded from
+  periodograms of the osculating inclination and eccentricity vectors, then all parameters are refined by
+  Levenberg-Marquardt on position residuals, starting from three candidate reference planes.
+- **Horizons coverage found** (probed, not assumed): Mars and Jupiter moons 1600-2600 (Himalia 1800-2199), Saturn
+  1750-2250, Uranus 1600-2399, Neptune and Pluto 1800-2199. Fitted span: 1900-2300 clipped to that.
+- **Decision: where the IAU rotation does not follow the real orbit, correct the rotation, not the orbit.**
+  The brief says to tie the long-term rate to the IAU rotation. For 11 of the 22 locked moons that alone left
+  errors above 0.5 deg, because the IAU rate (or libration) differs from the orbit in Horizons: Iapetus drifted
+  5 deg by 2198, Miranda 2.4 deg, Mimas was off by up to 13 deg, Amalthea 24 deg, Proteus 13 deg. A moon that
+  keeps one face to its planet turns exactly as fast as it orbits, so the IAU figure is the one that is off.
+  The fit adds a longitude drift (a rate correction, 8e-6 to 2.7e-4 deg/day) and, where needed, one or two
+  sinusoids, and `src/astro/rotation.js` applies the same terms to that moon's spin. Orbit and rotation therefore
+  stay locked, and the orbit matches Horizons. Corrections are added only while the worst error exceeds 0.5 deg.
+  Consequence: for those moons the app's rotation differs from the pure IAU model by the drift (Iapetus: 6.6 deg
+  per two centuries). The uncorrected model is available as `iauAngles(id, jd, true)`.
+- **Mimas.** Its IAU model carries the Mimas-Tethys libration as one term (44.85 deg). Correcting that term took
+  two large, nearly cancelling sinusoids, which behave inside the fitted span and run wild outside it. So for
+  Mimas only, the IAU libration term is dropped and fitted afresh. The fit found 43.4 deg with a 70.6-year period
+  and a third harmonic of 0.70 deg at 23.5 years; the literature values are 43.57 deg, 70.56 years and 0.72 deg.
+- **Nix and Hydra** orbit the Pluto-Charon barycentre. They are fitted about it, and the app adds the
+  barycentre's offset from Pluto (0.1086 of the way to Charon), which v0.3.0 ignored (about 2100 km). Their drawn
+  orbits are centred on the barycentre.
+- **Result at the ten test dates across 2000-2200** (independent Horizons positions in
+  `tests/fixtures/moons-horizons.json`, checked by `scripts/validate-moons.mjs`, part of `npm run validate`):
+  every locked moon is within 1 deg. Worst locked moon: Ariel 0.55 deg; then Charon 0.48, Enceladus 0.39,
+  Phobos 0.34, Titania 0.25, Miranda 0.24, Io 0.23; all others under 0.22.
+  Free moons, measured and stated: Hydra 0.02, Nix 0.11, Phoebe 0.31, Nereid 0.69 (worst over all 4500 samples
+  12 deg: eccentricity 0.75, so near periapsis a small timing error is a large angle), Himalia 0.99 (the Sun
+  reshapes its orbit; four fitted terms), Hyperion 3.2 (4:3 resonance with Titan; one fitted term of 9 deg and
+  1.75 years leaves 2 to 4 deg; a second term made it worse and was refused).
+- **Facing angle** (longitude of the planet in the moon's own frame) in 2000, 2026, 2100, 2187, 2500: every
+  locked moon stays within its optical libration (about 2e) of its mean facing. Compare the brief's table for
+  v0.3.0, where Io reached 154 deg and Europa 149 deg:
+
+  | Moon | 2000 | 2026 | 2100 | 2187 | 2500 |
+  |---|---|---|---|---|---|
+  | Io | -0.7 | -0.5 | -0.4 | -0.5 | -0.4 |
+  | Europa | -2.0 | -1.4 | -1.6 | -0.5 | -1.5 |
+  | Ganymede | -2.4 | -2.3 | -2.3 | -2.3 | -2.5 |
+  | Titan | 1.1 | 3.1 | 4.4 | 3.0 | 4.1 |
+  | Triton | 2.8 | 2.8 | 2.8 | 2.8 | 2.8 |
+  | Charon | 1.5 | 1.5 | 1.5 | 1.5 | 1.5 |
+
+  Far outside the fitted span (information, not a pass criterion): longitudes stay locked at 1000 BC and
+  3000 AD; the sub-planet latitude of Iapetus wanders to -11 deg at 1000 BC because its IAU pole is a straight
+  line in time, which is only good for a few centuries.
+- **The brief's own check:** Jupiter seen from Europa on 2026-12-22 is 81.6% lit and 12.17 deg wide (JPL: 81.6%,
+  12.17 deg; v0.3.0: 42.3% lit); on 2026-12-23, 82.9% and 12.15 deg (JPL: 82.9%, 12.15 deg). Appendix A, Europa
+  from Jupiter: sub-observer longitude within 0.021 deg (tolerance 1 deg).
+- **Saved work** (`src/sim/migrate.js`, `src/ui/modals/moonNotice.js`): a scenario document now carries
+  `"ephemeris": 2` (optional field, format still version 1). A document without it was saved with the old moons.
+  When such a document is loaded from browser storage it is first copied, unchanged, to
+  `ssm.scenario.v1.before-scenic` (never overwritten or deleted), then every route is re-solved from its first leg
+  that depends on a repaired moon: torch legs and solved brachistochrone legs get a new arrival, course-change
+  waypoints are put back on the leg they were cut from, and later legs follow. Ballistic and explicit-time legs
+  keep their times (their burns are recomputed anyway). One dialog lists the changed arrivals. An imported old
+  file gets the same treatment (without the backup). Story events are not moved; the dialog says so.
+  Earth's Moon was not changed, so trips to it are not touched.
+- **Test flake found and fixed in the tests, not the app:** reloading a `file://` page within about a second of
+  a localStorage write occasionally (1 run in 5) read stale storage in headless Chrome. The reload helper now
+  waits 1.5 s first.
+- `scripts/dev/screenshot.mjs` added: opens any build in the installed Chrome, sets date, focus and camera, and
+  saves a PNG (software renderer by default, `--gpu` for the GTX 1080). Checked by eye: at 2026-12-22 Io,
+  Europa, Ganymede and Amalthea sit on their drawn orbits, and so do Charon, Nix and Hydra.

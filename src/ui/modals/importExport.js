@@ -4,6 +4,8 @@ import { store } from '../../sim/store.js';
 import { formatJd } from '../../astro/time.js';
 import { openModal, confirmModal, h } from '../modal.js';
 import { esc } from '../format.js';
+import { migrateScenario } from '../../sim/migrate.js';
+import { showMoonNotice } from './moonNotice.js';
 
 /** Export the current scenario and confirm with a toast. */
 export function doExport(app) {
@@ -52,6 +54,8 @@ export function openImport(app) {
     <button class="btn" data-a="merge" disabled>Merge into current</button><button class="btn primary" data-a="replace" disabled>Replace current</button></div>`);
   const modal = openModal({ title: 'Import scenario', body, footer: foot });
   let parsed = null;
+  /** what changed when a file saved with the old moon positions was brought up to date (see src/sim/migrate.js) */
+  let moonReport = null;
 
   body.querySelector('[data-f=file]').addEventListener('change', async (ev) => {
     const file = ev.target.files?.[0];
@@ -62,7 +66,9 @@ export function openImport(app) {
     try {
       const res = validateScenario(JSON.parse(await file.text()));
       if (!res.ok) { prev.innerHTML = res.errors.map((e) => `<div class="msg err">✕ ${esc(e)}</div>`).join(''); return; }
-      parsed = res.scenario;
+      const mig = migrateScenario(res.scenario);
+      parsed = mig.scenario;
+      moonReport = mig.migrated ? { changes: mig.changes, touched: mig.touched, backedUp: false, source: 'import' } : null;
       const types = {};
       for (const o of parsed.objects) types[o.type] = (types[o.type] || 0) + 1;
       prev.innerHTML = `<dl class="kv">
@@ -84,6 +90,7 @@ export function openImport(app) {
     saveNow();
     modal.close();
     app.toast(`Merged ${parsed.objects.length} objects and ${parsed.events.length} events`, 'success');
+    showMoonNotice(app, moonReport);
   });
   foot.querySelector('[data-a=replace]').addEventListener('click', async () => {
     if (!parsed) return;
@@ -93,6 +100,7 @@ export function openImport(app) {
     app.afterScenarioLoad();
     modal.close();
     app.toast(`Loaded ${parsed.name}`, 'success');
+    showMoonNotice(app, moonReport);
   });
   body.querySelector('[data-a=new]').addEventListener('click', async () => { if (await newScenario(app)) modal.close(); });
   body.querySelector('[data-a=example]').addEventListener('click', async () => { if (await loadExample(app)) modal.close(); });

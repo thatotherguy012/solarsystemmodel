@@ -3,6 +3,7 @@
 import { AU_KM, DEG } from '../astro/constants.js';
 import smallBodyData from './smallbodies.json' with { type: 'json' };
 import moonData from './moons.json' with { type: 'json' };
+import { rotationSupplement } from '../astro/rotation.js';
 
 /**
  * @typedef {Object} BodyDescriptor
@@ -18,6 +19,9 @@ import moonData from './moons.json' with { type: 'json' };
  * @property {number|null} [rotationHours]
  * @property {{ra:number, dec:number}} [pole]  IAU spin-pole RA/Dec (deg, ICRF) for equatorial orbit presets
  * @property {Object} ephem  { kind:'sun' } | { kind:'planet', key } | { kind:'earth' } | { kind:'moon-earth' } | { kind:'kepler', elements, muKey }
+ *   | { kind:'satellite', model, elements: {a, e, n}, muKey } (moons: src/astro/satellites.js)
+ * @property {boolean} [locked]  moons: keeps one face to its planet
+ * @property {Object} [fit]      moons: residuals of the orbit fit against JPL Horizons
  */
 
 /** Sun & planets (radius km, GM km^3/s^2, display colour). Poles: IAU WGCCRE 2015 (J2000). */
@@ -97,18 +101,18 @@ export function buildCatalog() {
     });
   }
   for (const m of moonData.moons) {
-    const el = m.elements;
+    // Long-term mean orbit fitted to JPL Horizons (src/astro/satellites.js). `elements` carries only the mean size,
+    // shape and rate, for code that sizes things by the orbit (camera distances, visibility, mu = n^2 a^3).
+    const model = { ...m.model, id: m.id };
+    const rate = Math.abs(model.meanRateDegPerDay);
+    const sup = rotationSupplement(m.id);
     list.push({
       id: m.id, name: m.name, type: 'moon', parent: m.parent, radiusKm: m.radiusKm, gmKm3S2: m.gmKm3S2 ?? null,
-      color: MOON_COLORS[m.id] ?? '#a8a49c', designation: `${m.name} (${m.horizonsId})`, rotationHours: null,
-      epochJd: m.epochJd,
-      ephem: {
-        kind: 'kepler', muKey: m.parent,
-        elements: {
-          a: el.aKm / AU_KM, e: el.e, i: el.iDeg * DEG, om: el.omDeg * DEG, w: el.wDeg * DEG, M: el.maDeg * DEG,
-          epoch: m.epochJd, n: el.nDegPerDay * DEG,
-        },
-      },
+      color: MOON_COLORS[m.id] ?? '#a8a49c', designation: `${m.name} (${m.horizonsId})`,
+      // a locked moon turns once per orbit; the others have a published spin period (or none)
+      rotationHours: model.locked ? (24 * 360) / rate : sup?.periodHours ?? null,
+      locked: !!model.locked, fit: m.fit,
+      ephem: { kind: 'satellite', muKey: m.parent, model, elements: { a: model.aKm / AU_KM, e: model.e, n: rate * DEG } },
     });
   }
   return list;

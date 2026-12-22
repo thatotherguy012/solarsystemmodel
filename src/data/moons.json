@@ -1,510 +1,1288 @@
 {
- "source": "JPL Horizons API (https://ssd.jpl.nasa.gov/api/horizons.api), osculating elements at J2000, ecliptic J2000 frame",
- "fetchedAt": "2026-10-12T04:04:28.300Z",
+ "source": "JPL Horizons API (https://ssd.jpl.nasa.gov/api/horizons.api): mean orbits fitted to state vectors relative to the parent, ecliptic J2000",
+ "fetchedAt": "2026-12-22T08:18:53.365Z",
+ "note": "model: see src/astro/satellites.js. Angles in degrees, rates in degrees per day from J2000 TDB, pole = unit vector of the reference plane (ecliptic J2000). fit: residuals against Horizons, degrees as seen from the planet.",
  "moons": [
   {
    "id": "phobos",
    "name": "Phobos",
    "parent": "mars",
    "horizonsId": 401,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 9378.610328,
-    "e": 0.014698419,
-    "iDeg": 26.056702,
-    "omDeg": 84.815142,
-    "wDeg": 342.78486,
-    "maDeg": 189.82243,
-    "nDegPerDay": 1127.961921
-   },
    "radiusKm": 11.1,
-   "gmKm3S2": 0.0007
+   "gmKm3S2": 0.0007,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 9374.737,
+    "e": 0.02310326,
+    "pole": [
+     0.4459358269,
+     -0.056404922,
+     0.8932859134
+    ],
+    "iDeg": 1.074558,
+    "node0Deg": 128.42251,
+    "nodeRateDegPerDay": -0.4357920294,
+    "peri0Deg": 344.83334,
+    "periRateDegPerDay": 0.4351954189,
+    "lonOffsetDeg": 0.00836,
+    "lonDriftDegPerDay": -0.000007969083,
+    "meanRateDegPerDay": 1128.8447513109
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "mean orbit normal",
+    "rmsDeg": 0.1939,
+    "maxDeg": 0.6272,
+    "rmsDegLongSpan": 0.2355,
+    "rmsDegDense": 0.1692,
+    "rmsRadial": 0.00565,
+    "corrections": [
+     "rate correction -7.969e-6 deg/day (worst error 1.26 -> 0.63 deg)"
+    ],
+    "testDatesMaxDeg": 0.3361
+   }
   },
   {
    "id": "deimos",
    "name": "Deimos",
    "parent": "mars",
    "horizonsId": 402,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 23458.18251,
-    "e": 0.00032996249,
-    "iDeg": 27.56937,
-    "omDeg": 83.669267,
-    "wDeg": 211.89479,
-    "maDeg": 5.0939508,
-    "nDegPerDay": 285.1416324
-   },
    "radiusKm": 6.2,
-   "gmKm3S2": 0.0001
+   "gmKm3S2": 0.0001,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 23457.528,
+    "e": 0.00026504,
+    "pole": [
+     0.4322026047,
+     -0.0553160683,
+     0.9000783527
+    ],
+    "iDeg": 1.791601,
+    "node0Deg": 13.04015,
+    "nodeRateDegPerDay": -0.0180802494,
+    "peri0Deg": 209.4412,
+    "periRateDegPerDay": 0.0179398649,
+    "lonOffsetDeg": 0.01845,
+    "meanRateDegPerDay": 285.16188899
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.0551,
+    "maxDeg": 0.2479,
+    "rmsDegLongSpan": 0.0834,
+    "rmsDegDense": 0.0328,
+    "rmsRadial": 0.0000552,
+    "corrections": [],
+    "testDatesMaxDeg": 0.132
+   }
   },
   {
    "id": "io",
    "name": "Io",
    "parent": "jupiter",
    "horizonsId": 501,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 422036.4315,
-    "e": 0.0047156889,
-    "iDeg": 2.2126178,
-    "omDeg": 336.85245,
-    "wDeg": 66.164885,
-    "maDeg": 335.15321,
-    "nDegPerDay": 203.2295711
-   },
    "radiusKm": 1821.49,
-   "gmKm3S2": 5959.9155
+   "gmKm3S2": 5959.9155,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 421764.055,
+    "e": 0.00412879,
+    "pole": [
+     -0.0145979146,
+     -0.035752509,
+     0.9992540513
+    ],
+    "iDeg": 0.035896,
+    "node0Deg": 281.06652,
+    "nodeRateDegPerDay": -0.1327990533,
+    "peri0Deg": 69.49199,
+    "periRateDegPerDay": -0.7395087547,
+    "lonOffsetDeg": -0.33727,
+    "meanRateDegPerDay": 203.4889538
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.1373,
+    "maxDeg": 0.4315,
+    "rmsDegLongSpan": 0.2128,
+    "rmsDegDense": 0.0751,
+    "rmsRadial": 0.0000363,
+    "corrections": [],
+    "testDatesMaxDeg": 0.2302
+   }
   },
   {
    "id": "europa",
    "name": "Europa",
    "parent": "jupiter",
    "horizonsId": 502,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 671248.4977,
-    "e": 0.0098128236,
-    "iDeg": 1.7909712,
-    "omDeg": 332.62873,
-    "wDeg": 254.64714,
-    "maDeg": 345.41104,
-    "nDegPerDay": 101.3169478
-   },
    "radiusKm": 1560.8,
-   "gmKm3S2": 3202.7121
+   "gmKm3S2": 3202.7121,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 671060.521,
+    "e": 0.00930168,
+    "pole": [
+     -0.0144092914,
+     -0.0357410615,
+     0.9992571985
+    ],
+    "iDeg": 0.465433,
+    "node0Deg": 204.31405,
+    "nodeRateDegPerDay": -0.0326338037,
+    "peri0Deg": 249.25897,
+    "periRateDegPerDay": -0.7395099131,
+    "lonOffsetDeg": -1.51575,
+    "meanRateDegPerDay": 101.3747235
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "mean orbit normal",
+    "rmsDeg": 0.0634,
+    "maxDeg": 0.196,
+    "rmsDegLongSpan": 0.071,
+    "rmsDegDense": 0.0592,
+    "rmsRadial": 0.000233,
+    "corrections": [],
+    "testDatesMaxDeg": 0.1664
+   }
   },
   {
    "id": "ganymede",
    "name": "Ganymede",
    "parent": "jupiter",
    "horizonsId": 503,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 1070497.481,
-    "e": 0.0014572153,
-    "iDeg": 2.214148,
-    "omDeg": 343.17285,
-    "wDeg": 319.80781,
-    "maDeg": 277.04877,
-    "nDegPerDay": 50.30834976
-   },
    "radiusKm": 2631.2,
-   "gmKm3S2": 9887.8328
+   "gmKm3S2": 9887.8328,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 1070427.426,
+    "e": 0.00158651,
+    "pole": [
+     -0.0139554258,
+     -0.0352384721,
+     0.99928149
+    ],
+    "iDeg": 0.102116,
+    "node0Deg": 61.66626,
+    "nodeRateDegPerDay": -0.003133025,
+    "peri0Deg": 289.90584,
+    "periRateDegPerDay": 0.0070663673,
+    "lonOffsetDeg": -2.41968,
+    "meanRateDegPerDay": 50.3176081
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's orbit pole",
+    "rmsDeg": 0.1196,
+    "maxDeg": 0.3453,
+    "rmsDegLongSpan": 0.1682,
+    "rmsDegDense": 0.0855,
+    "rmsRadial": 0.000628,
+    "corrections": [],
+    "testDatesMaxDeg": 0.2022
+   }
   },
   {
    "id": "callisto",
    "name": "Callisto",
    "parent": "jupiter",
    "horizonsId": 504,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 1882772.954,
-    "e": 0.0074394346,
-    "iDeg": 2.0169162,
-    "omDeg": 337.94261,
-    "wDeg": 16.126895,
-    "maDeg": 85.118889,
-    "nDegPerDay": 21.56835273
-   },
    "radiusKm": 2410.3,
-   "gmKm3S2": 7179.2834
+   "gmKm3S2": 7179.2834,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 1882743.416,
+    "e": 0.0073345,
+    "pole": [
+     -0.0094609359,
+     -0.0300607889,
+     0.9995032965
+    ],
+    "iDeg": 0.248789,
+    "node0Deg": 323.92904,
+    "nodeRateDegPerDay": -0.0017237592,
+    "peri0Deg": 9.83965,
+    "periRateDegPerDay": 0.0018304169,
+    "lonOffsetDeg": 0.88541,
+    "meanRateDegPerDay": 21.5710715
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.043,
+    "maxDeg": 0.1385,
+    "rmsDegLongSpan": 0.0602,
+    "rmsDegDense": 0.0311,
+    "rmsRadial": 0.00012,
+    "corrections": [],
+    "testDatesMaxDeg": 0.0776
+   }
   },
   {
    "id": "amalthea",
    "name": "Amalthea",
    "parent": "jupiter",
    "horizonsId": 505,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 181996.734,
-    "e": 0.0061314967,
-    "iDeg": 2.4420891,
-    "omDeg": 330.41066,
-    "wDeg": 105.11758,
-    "maDeg": 336.26641,
-    "nDegPerDay": 717.6392887
-   },
    "radiusKm": 83.5,
-   "gmKm3S2": 0.1646
+   "gmKm3S2": 0.1646,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 181365.552,
+    "e": 0.00331269,
+    "pole": [
+     -0.0146201318,
+     -0.0357813947,
+     0.9992526925
+    ],
+    "iDeg": 0.375583,
+    "node0Deg": 303.32806,
+    "nodeRateDegPerDay": -2.5048596972,
+    "peri0Deg": 123.41711,
+    "periRateDegPerDay": 2.5134245085,
+    "lonOffsetDeg": 1.90974,
+    "lonDriftDegPerDay": 0.000266084618,
+    "meanRateDegPerDay": 722.6317220846
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "mean orbit normal",
+    "rmsDeg": 0.0029,
+    "maxDeg": 0.0101,
+    "rmsDegLongSpan": 0.0038,
+    "rmsDegDense": 0.0023,
+    "rmsRadial": 0.0000136,
+    "corrections": [
+     "rate correction 2.661e-4 deg/day (worst error 23.68 -> 0.01 deg)"
+    ],
+    "testDatesMaxDeg": 0.004
+   }
   },
   {
    "id": "himalia",
    "name": "Himalia",
    "parent": "jupiter",
    "horizonsId": 506,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 11372112.63,
-    "e": 0.16619997,
-    "iDeg": 30.246902,
-    "omDeg": 64.192183,
-    "wDeg": 321.13987,
-    "maDeg": 78.242195,
-    "nDegPerDay": 1.452913872
-   },
    "radiusKm": 85,
-   "gmKm3S2": 0.151552
+   "gmKm3S2": 0.151552,
+   "model": {
+    "locked": false,
+    "epochJd": 2451545,
+    "aKm": 11452734.053,
+    "e": 0.15733256,
+    "pole": [
+     0.0242297067,
+     0.0029961494,
+     0.9997019278
+    ],
+    "iDeg": 28.537468,
+    "node0Deg": 327.86752,
+    "nodeRateDegPerDay": -0.0033655612,
+    "peri0Deg": 299.00851,
+    "periRateDegPerDay": 0.0037076472,
+    "lon0Deg": 6.574995,
+    "lonRateDegPerDay": 1.4367575372,
+    "lonTerms": [
+     [
+      2.7313,
+      1.4472133177,
+      190.1544
+     ],
+     [
+      2.18909,
+      1.2743006476,
+      71.3035
+     ],
+     [
+      0.41591,
+      0.0142469586,
+      298.8034
+     ],
+     [
+      0.46172,
+      0.1728491948,
+      121.9479
+     ]
+    ],
+    "meanRateDegPerDay": 1.4367575372
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2198
+    ],
+    "samples": 4500,
+    "referencePlane": "mean orbit normal",
+    "rmsDeg": 0.7396,
+    "maxDeg": 2.1832,
+    "rmsDegLongSpan": 0.788,
+    "rmsDegDense": 0.7143,
+    "rmsRadial": 0.0211,
+    "corrections": [
+     "longitude term 2.65 deg, period 0.68 yr (worst error 7.60 -> 4.99 deg)",
+     "longitude term 2.21 deg, period 0.77 yr (worst error 4.99 -> 2.71 deg)",
+     "longitude term 0.43 deg, period 69.17 yr (worst error 2.71 -> 2.41 deg)",
+     "longitude term 0.46 deg, period 5.70 yr (worst error 2.41 -> 2.18 deg)"
+    ],
+    "testDatesMaxDeg": 0.9942
+   }
   },
   {
    "id": "mimas",
    "name": "Mimas",
    "parent": "saturn",
    "horizonsId": 601,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 186036.8224,
-    "e": 0.021756348,
-    "iDeg": 27.002658,
-    "omDeg": 172.05694,
-    "wDeg": 108.72538,
-    "maDeg": 37.398058,
-    "nDegPerDay": 379.9586594
-   },
    "radiusKm": 198.8,
-   "gmKm3S2": 2.503489
+   "gmKm3S2": 2.503489,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 185535.782,
+    "e": 0.01965612,
+    "pole": [
+     0.0855400833,
+     0.46243645,
+     0.882516529
+    ],
+    "iDeg": 1.571206,
+    "node0Deg": 133.08197,
+    "nodeRateDegPerDay": -0.9994994795,
+    "peri0Deg": 105.62917,
+    "periRateDegPerDay": 1.000918409,
+    "lonOffsetDeg": 6.82233,
+    "lonDriftDegPerDay": -0.000060834538,
+    "dropIauPmTerms": [
+     4
+    ],
+    "lonTerms": [
+     [
+      43.42633,
+      0.0139503947,
+      140.7481
+     ],
+     [
+      0.69978,
+      0.0418785996,
+      62.9839
+     ]
+    ],
+    "meanRateDegPerDay": 381.9944941655
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2249
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.131,
+    "maxDeg": 0.4664,
+    "rmsDegLongSpan": 0.1482,
+    "rmsDegDense": 0.1216,
+    "rmsRadial": 0.000163,
+    "corrections": [
+     "longitude term 43.56 deg, period 70.58 yr (worst error 55.91 -> 6.03 deg)",
+     "rate correction -6.188e-5 deg/day (worst error 6.03 -> 1.10 deg)",
+     "longitude term 0.70 deg, period 23.54 yr (worst error 1.10 -> 0.47 deg)"
+    ],
+    "testDatesMaxDeg": 0.1691
+   }
   },
   {
    "id": "enceladus",
    "name": "Enceladus",
    "parent": "saturn",
    "horizonsId": 602,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 238419.8688,
-    "e": 0.0063515974,
-    "iDeg": 28.052023,
-    "omDeg": 169.5066,
-    "wDeg": 135.48303,
-    "maDeg": 6.9533985,
-    "nDegPerDay": 261.8913027
-   },
    "radiusKm": 252.3,
-   "gmKm3S2": 7.210367
+   "gmKm3S2": 7.210367,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 238034.256,
+    "e": 0.0047784,
+    "pole": [
+     0.0855416246,
+     0.4624302084,
+     0.8825196501
+    ],
+    "iDeg": 0.008233,
+    "node0Deg": 303.34742,
+    "nodeRateDegPerDay": -0.4169011286,
+    "peri0Deg": 134.9202,
+    "periRateDegPerDay": 0.3380735289,
+    "lonOffsetDeg": -4.12501,
+    "meanRateDegPerDay": 262.7318996
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2249
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.2227,
+    "maxDeg": 0.474,
+    "rmsDegLongSpan": 0.2186,
+    "rmsDegDense": 0.2247,
+    "rmsRadial": 0.000327,
+    "corrections": [],
+    "testDatesMaxDeg": 0.3857
+   }
   },
   {
    "id": "tethys",
    "name": "Tethys",
    "parent": "saturn",
    "horizonsId": 603,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 294980.2531,
-    "e": 0.00096987788,
-    "iDeg": 27.220729,
-    "omDeg": 167.99773,
-    "wDeg": 158.05707,
-    "maDeg": 350.38282,
-    "nDegPerDay": 190.3029505
-   },
    "radiusKm": 536.3,
-   "gmKm3S2": 41.21
+   "gmKm3S2": 41.21,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 294672.699,
+    "e": 0.0001432,
+    "pole": [
+     0.0855454728,
+     0.4624117188,
+     0.8825289652
+    ],
+    "iDeg": 1.091098,
+    "node0Deg": 219.88942,
+    "nodeRateDegPerDay": -0.1978491762,
+    "peri0Deg": 264.88448,
+    "periRateDegPerDay": 0.1979787282,
+    "lonOffsetDeg": -0.59085,
+    "lonTerms": [
+     [
+      0.24523,
+      0.0136332793,
+      86.7065
+     ]
+    ],
+    "meanRateDegPerDay": 190.6979085
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2249
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.0802,
+    "maxDeg": 0.3199,
+    "rmsDegLongSpan": 0.1244,
+    "rmsDegDense": 0.0437,
+    "rmsRadial": 0.0000465,
+    "corrections": [
+     "longitude term 0.25 deg, period 72.30 yr (worst error 0.53 -> 0.32 deg)"
+    ],
+    "testDatesMaxDeg": 0.2188
+   }
   },
   {
    "id": "dione",
    "name": "Dione",
    "parent": "saturn",
    "horizonsId": 604,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 377652.1785,
-    "e": 0.0029283601,
-    "iDeg": 28.041395,
-    "omDeg": 169.4702,
-    "wDeg": 164.9354,
-    "maDeg": 332.05656,
-    "nDegPerDay": 131.370281
-   },
    "radiusKm": 562.5,
-   "gmKm3S2": 73.116
+   "gmKm3S2": 73.116,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 377415.147,
+    "e": 0.00220003,
+    "pole": [
+     0.0855633042,
+     0.4623404741,
+     0.8825645625
+    ],
+    "iDeg": 0.027898,
+    "node0Deg": 250.55957,
+    "nodeRateDegPerDay": -0.0841712703,
+    "peri0Deg": 174.98305,
+    "periRateDegPerDay": 0.0842546925,
+    "lonOffsetDeg": -0.7653,
+    "meanRateDegPerDay": 131.5349316
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2249
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.0259,
+    "maxDeg": 0.1007,
+    "rmsDegLongSpan": 0.0315,
+    "rmsDegDense": 0.0226,
+    "rmsRadial": 0.0000957,
+    "corrections": [],
+    "testDatesMaxDeg": 0.0509
+   }
   },
   {
    "id": "rhea",
    "name": "Rhea",
    "parent": "saturn",
    "horizonsId": 605,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 527225.2527,
-    "e": 0.00080021497,
-    "iDeg": 28.241417,
-    "omDeg": 168.9842,
-    "wDeg": 165.78182,
-    "maDeg": 206.90211,
-    "nDegPerDay": 79.6418386
-   },
    "radiusKm": 764.5,
-   "gmKm3S2": 153.94
+   "gmKm3S2": 153.94,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 527067.376,
+    "e": 0.00097029,
+    "pole": [
+     0.0856809051,
+     0.4618782207,
+     0.8827951584
+    ],
+    "iDeg": 0.331966,
+    "node0Deg": 310.84327,
+    "nodeRateDegPerDay": -0.0275109538,
+    "peri0Deg": 164.28276,
+    "periRateDegPerDay": 0.0013998292,
+    "lonOffsetDeg": -2.80466,
+    "meanRateDegPerDay": 79.6900478
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2249
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.0472,
+    "maxDeg": 0.1968,
+    "rmsDegLongSpan": 0.0708,
+    "rmsDegDense": 0.0288,
+    "rmsRadial": 0.00012,
+    "corrections": [],
+    "testDatesMaxDeg": 0.1196
+   }
   },
   {
    "id": "titan",
    "name": "Titan",
    "parent": "saturn",
    "horizonsId": 606,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 1221934.801,
-    "e": 0.028600663,
-    "iDeg": 27.718339,
-    "omDeg": 169.23916,
-    "wDeg": 164.40913,
-    "maDeg": 163.4362,
-    "nDegPerDay": 22.57428703
-   },
    "radiusKm": 2575.5,
-   "gmKm3S2": 8978.14
+   "gmKm3S2": 8978.14,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 1221864.859,
+    "e": 0.0287779,
+    "pole": [
+     0.0847944199,
+     0.4524917322,
+     0.887728077
+    ],
+    "iDeg": 0.322813,
+    "node0Deg": 345.05353,
+    "nodeRateDegPerDay": -0.0013739688,
+    "peri0Deg": 164.25878,
+    "periRateDegPerDay": 0.0014046738,
+    "lonOffsetDeg": 2.06122,
+    "meanRateDegPerDay": 22.5769768
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2249
+    ],
+    "samples": 4500,
+    "referencePlane": "mean orbit normal",
+    "rmsDeg": 0.0296,
+    "maxDeg": 0.1298,
+    "rmsDegLongSpan": 0.0421,
+    "rmsDegDense": 0.0207,
+    "rmsRadial": 0.000108,
+    "corrections": [],
+    "testDatesMaxDeg": 0.0839
+   }
   },
   {
    "id": "hyperion",
    "name": "Hyperion",
    "parent": "saturn",
    "horizonsId": 607,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 1485060.667,
-    "e": 0.12673086,
-    "iDeg": 27.209029,
-    "omDeg": 168.30501,
-    "wDeg": 188.69327,
-    "maDeg": 70.603864,
-    "nDegPerDay": 16.84683843
-   },
    "radiusKm": 133,
-   "gmKm3S2": 0.3705
+   "gmKm3S2": 0.3705,
+   "model": {
+    "locked": false,
+    "epochJd": 2451545,
+    "aKm": 1480385.698,
+    "e": 0.1029128,
+    "pole": [
+     0.0879220731,
+     0.4535623667,
+     0.8868770425
+    ],
+    "iDeg": 0.549947,
+    "node0Deg": 223.92802,
+    "nodeRateDegPerDay": -0.0064411485,
+    "peri0Deg": 193.831,
+    "periRateDegPerDay": -0.0511173978,
+    "lon0Deg": 249.623893,
+    "lonRateDegPerDay": 16.9199513571,
+    "lonTerms": [
+     [
+      9.1318,
+      0.562065744,
+      102.8006
+     ]
+    ],
+    "meanRateDegPerDay": 16.9199513571
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2249
+    ],
+    "samples": 4491,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 2.0231,
+    "maxDeg": 4.2392,
+    "rmsDegLongSpan": 2.04,
+    "rmsDegDense": 2.0146,
+    "rmsRadial": 0.0176,
+    "corrections": [
+     "longitude term 9.13 deg, period 1.75 yr (worst error 15.29 -> 4.24 deg)"
+    ],
+    "testDatesMaxDeg": 3.2241
+   }
   },
   {
    "id": "iapetus",
    "name": "Iapetus",
    "parent": "saturn",
    "horizonsId": 608,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 3562566.557,
-    "e": 0.027862492,
-    "iDeg": 17.238204,
-    "omDeg": 139.69176,
-    "wDeg": 229.6584,
-    "maDeg": 208.01759,
-    "nDegPerDay": 4.534098093
-   },
    "radiusKm": 734.5,
-   "gmKm3S2": 120.52
+   "gmKm3S2": 120.52,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 3560835.912,
+    "e": 0.02856135,
+    "pole": [
+     0.0445170394,
+     0.2176075051,
+     0.9750206187
+    ],
+    "iDeg": 8.574509,
+    "node0Deg": 286.24115,
+    "nodeRateDegPerDay": -0.0002762414,
+    "peri0Deg": 200.97877,
+    "periRateDegPerDay": 0.0002625681,
+    "lonOffsetDeg": -3.70975,
+    "lonDriftDegPerDay": 0.000090661009,
+    "meanRateDegPerDay": 4.538047861
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2249
+    ],
+    "samples": 4500,
+    "referencePlane": "mean orbit normal",
+    "rmsDeg": 0.1302,
+    "maxDeg": 0.5681,
+    "rmsDegLongSpan": 0.1862,
+    "rmsDegDense": 0.0899,
+    "rmsRadial": 0.000352,
+    "corrections": [
+     "rate correction 9.066e-5 deg/day (worst error 6.68 -> 0.57 deg)"
+    ],
+    "testDatesMaxDeg": 0.2148
+   }
   },
   {
    "id": "phoebe",
    "name": "Phoebe",
    "parent": "saturn",
    "horizonsId": 609,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 12943784.54,
-    "e": 0.1654052,
-    "iDeg": 173.25871,
-    "omDeg": 263.19901,
-    "wDeg": 353.73003,
-    "maDeg": 58.64904,
-    "nDegPerDay": 0.65470068
-   },
    "radiusKm": 106.6,
-   "gmKm3S2": 0.5548
+   "gmKm3S2": 0.5548,
+   "model": {
+    "locked": false,
+    "epochJd": 2451545,
+    "aKm": 12947148.388,
+    "e": 0.16364577,
+    "pole": [
+     0.0417007674,
+     0.017343085,
+     0.9989796111
+    ],
+    "iDeg": 175.294655,
+    "node0Deg": 134.08127,
+    "nodeRateDegPerDay": 0.0013824238,
+    "peri0Deg": 116.46221,
+    "periRateDegPerDay": 0.0035406287,
+    "lon0Deg": 169.701622,
+    "lonRateDegPerDay": 0.6569499456,
+    "lonTerms": [
+     [
+      1.45225,
+      0.7219163365,
+      164.0361
+     ],
+     [
+      0.44843,
+      0.0334320235,
+      136.8019
+     ]
+    ],
+    "meanRateDegPerDay": 0.6569499456
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2249
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's orbit pole",
+    "rmsDeg": 0.1881,
+    "maxDeg": 0.534,
+    "rmsDegLongSpan": 0.2065,
+    "rmsDegDense": 0.1782,
+    "rmsRadial": 0.00977,
+    "corrections": [
+     "longitude term 1.46 deg, period 1.37 yr (worst error 2.65 -> 1.12 deg)",
+     "longitude term 0.45 deg, period 29.48 yr (worst error 1.12 -> 0.53 deg)"
+    ],
+    "testDatesMaxDeg": 0.3082
+   }
   },
   {
    "id": "miranda",
    "name": "Miranda",
    "parent": "uranus",
    "horizonsId": 705,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 129871.7551,
-    "e": 0.0015097986,
-    "iDeg": 97.254154,
-    "omDeg": 172.08758,
-    "wDeg": 261.02213,
-    "maDeg": 62.061891,
-    "nDegPerDay": 254.5961656
-   },
    "radiusKm": 235.8,
-   "gmKm3S2": 4.3
+   "gmKm3S2": 4.3,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 129847.616,
+    "e": 0.00135368,
+    "pole": [
+     -0.2119814047,
+     -0.9679842817,
+     0.1344258697
+    ],
+    "iDeg": 175.573073,
+    "node0Deg": 264.20012,
+    "nodeRateDegPerDay": 0.0554131983,
+    "peri0Deg": 239.20777,
+    "periRateDegPerDay": 0.1656743525,
+    "lonOffsetDeg": -1.46918,
+    "lonDriftDegPerDay": 0.000048530534,
+    "lonTerms": [
+     [
+      1.34881,
+      0.001200264,
+      217.4686
+     ],
+     [
+      0.31801,
+      0.1569227675,
+      95.383
+     ]
+    ],
+    "meanRateDegPerDay": -254.6906406695
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.1436,
+    "maxDeg": 0.3516,
+    "rmsDegLongSpan": 0.1694,
+    "rmsDegDense": 0.1287,
+    "rmsRadial": 0.00011,
+    "corrections": [
+     "rate correction 4.627e-5 deg/day (worst error 5.31 -> 1.37 deg)",
+     "longitude term 1.21 deg, period 773.63 yr (worst error 1.37 -> 0.65 deg)",
+     "longitude term 0.32 deg, period 6.28 yr (worst error 0.65 -> 0.35 deg)"
+    ],
+    "testDatesMaxDeg": 0.2418
+   }
   },
   {
    "id": "ariel",
    "name": "Ariel",
    "parent": "uranus",
    "horizonsId": 701,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 190941.347,
-    "e": 0.0015208123,
-    "iDeg": 97.719319,
-    "omDeg": 167.64555,
-    "wDeg": 45.356742,
-    "maDeg": 152.79437,
-    "nDegPerDay": 142.8160191
-   },
    "radiusKm": 578.9,
-   "gmKm3S2": 83.43
+   "gmKm3S2": 83.43,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 190927.29,
+    "e": 0.00049597,
+    "pole": [
+     0.2119144282,
+     0.9679910818,
+     -0.1344824918
+    ],
+    "iDeg": 0.006418,
+    "node0Deg": 262.55019,
+    "nodeRateDegPerDay": -0.0516506786,
+    "peri0Deg": 46.3342,
+    "periRateDegPerDay": 0.0211838866,
+    "lonOffsetDeg": -0.67958,
+    "lonDriftDegPerDay": 0.000032898992,
+    "meanRateDegPerDay": -142.835635201
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "mean orbit normal",
+    "rmsDeg": 0.2373,
+    "maxDeg": 1.1068,
+    "rmsDegLongSpan": 0.381,
+    "rmsDegDense": 0.109,
+    "rmsRadial": 0.00071,
+    "corrections": [
+     "rate correction 3.290e-5 deg/day (worst error 3.82 -> 1.11 deg)"
+    ],
+    "testDatesMaxDeg": 0.5482
+   }
   },
   {
    "id": "umbriel",
    "name": "Umbriel",
    "parent": "uranus",
    "horizonsId": 702,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 266012.1887,
-    "e": 0.0041701651,
-    "iDeg": 97.666067,
-    "omDeg": 167.63818,
-    "wDeg": 334.95167,
-    "maDeg": 271.22338,
-    "nDegPerDay": 86.85096838
-   },
    "radiusKm": 584.7,
-   "gmKm3S2": 85.4
+   "gmKm3S2": 85.4,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 265981.351,
+    "e": 0.00378039,
+    "pole": [
+     -0.2120020552,
+     -0.9679242956,
+     0.1348246509
+    ],
+    "iDeg": 179.91862,
+    "node0Deg": 176.38603,
+    "nodeRateDegPerDay": 0.0078611326,
+    "peri0Deg": 158.12612,
+    "periRateDegPerDay": 0.023634205,
+    "lonOffsetDeg": -0.73247,
+    "lonDriftDegPerDay": 0.000019503572,
+    "meanRateDegPerDay": -86.8688727964
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.0673,
+    "maxDeg": 0.2715,
+    "rmsDegLongSpan": 0.0785,
+    "rmsDegDense": 0.061,
+    "rmsRadial": 0.000433,
+    "corrections": [
+     "rate correction 1.950e-5 deg/day (worst error 1.86 -> 0.27 deg)"
+    ],
+    "testDatesMaxDeg": 0.086
+   }
   },
   {
    "id": "titania",
    "name": "Titania",
    "parent": "uranus",
    "horizonsId": 703,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 436292.6756,
-    "e": 0.0024790003,
-    "iDeg": 97.818368,
-    "omDeg": 167.61781,
-    "wDeg": 202.11677,
-    "maDeg": 74.416776,
-    "nDegPerDay": 41.34902144
-   },
    "radiusKm": 788.9,
-   "gmKm3S2": 222.8
+   "gmKm3S2": 222.8,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 436281.243,
+    "e": 0.00138936,
+    "pole": [
+     0.2116754032,
+     0.9677997573,
+     -0.1362246432
+    ],
+    "iDeg": 0.063237,
+    "node0Deg": 254.9808,
+    "nodeRateDegPerDay": -0.0050942556,
+    "peri0Deg": 225.50287,
+    "periRateDegPerDay": 0.0009629647,
+    "lonOffsetDeg": -0.72855,
+    "lonDriftDegPerDay": 0.000016849224,
+    "meanRateDegPerDay": -41.3514147508
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "mean orbit normal",
+    "rmsDeg": 0.1009,
+    "maxDeg": 0.3107,
+    "rmsDegLongSpan": 0.125,
+    "rmsDegDense": 0.0864,
+    "rmsRadial": 0.000836,
+    "corrections": [
+     "rate correction 1.685e-5 deg/day (worst error 1.70 -> 0.31 deg)"
+    ],
+    "testDatesMaxDeg": 0.2499
+   }
   },
   {
    "id": "oberon",
    "name": "Oberon",
    "parent": "uranus",
    "horizonsId": 704,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 583549.9441,
-    "e": 0.00055232448,
-    "iDeg": 97.875853,
-    "omDeg": 167.75553,
-    "wDeg": 254.00673,
-    "maDeg": 93.496291,
-    "nDegPerDay": 26.73097192
-   },
    "radiusKm": 761.4,
-   "gmKm3S2": 205.34
+   "gmKm3S2": 205.34,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 583448.723,
+    "e": 0.00128728,
+    "pole": [
+     -0.2115593398,
+     -0.9677711772,
+     0.1366074462
+    ],
+    "iDeg": 179.928522,
+    "node0Deg": 287.27941,
+    "nodeRateDegPerDay": 0.0052182803,
+    "peri0Deg": 220.72426,
+    "periRateDegPerDay": 0.0117134625,
+    "lonOffsetDeg": -0.70155,
+    "lonDriftDegPerDay": 0.000010800467,
+    "meanRateDegPerDay": -26.7394823995
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2300
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.0879,
+    "maxDeg": 0.2671,
+    "rmsDegLongSpan": 0.1059,
+    "rmsDegDense": 0.0774,
+    "rmsRadial": 0.000744,
+    "corrections": [
+     "rate correction 1.080e-5 deg/day (worst error 1.11 -> 0.27 deg)"
+    ],
+    "testDatesMaxDeg": 0.1973
+   }
   },
   {
    "id": "triton",
    "name": "Triton",
    "parent": "neptune",
    "horizonsId": 801,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 354766.0619,
-    "e": 0.00014610791,
-    "iDeg": 130.26141,
-    "omDeg": 215.85911,
-    "wDeg": 91.171381,
-    "maDeg": 343.46067,
-    "nDegPerDay": 61.25493557
-   },
    "radiusKm": 1352.6,
-   "gmKm3S2": 1428.495
+   "gmKm3S2": 1428.495,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 354758.793,
+    "e": 0.00012635,
+    "pole": [
+     -0.3569991299,
+     0.3079257468,
+     -0.8818919184
+    ],
+    "iDeg": 23.076124,
+    "node0Deg": 206.73643,
+    "nodeRateDegPerDay": -0.0014398047,
+    "peri0Deg": 103.53149,
+    "periRateDegPerDay": 0.0011240088,
+    "lonOffsetDeg": -2.77528,
+    "meanRateDegPerDay": -61.2572637
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2199
+    ],
+    "samples": 4500,
+    "referencePlane": "mean orbit normal",
+    "rmsDeg": 0.0604,
+    "maxDeg": 0.19,
+    "rmsDegLongSpan": 0.0993,
+    "rmsDegDense": 0.0233,
+    "rmsRadial": 9.57e-7,
+    "corrections": [],
+    "testDatesMaxDeg": 0.19
+   }
   },
   {
    "id": "nereid",
    "name": "Nereid",
    "parent": "neptune",
    "horizonsId": 802,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 5511154.829,
-    "e": 0.75065094,
-    "iDeg": 5.0605532,
-    "omDeg": 319.59122,
-    "wDeg": 297.00205,
-    "maDeg": 215.62555,
-    "nDegPerDay": 1.000333682
-   },
    "radiusKm": 170,
-   "gmKm3S2": null
+   "gmKm3S2": null,
+   "model": {
+    "locked": false,
+    "epochJd": 2451545,
+    "aKm": 5513764.847,
+    "e": 0.74863224,
+    "pole": [
+     0.0171194278,
+     0.0334881923,
+     0.9992924828
+    ],
+    "iDeg": 7.183882,
+    "node0Deg": 170.73258,
+    "nodeRateDegPerDay": -0.0000768912,
+    "peri0Deg": 103.24905,
+    "periRateDegPerDay": 0.0000154491,
+    "lon0Deg": 319.835765,
+    "lonRateDegPerDay": 0.999631439,
+    "meanRateDegPerDay": 0.999631439
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2199
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's orbit pole",
+    "rmsDeg": 1.3888,
+    "maxDeg": 12.3157,
+    "rmsDegLongSpan": 1.4877,
+    "rmsDegDense": 1.3366,
+    "rmsRadial": 0.0122,
+    "corrections": [],
+    "testDatesMaxDeg": 0.6902
+   }
   },
   {
    "id": "proteus",
    "name": "Proteus",
    "parent": "neptune",
    "horizonsId": 808,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 117674.7976,
-    "e": 0.00049493035,
-    "iDeg": 28.991637,
-    "omDeg": 48.279502,
-    "wDeg": 326.80365,
-    "maDeg": 283.62409,
-    "nDegPerDay": 320.6149006
-   },
    "radiusKm": 208,
-   "gmKm3S2": 2.58
+   "gmKm3S2": 2.58,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 117647.018,
+    "e": 0.00049034,
+    "pole": [
+     0.357089341,
+     -0.308015977,
+     0.8818238829
+    ],
+    "iDeg": 0.940646,
+    "node0Deg": 333.22358,
+    "nodeRateDegPerDay": 0.0014451105,
+    "peri0Deg": 352.72733,
+    "periRateDegPerDay": 0.0770414235,
+    "lonOffsetDeg": 0.79385,
+    "lonDriftDegPerDay": 0.000211720166,
+    "meanRateDegPerDay": 320.7656345202
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2199
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.0248,
+    "maxDeg": 0.0378,
+    "rmsDegLongSpan": 0.0249,
+    "rmsDegDense": 0.0248,
+    "rmsRadial": 0.00000674,
+    "corrections": [
+     "rate correction 2.117e-4 deg/day (worst error 12.90 -> 0.04 deg)"
+    ],
+    "testDatesMaxDeg": 0.0348
+   }
   },
   {
    "id": "charon",
    "name": "Charon",
    "parent": "pluto",
    "horizonsId": 901,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 19595.76204,
-    "e": 0.00016106728,
-    "iDeg": 112.89081,
-    "omDeg": 227.39169,
-    "wDeg": 172.5855,
-    "maDeg": 148.66513,
-    "nDegPerDay": 56.36254356
-   },
    "radiusKm": 606,
-   "gmKm3S2": 106.1
+   "gmKm3S2": 106.1,
+   "model": {
+    "locked": true,
+    "epochJd": 2451545,
+    "aKm": 19595.666,
+    "e": 0.00015923,
+    "pole": [
+     0.6274827646,
+     -0.4749091872,
+     0.6170305049
+    ],
+    "iDeg": 164.080097,
+    "node0Deg": 161.26361,
+    "nodeRateDegPerDay": 3.192e-7,
+    "peri0Deg": 318.27878,
+    "periRateDegPerDay": -0.0000056764,
+    "lonOffsetDeg": 1.52067,
+    "meanRateDegPerDay": 56.3625225
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2199
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's orbit pole",
+    "rmsDeg": 0.1532,
+    "maxDeg": 0.4777,
+    "rmsDegLongSpan": 0.2518,
+    "rmsDegDense": 0.0589,
+    "rmsRadial": 0.00000521,
+    "corrections": [],
+    "testDatesMaxDeg": 0.4777
+   }
   },
   {
    "id": "nix",
    "name": "Nix",
    "parent": "pluto",
    "horizonsId": 902,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 49206.33853,
-    "e": 0.013460183,
-    "iDeg": 112.88867,
-    "omDeg": 227.41587,
-    "wDeg": 134.8491,
-    "maDeg": 334.82549,
-    "nDegPerDay": 14.16452605
-   },
    "radiusKm": 18,
-   "gmKm3S2": 0.001496
+   "gmKm3S2": 0.001496,
+   "model": {
+    "locked": false,
+    "epochJd": 2451545,
+    "aKm": 48688.968,
+    "e": 0.00204024,
+    "pole": [
+     -0.6780602712,
+     0.6236612612,
+     -0.388948454
+    ],
+    "iDeg": 0.021604,
+    "node0Deg": 95.18458,
+    "nodeRateDegPerDay": -0.2103188528,
+    "peri0Deg": 164.18989,
+    "periRateDegPerDay": 0.1895412253,
+    "lon0Deg": 109.237838,
+    "lonRateDegPerDay": 14.4841690684,
+    "meanRateDegPerDay": 14.4841690684,
+    "center": "barycenter",
+    "baryOf": "charon",
+    "baryFraction": 0.10856
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2199
+    ],
+    "samples": 4500,
+    "referencePlane": "mean orbit normal",
+    "rmsDeg": 0.0679,
+    "maxDeg": 0.1501,
+    "rmsDegLongSpan": 0.0682,
+    "rmsDegDense": 0.0678,
+    "rmsRadial": 0.00136,
+    "corrections": [],
+    "testDatesMaxDeg": 0.1109
+   }
   },
   {
    "id": "hydra",
    "name": "Hydra",
    "parent": "pluto",
    "horizonsId": 903,
-   "epochJd": 2451545,
-   "elements": {
-    "aKm": 65354.72219,
-    "e": 0.015429138,
-    "iDeg": 112.70418,
-    "omDeg": 227.6192,
-    "wDeg": 266.05792,
-    "maDeg": 344.32754,
-    "nDegPerDay": 9.253751262
-   },
    "radiusKm": 18.5,
-   "gmKm3S2": 0.00201
+   "gmKm3S2": 0.00201,
+   "model": {
+    "locked": false,
+    "epochJd": 2451545,
+    "aKm": 64719.24,
+    "e": 0.00556638,
+    "pole": [
+     -0.6780644424,
+     0.623652628,
+     -0.3889550251
+    ],
+    "iDeg": 0.278531,
+    "node0Deg": 132.07564,
+    "nodeRateDegPerDay": -0.070597463,
+    "peri0Deg": 275.25159,
+    "periRateDegPerDay": 0.0702894974,
+    "lon0Deg": 250.100628,
+    "lonRateDegPerDay": 9.4235842573,
+    "meanRateDegPerDay": 9.4235842573,
+    "center": "barycenter",
+    "baryOf": "charon",
+    "baryFraction": 0.10856
+   },
+   "fit": {
+    "spanYears": [
+     1900,
+     2199
+    ],
+    "samples": 4500,
+    "referencePlane": "planet's spin pole",
+    "rmsDeg": 0.0135,
+    "maxDeg": 0.0491,
+    "rmsDegLongSpan": 0.0158,
+    "rmsDegDense": 0.0123,
+    "rmsRadial": 0.000208,
+    "corrections": [],
+    "testDatesMaxDeg": 0.0234
+   }
   }
  ]
 }

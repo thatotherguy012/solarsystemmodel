@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { AU_KM, DEG } from '../astro/constants.js';
 import { equatorialToEcliptic } from '../astro/planets.js';
-import { allBodies, getPosition, getOrbitPath, moonsOf, getBody } from '../sim/ephemeris.js';
+import { allBodies, getPosition, getOrbitPath, moonsOf, getBody, orbitCentreOffset } from '../sim/ephemeris.js';
 import { ORBIT_COLORS } from '../data/catalog.js';
 import { glowTexture, makeDynamicLine, setLinePoints, mixColor } from './util.js';
 import { esc } from '../ui/format.js';
@@ -38,7 +38,7 @@ export function bodyUserHidden(b, hidden) {
 
 /** Semi-major axis (AU) of a body's orbit about its parent, if it has Kepler elements. */
 function orbitSemiMajor(b) {
-  if (b.ephem.kind === 'kepler') return b.ephem.elements.a;
+  if (b.ephem.kind === 'kepler' || b.ephem.kind === 'satellite') return b.ephem.elements.a;
   if (b.ephem.kind === 'moon-earth') return 384400 / AU_KM;
   return null;
 }
@@ -94,7 +94,7 @@ export function createBodies(scene, opts = {}) {
       id: b.id, body: b, mesh, label, labelEl: el, radiusAu: b.radiusKm / AU_KM, marginPx: -1,
       priority: (BASE_PRIORITY[b.type] ?? 100) + Math.min(60, Math.log10(Math.max(1, b.radiusKm)) * 12),
       labelW: 10 + b.name.length * 6.6, markerScale: markerScale(b.radiusKm), orbitA: orbitSemiMajor(b),
-      orbitLine: null, orbit: null, glow: null,
+      orbitLine: null, orbit: null, glow: null, baryCentred: !!b.ephem.model?.baryOf,
     };
 
     if (isSun) {
@@ -208,7 +208,8 @@ export function createBodies(scene, opts = {}) {
           }
           if (e.orbit) {
             const c = e.orbit.center === 'sun' ? [-F[0], -F[1], -F[2]] : byId.get(e.orbit.center).rel;
-            e.orbitLine.position.set(c[0], c[1], c[2]);
+            const off = e.baryCentred ? orbitCentreOffset(e.id, jd) : null;
+            e.orbitLine.position.set(c[0] + (off ? off[0] : 0), c[1] + (off ? off[1] : 0), c[2] + (off ? off[2] : 0));
           }
           const sel = e.id === selection;
           const mat = e.orbitLine.material;

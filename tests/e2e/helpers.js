@@ -25,6 +25,17 @@ export async function openApp(page, appUrl, query = 'test=1') {
   await page.waitForFunction(() => window.__ssm && window.__ssm.app.view && window.__ssm.app.view.items.length > 0);
 }
 
+/**
+ * Reload the page and wait for the app. Chrome commits localStorage to disk a moment after a write, and a page
+ * opened from file:// may be reloaded into a new renderer process that reads the stale copy (seen once in five
+ * runs), so give the write time to land first. A person cannot reload that fast.
+ */
+export async function reloadApp(page) {
+  await page.waitForTimeout(1500);
+  await page.reload();
+  await page.waitForFunction(() => window.__ssm && window.__ssm.app.view && window.__ssm.app.view.items.length > 0);
+}
+
 /** Read a value from the app's store. */
 export const state = (page, key) => page.evaluate((k) => window.__ssm.store.get()[k], key);
 
