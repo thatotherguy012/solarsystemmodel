@@ -1,14 +1,16 @@
-// One-time care for scenarios saved before the scenic edition.
+// One-time care for scenarios saved before the positions of the moons and of the small worlds were corrected.
 //
 // v0.3.0 kept every moon (except Earth's) on its year-2000 orbit, so most were tens to hundreds of degrees from
-// where they really are. The scenic edition puts them where JPL Horizons has them. A saved trip to or from a moon
-// therefore ends at a different point in space, and its solved arrival time moves a little.
+// where they really are; and it kept every asteroid, dwarf planet and comet on its 2026 ellipse, so in 2187 most were
+// degrees away. Both now sit where JPL Horizons has them. A saved trip to or from one of them therefore ends at a
+// different point in space, and its solved arrival time moves a little.
 //
-//   - A scenario document now carries `"ephemeris": 2`. A document without it was saved with the old moon
-//     positions (the scenario format is still version 1: the field is optional and old builds ignore it).
+//   - A scenario document carries `"ephemeris"`, the generation of positions it was saved with:
+//       (none)  v0.3.0: neither corrected;   2  the moons corrected;   3  the small worlds corrected too.
+//     The scenario format is still version 1: the field is optional and old builds ignore it.
 //   - Before such a document from browser storage is used, it is copied once, unchanged, to
 //     `ssm.scenario.v1.before-scenic`. That copy is never overwritten or deleted by the app.
-//   - The legs that depend on a repaired moon are then re-solved, and the caller is told what changed so it can
+//   - The legs that depend on a corrected world are then re-solved, and the caller is told what changed so it can
 //     show one plain message.
 import { hasBody, getBody } from './ephemeris.js';
 import {
@@ -16,8 +18,8 @@ import {
 } from './custom.js';
 import { computeTrajectoryNow } from './trajectory.js';
 
-/** Moon-orbit generation written into scenario documents. */
-export const EPHEMERIS_VERSION = 2;
+/** Generation of positions written into scenario documents (see above). */
+export const EPHEMERIS_VERSION = 3;
 export const BACKUP_KEY = 'ssm.scenario.v1.before-scenic';
 
 /**
@@ -76,7 +78,7 @@ export function downloadBackup(first = false) {
   if (raw == null || typeof document === 'undefined') return null;
   let name = 'scenario';
   try { name = String(JSON.parse(raw).name || 'scenario').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'scenario'; } catch { /* keep the default */ }
-  const file = `${name}-before-moon-correction${first ? '-first' : ''}.json`;
+  const file = `${name}-before-position-correction${first ? '-first' : ''}.json`;
   const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
   const a = document.createElement('a');
   a.href = url; a.download = file;
@@ -85,54 +87,70 @@ export function downloadBackup(first = false) {
   return file;
 }
 
-/** Has the long "the moons have moved" message been shown in this browser? (It is a one-time message.) */
-const NOTICE_KEY = 'ssm.ui.moonNoticeShown';
-export function moonNoticeShown() { try { return localStorage.getItem(NOTICE_KEY) === '1'; } catch { return false; } }
-export function markMoonNoticeShown() { try { localStorage.setItem(NOTICE_KEY, '1'); } catch { /* ignore */ } }
+/** Has the long "... have moved" message been shown in this browser? (It is a one-time message per correction.) */
+const NOTICE_KEYS = { moons: 'ssm.ui.moonNoticeShown', small: 'ssm.ui.smallBodyNoticeShown' };
+/** The corrections a document of generation `from` has not had yet. */
+const correctionsSince = (from) => (from < 2 ? ['moons', 'small'] : ['small']);
+export function positionNoticeShown(from) {
+  try { return correctionsSince(from).every((k) => localStorage.getItem(NOTICE_KEYS[k]) === '1'); } catch { return false; }
+}
+export function markPositionNoticeShown(from) {
+  try { for (const k of correctionsSince(from)) localStorage.setItem(NOTICE_KEYS[k], '1'); } catch { /* ignore */ }
+}
 
-/** The dwarf planets whose size was corrected in the same release (docs/BUILD-LOG.md, Stage 0). */
+/** The dwarf planets whose size was corrected together with the moons (docs/BUILD-LOG.md, Stage 0). */
 const RESIZED_DWARFS = new Set(['eris', 'makemake', 'haumea', 'gonggong', 'quaoar', 'sedna', 'orcus']);
 
-/** True when the id is one of the moons whose orbit was repaired (every catalog moon except Earth's Moon). */
-const isRepairedMoon = (id) => { const b = getBody(id); return !!b && b.type === 'moon' && b.ephem.kind === 'satellite'; };
-
-/** Does the position of `ref` depend on a repaired moon (directly, or through other custom objects)? */
-function dependsOnMoon(ref, ctx, depth = 0) {
-  if (!ref || depth > MAX_DEPTH) return false;
-  if (hasBody(ref)) return isRepairedMoon(ref);
-  return motionDependsOnMoon(ctx.byId.get(ref)?.motion, ctx, depth + 1);
-}
-function motionDependsOnMoon(m, ctx, depth = 0) {
-  if (!m || depth > MAX_DEPTH) return false;
-  if (m.kind === 'orbit' || m.kind === 'colocated') return dependsOnMoon(m.parent, ctx, depth);
-  if (m.kind === 'lagrange') return dependsOnMoon(m.primary, ctx, depth) || dependsOnMoon(m.secondary, ctx, depth);
-  if (m.kind === 'route') return (m.stops ?? []).some((s) => stopDependsOnMoon(s, ctx, depth));
+/**
+ * Has this natural body moved since position generation `from`? Every catalog moon except Earth's Moon was corrected in
+ * generation 2, every asteroid, dwarf planet and comet in generation 3; Pluto's moons went with Pluto.
+ */
+function hasMoved(id, from) {
+  const b = getBody(id);
+  if (!b) return false;
+  if (b.ephem.kind === 'small') return from < 3;
+  if (b.type === 'moon' && b.ephem.kind === 'satellite') return from < 2 || hasMoved(b.parent, from);
   return false;
 }
-function stopDependsOnMoon(s, ctx, depth = 0) {
+
+/** Does the position of `ref` depend on a corrected world (directly, or through other custom objects)? */
+function dependsOnMoved(ref, ctx, from, depth = 0) {
+  if (!ref || depth > MAX_DEPTH) return false;
+  if (hasBody(ref)) return hasMoved(ref, from);
+  return motionDependsOnMoved(ctx.byId.get(ref)?.motion, ctx, from, depth + 1);
+}
+function motionDependsOnMoved(m, ctx, from, depth = 0) {
+  if (!m || depth > MAX_DEPTH) return false;
+  if (m.kind === 'orbit' || m.kind === 'colocated') return dependsOnMoved(m.parent, ctx, from, depth);
+  if (m.kind === 'lagrange') return dependsOnMoved(m.primary, ctx, from, depth) || dependsOnMoved(m.secondary, ctx, from, depth);
+  if (m.kind === 'route') return (m.stops ?? []).some((s) => stopDependsOnMoved(s, ctx, from, depth));
+  return false;
+}
+function stopDependsOnMoved(s, ctx, from, depth = 0) {
   if (!s) return false;
-  if (s.ref && dependsOnMoon(s.ref, ctx, depth)) return true;
-  if (s.aborted && stopDependsOnMoon(s.aborted, ctx, depth)) return true;
-  if (isHold(s) && motionDependsOnMoon(s.motion, ctx, depth)) return true;
+  if (s.ref && dependsOnMoved(s.ref, ctx, from, depth)) return true;
+  if (s.aborted && stopDependsOnMoved(s.aborted, ctx, from, depth)) return true;
+  if (isHold(s) && motionDependsOnMoved(s.motion, ctx, from, depth)) return true;
   return false;
 }
 
 const SECOND = 1 / 86400;
 
 /**
- * Re-solve the route of one object from its first leg that depends on a repaired moon. Everything after that leg
+ * Re-solve the route of one object from its first leg that depends on a corrected world. Everything after that leg
  * is re-solved in order, because each leg starts where the previous one ended.
+ * @param {number} from generation of positions the document was saved with
  * @returns {{object:Object, changes:{object:string, from:string, to:string, oldJd:number, newJd:number}[], kept:{object:string, from:string, to:string, jd:number}[]}|null}
- *   null when nothing depends on a moon. `changes`: legs whose arrival moved. `kept`: legs that begin or end at a
- *   repaired moon and keep their dates (a coasting transfer, an arrival typed by hand): the dates stand, but the leg
- *   now meets the moon somewhere else, so its path, speeds and burns are different.
+ *   null when nothing depends on a corrected world. `changes`: legs whose arrival moved. `kept`: legs that begin or
+ *   end at a corrected world and keep their dates (a coasting transfer, an arrival typed by hand): the dates stand, but
+ *   the leg now meets that world somewhere else, so its path, speeds and burns are different.
  */
-function resolveRoute(obj, ctx) {
+function resolveRoute(obj, ctx, from) {
   const m = obj.motion;
   if (m?.kind !== 'route' || !Array.isArray(m.stops) || m.stops.length < 2) return null;
   let first = -1;
   for (let i = 0; i < m.stops.length - 1 && first < 0; i++) {
-    if (stopDependsOnMoon(m.stops[i], ctx) || stopDependsOnMoon(m.stops[i + 1], ctx)) first = i;
+    if (stopDependsOnMoved(m.stops[i], ctx, from) || stopDependsOnMoved(m.stops[i + 1], ctx, from)) first = i;
   }
   if (first < 0) return null;
   const stops = structuredClone(m.stops);
@@ -141,7 +159,7 @@ function resolveRoute(obj, ctx) {
   for (let i = first; i < stops.length - 1; i++) {
     const A = stops[i], B = stops[i + 1];
     if (A.departJd == null) break;
-    const onMoon = stopDependsOnMoon(A, ctx) || stopDependsOnMoon(B, ctx);
+    const affected = stopDependsOnMoved(A, ctx, from) || stopDependsOnMoved(B, ctx, from);
     const spec = legSpec(work.motion, i);
     if (isWaypoint(B)) {
       // a course change or engine cut: the recorded state must lie on the leg that was being flown
@@ -152,7 +170,7 @@ function resolveRoute(obj, ctx) {
         if (leg.driftParams) computeTrajectoryNow('drift', leg.driftParams);
         const st = legState(leg, B.arriveJd);
         if (st?.r?.every(Number.isFinite) && st?.v?.every(Number.isFinite)) {
-          // a recorded course change or engine cut lies on the leg that was being flown: with the moon at its
+          // a recorded course change or engine cut lies on the leg that was being flown: with the world at its
           // corrected place that point is somewhere else, and the user is told (it used to move without a word)
           const km = Math.hypot(st.r[0] - B.x, st.r[1] - B.y, st.r[2] - B.z) * 149597870.7;
           if (km > 100) moved.push({ object: obj.name, jd: B.arriveJd, km, toward: B.aborted ? nameOfStop(B.aborted, ctx) : null });
@@ -171,7 +189,7 @@ function resolveRoute(obj, ctx) {
       if (Number.isFinite(T) && T > 0) newArrive = A.departJd + T;
     }
     if (newArrive == null || Math.abs(newArrive - B.arriveJd) < SECOND) {
-      if (onMoon) kept.push({ object: obj.name, from: nameOfStop(A, ctx), to: nameOfStop(B, ctx), jd: B.arriveJd });
+      if (affected) kept.push({ object: obj.name, from: nameOfStop(A, ctx), to: nameOfStop(B, ctx), jd: B.arriveJd });
       continue;
     }
     const old = B.arriveJd;
@@ -184,13 +202,15 @@ function resolveRoute(obj, ctx) {
 }
 
 /**
- * Bring a validated scenario saved with the old moon positions up to date.
+ * Bring a validated scenario saved with older positions up to date.
  * @param {Object} sc validated scenario (see scenario.js validateScenario)
- * @returns {{scenario:Object, migrated:boolean, changes:Object[], kept:Object[], touched:number}} `changes`: legs whose
- *   arrival moved; `kept`: legs at a moon that keep their dates (see resolveRoute); `touched`: routes that depend on a moon
+ * @returns {{scenario:Object, migrated:boolean, from:number, changes:Object[], kept:Object[], touched:number}} `from`: the
+ *   generation it was saved with; `changes`: legs whose arrival moved; `kept`: legs at a corrected world that keep their
+ *   dates (see resolveRoute); `touched`: routes that depend on a corrected world
  */
 export function migrateScenario(sc) {
-  if (sc.ephemeris >= EPHEMERIS_VERSION) return { scenario: sc, migrated: false, changes: [], kept: [], moved: [], resized: [], events: [], touched: 0 };
+  const from = sc.ephemeris >= 1 ? sc.ephemeris : 1;
+  if (from >= EPHEMERIS_VERSION) return { scenario: sc, migrated: false, from, changes: [], kept: [], moved: [], resized: [], events: [], touched: 0 };
   let objects = sc.objects;
   const changes = new Map(), kept = new Map(), moved = new Map();
   let touched = new Set();
@@ -199,7 +219,7 @@ export function migrateScenario(sc) {
     for (let k = 0; k < objects.length; k++) {
       const ctx = createContext(objects);
       let res = null;
-      try { res = resolveRoute(objects[k], ctx); } catch { res = null; }
+      try { res = resolveRoute(objects[k], ctx, from); } catch { res = null; }
       if (!res) continue;
       touched.add(objects[k].id);
       objects = objects.map((o, j) => (j === k ? res.object : o));
@@ -216,11 +236,11 @@ export function migrateScenario(sc) {
   // a leg whose arrival moved in one pass is a change, not a kept date
   const retimed = new Set([...changes.entries()].filter(([, c]) => Math.abs(c.newJd - c.oldJd) >= SECOND).map(([key]) => key));
   const keptList = [...kept.entries()].filter(([key]) => !retimed.has(key)).map(([, c]) => c);
-  // The same release gave seven dwarf planets their measured sizes. Nothing saved is rewritten for that, but what is
+  // Generation 2 also gave seven dwarf planets their measured sizes. Nothing saved is rewritten for that, but what is
   // shown changes: a station keeps its orbit and is now a different height above a smaller world, and a coasting
   // trip there ends with a different burn. Name the user's objects that are at one of them.
   const resized = [];
-  for (const o of sc.objects) {
+  for (const o of from < 2 ? sc.objects : []) {
     const at = referencedIds(o).filter((id) => RESIZED_DWARFS.has(id));
     if (at.length) resized.push({ object: o.name, worlds: [...new Set(at)].map((id) => getBody(id)?.name ?? id) });
   }
@@ -230,7 +250,7 @@ export function migrateScenario(sc) {
     const c = list.find((x) => Math.abs(ev.jd - x.oldJd) <= 1 / 1440);
     if (c) events.push({ title: ev.title, jd: ev.jd, object: c.object, to: c.to, newJd: c.newJd });
   }
-  return { scenario: { ...sc, objects, ephemeris: EPHEMERIS_VERSION }, migrated: true, changes: list, kept: keptList, moved: [...moved.values()], resized, events, touched: touched.size };
+  return { scenario: { ...sc, objects, ephemeris: EPHEMERIS_VERSION }, migrated: true, from, changes: list, kept: keptList, moved: [...moved.values()], resized, events, touched: touched.size };
 }
 
 /** The last migration report from loading the autosave, handed to the UI once. */

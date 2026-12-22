@@ -11,7 +11,7 @@ export const SCENARIO_VERSION = 1;
 export function serializeScenario(state = store.get()) {
   return {
     version: SCENARIO_VERSION,
-    // which generation of moon orbits the solved times belong to (optional field; see src/sim/migrate.js)
+    // which generation of positions the solved times belong to (optional field; see src/sim/migrate.js)
     ephemeris: EPHEMERIS_VERSION,
     name: state.scenarioName,
     savedAt: new Date().toISOString(),
@@ -65,7 +65,7 @@ export function validateScenario(doc) {
   return {
     ok: true, errors,
     scenario: {
-      version: SCENARIO_VERSION, ephemeris: Number(doc.ephemeris) >= EPHEMERIS_VERSION ? Number(doc.ephemeris) : 1,
+      version: SCENARIO_VERSION, ephemeris: Number(doc.ephemeris) >= 1 ? Math.floor(Number(doc.ephemeris)) : 1,
       name: String(doc.name ?? 'Imported scenario'), objects, events, view: doc.view ?? null,
     },
   };
@@ -148,11 +148,11 @@ export function loadFromStorage() {
     if (!res.ok) return false;
     let sc = res.scenario;
     if (sc.ephemeris < EPHEMERIS_VERSION) {
-      // Saved with the old moon positions: keep an untouched copy first, then re-solve the trips that involve moons.
+      // Saved with older positions: keep an untouched copy first, then re-solve the trips to worlds that have moved.
       const copy = backupBeforeScenic(raw);
       const mig = migrateScenario(sc);
       sc = mig.scenario;
-      setMigrationReport({ changes: mig.changes, kept: mig.kept, moved: mig.moved, resized: mig.resized, events: mig.events, touched: mig.touched, backedUp: copy.made, copyStored: copy.stored, source: 'autosave' });
+      setMigrationReport({ from: mig.from, changes: mig.changes, kept: mig.kept, moved: mig.moved, resized: mig.resized, events: mig.events, touched: mig.touched, backedUp: copy.made, copyStored: copy.stored, source: 'autosave' });
       applyScenario(sc, 'replace');
       // The saved text is replaced only once its copy is safe. With the browser's storage full the copy could not
       // be stored: nothing is written until the user has been offered it as a file (the upgrade message does that

@@ -1,10 +1,13 @@
-// Scenarios saved before the moons were corrected: trips that involve a moon are re-solved, others are left alone.
+// Scenarios saved before positions were corrected: trips that involve a corrected world are re-solved, others are left
+// alone. Generation 1 (v0.3.0): the moons and the small bodies have moved since. Generation 2: the small bodies only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCatalog } from '../../src/data/catalog.js';
 import { initEphemeris } from '../../src/sim/ephemeris.js';
 import { createContext, solveThrustLegNow, solveBrachistochroneTime, legData, legState } from '../../src/sim/custom.js';
 import { computeTrajectoryNow } from '../../src/sim/trajectory.js';
+import { smallBodyPosition } from '../../src/astro/smallbodies.js';
+import { getBody } from '../../src/sim/ephemeris.js';
 import { validateScenario, exampleScenario } from '../../src/sim/scenario.js';
 import { migrateScenario, EPHEMERIS_VERSION } from '../../src/sim/migrate.js';
 import { civilToJd } from '../../src/astro/time.js';
@@ -22,6 +25,15 @@ function oldDoc(objects) {
   assert.equal(res.scenario.ephemeris, 1);
   return res.scenario;
 }
+/** A validated document from the time between the two corrections (moons right, small bodies still on old ellipses). */
+function middleDoc(objects, events = []) {
+  const res = validateScenario({ version: 1, ephemeris: 2, name: 'Middle', objects, events, view: { jd: T0 } });
+  assert.ok(res.ok, res.errors.join('; '));
+  assert.equal(res.scenario.ephemeris, 2, 'the marker of the document is kept until it is migrated');
+  return res.scenario;
+}
+const torch = (id, name, to, arriveJd, from = 'earth') => ({ ...base, id, name, motion: { kind: 'route', profile: 'thrust', accelG: 0.3, stops: [{ ref: from, arriveJd: null, departJd: T0 }, { ref: to, arriveJd, departJd: null, leg: thrust }] } });
+const arrival = (from, to) => solveThrustLegNow({ ref: from, arriveJd: null, departJd: T0 }, { ref: to }, T0, thrust, ctx0).arriveJd;
 
 test('a torch trip to a moon is re-solved and reported', () => {
   const dep = { ref: 'earth', arriveJd: null, departJd: T0 };
@@ -90,7 +102,7 @@ test('a course change on the way to a moon is put back on the leg, and the next 
   assert.ok(mig.changes.some((c) => c.to === 'Mars'));
 });
 
-test('documents already saved with the corrected moons are not touched', () => {
+test('documents already saved with the corrected positions are not touched', () => {
   const sc = { ...oldDoc([]), ephemeris: EPHEMERIS_VERSION };
   const mig = migrateScenario(sc);
   assert.equal(mig.migrated, false);
@@ -99,13 +111,60 @@ test('documents already saved with the corrected moons are not touched', () => {
   assert.equal(ex.ephemeris, EPHEMERIS_VERSION, 'new documents carry the marker');
 });
 
-test('the example scenario of v0.3.0 has no trip that involves a moon', () => {
+test('the example scenario of v0.3.0: only Ardent, which goes on to Ceres, is looked at', () => {
   const ex = JSON.parse(JSON.stringify(exampleScenario(civilToJd(2026, 12, 22))));
   delete ex.ephemeris;
-  const mig = migrateScenario(validateScenario(ex).scenario);
+  const before = validateScenario(JSON.parse(JSON.stringify(ex))).scenario, mig = migrateScenario(validateScenario(ex).scenario);
   assert.equal(mig.migrated, true);
-  assert.equal(mig.touched, 0);
-  assert.equal(mig.changes.length, 0);
+  assert.equal(mig.touched, 1);
+  for (const c of [...mig.changes, ...mig.kept]) assert.deepEqual([c.object, c.from, c.to], ['Ardent', 'Mars', 'Ceres']);
+  assert.equal(mig.changes.length + mig.kept.length, 1);
+  for (const c of mig.changes) assert.ok(Math.abs(c.newJd - c.oldJd) < 1 / 1440, 'by less than a minute');
+  for (const [i, o] of mig.scenario.objects.entries()) if (o.id !== 'ex-ardent') assert.deepEqual(o, before.objects[i], o.name);
+});
+
+test('a document from between the two corrections: trips to asteroids, dwarf planets and comets are re-solved', () => {
+  const objects = [
+    torch('c1', 'Dawn II', 'ceres', arrival('earth', 'ceres') + 1.3),
+    torch('c2', 'Snowball', 'halley', arrival('earth', 'halley') + 0.8),
+    torch('c3', 'Stamford', 'charon', arrival('earth', 'charon') + 0.6), // Pluto's moons went with Pluto
+    torch('c4', 'Titan Ferry', 'titan', T0 + 11.4), // the moons were right already: not touched, whatever it says
+    torch('c5', 'Mule', 'mars', T0 + 5.25),
+  ];
+  const events = [{ id: 'e1', jd: objects[0].motion.stops[1].arriveJd, title: 'Dawn II at Ceres', notes: '', color: '#ffcc66' }];
+  const mig = migrateScenario(middleDoc(objects, events));
+  assert.equal(mig.from, 2);
+  assert.equal(mig.scenario.ephemeris, EPHEMERIS_VERSION);
+  assert.deepEqual(mig.changes.map((c) => c.object).sort(), ['Dawn II', 'Snowball', 'Stamford']);
+  assert.equal(mig.touched, 3);
+  for (const [i, id] of ['ceres', 'halley', 'charon'].entries()) assert.ok(Math.abs(mig.scenario.objects[i].motion.stops[1].arriveJd - arrival('earth', id)) < 1e-6, id);
+  assert.equal(mig.scenario.objects[3].motion.stops[1].arriveJd, T0 + 11.4);
+  assert.equal(mig.scenario.objects[4].motion.stops[1].arriveJd, T0 + 5.25);
+  assert.deepEqual(mig.events.map((e) => [e.title, e.object, e.to]), [['Dawn II at Ceres', 'Dawn II', 'Ceres']]);
+});
+
+test('between the two corrections the dwarf planets kept their sizes, so none is reported as resized', () => {
+  const station = { ...base, id: 's1', name: 'Eris Low Station', type: 'station', drive: undefined, motion: { kind: 'orbit', parent: 'eris', aKm: 4129, e: 0, iDeg: 0, nodeDeg: 0, periDeg: 0, m0Deg: 0, epochJd: T0 } };
+  assert.equal(migrateScenario(oldDoc([station])).resized.length, 1);
+  assert.equal(migrateScenario(middleDoc([station])).resized.length, 0);
+});
+
+test('a trip to a base on an asteroid, and one that follows a ship bound for one, count too', () => {
+  const camp = { ...base, id: 'camp', name: 'Vesta Camp', type: 'base', drive: undefined, motion: { kind: 'colocated', parent: 'vesta', label: 'Surface' } };
+  const ship = torch('v1', 'Hauler', 'camp', arrival('earth', 'vesta') + 0.5);
+  const mig = migrateScenario(middleDoc([camp, ship]));
+  assert.equal(mig.changes.length, 1);
+  assert.deepEqual([mig.changes[0].object, mig.changes[0].to], ['Hauler', 'Vesta Camp']);
+  // the base itself keeps its record: it stands on Vesta, wherever Vesta is
+  assert.deepEqual(mig.scenario.objects[0], middleDoc([camp]).objects[0]);
+});
+
+test('after the correction a trip to Ceres ends at the place JPL has for Ceres', () => {
+  const mig = migrateScenario(middleDoc([torch('c1', 'Dawn II', 'ceres', arrival('earth', 'ceres') + 1.3)]));
+  const ship = mig.scenario.objects[0], ctx = createContext([ship]), leg = legData(ship, 0, ctx), at = ship.motion.stops[1].arriveJd;
+  computeTrajectoryNow('thrust', leg.thrustParams);
+  const end = legState(leg, at).r, ceres = smallBodyPosition(getBody('ceres').ephem.model, at);
+  assert.ok(Math.hypot(...end.map((x, i) => x - ceres[i])) * 149597870.7 < 100, 'within 100 km');
 });
 
 test('a trip to a moon that keeps its dates is still reported: its path and burns changed', () => {

@@ -54,7 +54,7 @@ export function openImport(app) {
     <button class="btn" data-a="merge" disabled>Merge into current</button><button class="btn primary" data-a="replace" disabled>Replace current</button></div>`);
   const modal = openModal({ title: 'Import scenario', body, footer: foot });
   let parsed = null;
-  /** what changed when a file saved with the old moon positions was brought up to date (see src/sim/migrate.js) */
+  /** what changed when a file saved with older positions was brought up to date (see src/sim/migrate.js) */
   let moonReport = null;
 
   body.querySelector('[data-f=file]').addEventListener('change', async (ev) => {
@@ -68,7 +68,7 @@ export function openImport(app) {
       if (!res.ok) { prev.innerHTML = res.errors.map((e) => `<div class="msg err">✕ ${esc(e)}</div>`).join(''); return; }
       const mig = migrateScenario(res.scenario);
       parsed = mig.scenario;
-      moonReport = mig.migrated ? { changes: mig.changes, kept: mig.kept, moved: mig.moved, resized: mig.resized, events: mig.events, touched: mig.touched, backedUp: false, copyStored: true, source: 'import' } : null;
+      moonReport = mig.migrated ? { from: mig.from, changes: mig.changes, kept: mig.kept, moved: mig.moved, resized: mig.resized, events: mig.events, touched: mig.touched, backedUp: false, copyStored: true, source: 'import' } : null;
       const types = {};
       for (const o of parsed.objects) types[o.type] = (types[o.type] || 0) + 1;
       prev.innerHTML = `<dl class="kv">
