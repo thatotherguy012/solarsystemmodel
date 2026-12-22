@@ -107,3 +107,52 @@ test('the example scenario of v0.3.0 has no trip that involves a moon', () => {
   assert.equal(mig.touched, 0);
   assert.equal(mig.changes.length, 0);
 });
+
+test('a trip to a moon that keeps its dates is still reported: its path and burns changed', () => {
+  // a coasting transfer has fixed dates, and so has an arrival typed by hand: neither is re-timed, but both now
+  // meet the moon at a different place, so the owner must be told (the first delivery listed only moved arrivals)
+  const dep = { ref: 'earth', arriveJd: null, departJd: T0 };
+  const coast = { ...base, id: 's7', name: 'Hermes', drive: { kind: 'coast' }, motion: { kind: 'route', profile: 'ballistic', stops: [dep, { ref: 'europa', arriveJd: T0 + 900, departJd: null }] } };
+  const typed = { ...base, id: 's8', name: 'Explicit', motion: { kind: 'route', profile: 'brachistochrone', accelG: 0.3, stops: [{ ref: 'mars', arriveJd: null, departJd: T0 }, { ref: 'titan', arriveJd: T0 + 30, departJd: null }] } };
+  const planets = { ...base, id: 's9', name: 'Mule', drive: { kind: 'coast' }, motion: { kind: 'route', profile: 'ballistic', stops: [dep, { ref: 'mars', arriveJd: T0 + 250, departJd: null }] } };
+  const mig = migrateScenario(oldDoc([coast, typed, planets]));
+  assert.equal(mig.changes.length, 0, 'no arrival moved');
+  assert.deepEqual(mig.kept.map((c) => [c.object, c.from, c.to]), [['Hermes', 'Earth', 'Europa'], ['Explicit', 'Mars', 'Titan']]);
+  assert.equal(mig.kept[0].jd, T0 + 900);
+  assert.equal(mig.touched, 2);
+  assert.equal(mig.scenario.objects[0].motion.stops[1].arriveJd, T0 + 900);
+});
+
+test('a re-timed trip is listed as moved, never as keeping its dates', () => {
+  const dep = { ref: 'earth', arriveJd: null, departJd: T0 };
+  const truth = solveThrustLegNow(dep, { ref: 'titan' }, T0, thrust, ctx0).arriveJd;
+  const ship = { ...base, id: 's10', name: 'Kestrel', motion: { kind: 'route', profile: 'thrust', accelG: 0.3, stops: [dep, { ref: 'titan', arriveJd: truth + 0.37, departJd: null, leg: thrust }] } };
+  const mig = migrateScenario(oldDoc([ship]));
+  assert.equal(mig.changes.length, 1);
+  assert.deepEqual(mig.kept, []);
+});
+
+test('what moves without a date moving is reported too: a recorded course change, an object at a resized dwarf planet, an event on an old arrival', () => {
+  const dep = { ref: 'earth', arriveJd: null, departJd: T0 };
+  const truth = solveThrustLegNow(dep, { ref: 'titan' }, T0, thrust, ctx0).arriveJd;
+  const kestrel = { ...base, id: 'k1', name: 'Kestrel', motion: { kind: 'route', profile: 'thrust', accelG: 0.3, stops: [dep, { ref: 'titan', arriveJd: truth + 0.4, departJd: null, leg: thrust }] } };
+  // a course change recorded on the way to Io, deliberately off the leg (as if taken with the old Io)
+  const io = { ref: 'io', arriveJd: T0 + 8, departJd: null, leg: thrust };
+  const wp = { ref: null, kind: 'waypoint', x: 1.5, y: 0.2, z: 0.01, vx: 0.2, vy: 0.1, vz: 0, arriveJd: T0 + 3, departJd: T0 + 3, aborted: io };
+  const diverted = { ...base, id: 'd1', name: 'Diverted', motion: { kind: 'route', profile: 'thrust', accelG: 0.3, stops: [dep, wp, { ref: 'mars', arriveJd: T0 + 9, departJd: null, leg: thrust }] } };
+  const station = { ...base, id: 's1', name: 'Eris Low Station', type: 'station', drive: undefined, motion: { kind: 'orbit', parent: 'eris', aKm: 4129, e: 0, iDeg: 0, nodeDeg: 0, periDeg: 0, m0Deg: 0, epochJd: T0 } };
+  const res = validateScenario({ version: 1, name: 'Old', objects: [kestrel, diverted, station], view: { jd: T0 },
+    events: [{ id: 'e1', jd: truth + 0.4, title: 'Kestrel reaches Titan', notes: '', color: '#ffcc66' }, { id: 'e2', jd: T0 + 50, title: 'Unrelated', notes: '', color: '#ffcc66' }] });
+  assert.ok(res.ok, res.errors.join('; '));
+  const mig = migrateScenario(res.scenario);
+  assert.equal(mig.moved.length, 1);
+  assert.equal(mig.moved[0].object, 'Diverted');
+  assert.equal(mig.moved[0].toward, 'Io');
+  assert.ok(mig.moved[0].km > 1000, `the recorded point moved ${mig.moved[0].km.toFixed(0)} km`);
+  assert.deepEqual(mig.resized, [{ object: 'Eris Low Station', worlds: ['Eris'] }]);
+  assert.equal(mig.events.length, 1);
+  assert.deepEqual([mig.events[0].title, mig.events[0].object, mig.events[0].to], ['Kestrel reaches Titan', 'Kestrel', 'Titan']);
+  assert.ok(Math.abs(mig.events[0].newJd - truth) < 1e-6);
+  // the event itself is not moved
+  assert.equal(mig.scenario.events[0].jd, truth + 0.4);
+});

@@ -13,10 +13,16 @@
 //     real sunrise comes about two minutes before the one computed here (at mid latitudes).
 //   - Sizes are of the reference ellipsoid (IAU radii): the widest extent of the disc as seen from the observer.
 //     Rings, mountains and atmospheres are not counted.
-//   - Brightness is that of a matte sphere of the world's albedo (lighting.js sphereMagnitude), good to a few tenths
-//     of a magnitude for most worlds, worse for a thin crescent and for anything seen from very close.
+//   - Brightness is that of a sphere of the world's albedo (lighting.js sphereMagnitude). How it fades with phase
+//     depends on the surface: a world with air or cloud fades as a smooth matte ball does; an airless world of rock
+//     or ice fades faster, as the Moon does (one eleventh as bright at half phase as at full), in the measure its
+//     surface record calls it Moon-like (see phaseRoughness). Good to a few tenths of a magnitude for most worlds,
+//     worse for a thin crescent and for anything seen from very close.
 //   - Shadows are not applied to brightness: a moon inside its planet's shadow is still listed at its sunlit
 //     magnitude.
+//   - Daylight: from the ground of a world whose air scatters sunlight (Earth, Mars) the day sky hides every point
+//     of light fainter than magnitude -5; those entries are marked `lostInDaylight`. An airless world's day sky is
+//     black, and nothing is hidden there.
 import { AU_KM, DEG, GM_SUN } from '../astro/constants.js';
 import { vsub, vdot, vcross, vlen, vscale } from '../astro/vec3.js';
 import { formatJd } from '../astro/time.js';
@@ -36,6 +42,19 @@ export const NAKED_EYE_MAG = 6.5;
 export const DISC_MIN_DEG = 1 / 60;
 /** An eclipse counts when at least this fraction of the Sun's disc is covered (so a transit of a speck does not). */
 export const ECLIPSE_MIN_COVER = 0.005;
+/**
+ * Under a sunlit sky of air, a point of light has to be brighter than this magnitude to be seen. Venus at its very
+ * best (-4.9) can be picked out of Earth's day sky by someone who knows exactly where to look, and nothing fainter
+ * can: so nothing up to and including Venus is called visible by day, and the words "brighter than Venus ever gets
+ * from Earth" (brightnessInWords, below -5) mark what is.
+ */
+const DAYLIGHT_POINT_MAG = -5;
+/**
+ * The Sun is said to be "on the horizon" when its centre is within this many degrees of level (the rule of the
+ * panel's own line in src/ui/beThere.js: three quarters of a degree, about one and a half widths of the Sun seen
+ * from Earth), or when its disc is cut by the true horizon. See sunOnHorizon.
+ */
+const ON_HORIZON_DEG = 0.75;
 
 /**
  * @typedef {Object} SkyEntry
@@ -56,6 +75,13 @@ export const ECLIPSE_MIN_COVER = 0.005;
  *                                 the ground)
  * @property {null|'host'|'haze'|string} hiddenBy  what hides it: the host, an opaque sky, or the id of a world in front
  * @property {boolean} isHost
+ * @property {boolean} lostInDaylight  true when it is above the horizon and nothing is in front of it, yet it cannot
+ *                                 be seen because the day sky is too bright: the observer stands on a world whose air
+ *                                 scatters sunlight (skyKindFromGround 'air'), the Sun is up and not wholly eclipsed,
+ *                                 and this is a world showing no disc (under one arcminute) and fainter than
+ *                                 magnitude -5. Always false for the Sun, the host, anything showing a disc (the
+ *                                 Moon from Earth, Phobos from Mars), the user's objects (their brightness is not
+ *                                 known), and everything seen from an airless world, from orbit or from space
  */
 
 // ------------------------------------------------------------------------------------------------- small helpers
@@ -101,7 +127,7 @@ function outline(body, jd, view) {
  *   'opaque'  nothing beyond the air can be seen from the ground. That is so when the record says the surface is
  *             never seen through the air (`hidesSurface`: Titan), when the sphere the app draws is a cloud deck with
  *             the ground beneath it (`surfaceLevel` names the cloud tops: Venus), or when the vertical optical depth
- *             of the air in green light is above 3 (less than 5% of a beam gets straight through; Titan again: 4.4)
+ *             of the air in green light is above 3 (less than 5% of a beam gets straight through; Titan again: about 9)
  *   'none'    no air worth the name (no record, or an optical depth under 0.02: Pluto, Triton): a black sky
  *   'air'     a sky lit by its air that can still be seen through (Earth, Mars)
  * @param {string} bodyId
@@ -113,6 +139,32 @@ export function skyKindFromGround(bodyId) {
   const tau = verticalOpticalDepths(a).total[1];
   if (a.hidesSurface || /cloud/i.test(a.surfaceLevel ?? '') || tau > 3) return 'opaque';
   return tau < 0.02 ? 'none' : 'air';
+}
+
+/**
+ * How far a world's brightness follows the phase law of a rough, airless surface (the Moon's) instead of a smooth
+ * matte ball's, 0..1: the last argument of lighting.js sphereMagnitude. Decided from the data the app already has:
+ *   - a world whose ground is never seen from outside (an 'opaque' sky: Venus, Titan) is 0: its light comes from
+ *     cloud and haze;
+ *   - any other world is as rough as its surface record says it is Moon-like (`lunar` in src/data/surfaces.js):
+ *     1 for the Moon, Mercury, Phobos and the asteroids; about a half for the bright icy moons, whose frost
+ *     scatters light many times and so fades less steeply; 0 for Earth and the four giant planets, whose light
+ *     comes from air, cloud and sea.
+ * Mars is the one world with air that is not 0: its dust-laden air is thin enough to see the ground through, its
+ * record says 0.4, and that mix gives 0.46, 0.70 and 1.78 magnitudes of fading at phase angles of 34, 47 and 90
+ * degrees, against 0.62, 0.78 and 1.71 measured (Mallama & Hilton 2018, Astronomy and Computing 25, 10); a smooth
+ * ball gives 0.17, 0.33 and 1.24.
+ * @param {Object} body catalog descriptor
+ * @returns {number}
+ */
+export function phaseRoughness(body) {
+  if (skyKindFromGround(body.id) === 'opaque') return 0;
+  const lunar = surfaceOf(body).lunar;
+  return Number.isFinite(lunar) ? clamp(lunar, 0, 1) : 0;
+}
+/** Apparent magnitude of a world: `d` AU from the observer, `dSun` AU from the Sun, at phase angle `phase` (radians). */
+function worldMagnitude(body, dSun, d, phase) {
+  return sphereMagnitude(body.radiusKm / AU_KM, surfaceOf(body).albedo, dSun, d, phase, phaseRoughness(body));
 }
 
 // ------------------------------------------------------------------------------------------------------- the sky
@@ -149,7 +201,8 @@ export function skyFrom(obs, jd, ctx, opts = {}) {
   const limitMag = opts.limitMag ?? NAKED_EYE_MAG;
   const { axes } = obs;
   const hasHost = !!obs.host;
-  const opaque = obs.kind === 'surface' && hasHost && skyKindFromGround(obs.host) === 'opaque' && !opts.clearHaze;
+  const groundSky = obs.kind === 'surface' && hasHost ? skyKindFromGround(obs.host) : null;
+  const opaque = groundSky === 'opaque' && !opts.clearHaze;
   const hostBody = hasHost ? getBody(obs.host) : null;
   // the host's family: its planet, that planet's other moons, and its own moons
   const family = new Set();
@@ -173,6 +226,7 @@ export function skyFrom(obs, jd, ctx, opts = {}) {
   const sun = {
     id: 'sun', name: 'Sun', kind: 'body', type: 'star', dir: sunDir, distKm: dSun * AU_KM, ...sunAA, sizeDeg: (2 * rs) / DEG,
     lit: 1, mag: SUN_MAG_1AU + 5 * Math.log10(Math.max(dSun, 1e-12)), above: sunUp, hiddenBy: null, isHost: sunIsHost,
+    lostInDaylight: false,
   };
 
   // ---- every natural body: geometry first (all of them can hide things), then the choice of what to list
@@ -225,6 +279,11 @@ export function skyFrom(obs, jd, ctx, opts = {}) {
   else if (opaque) sun.hiddenBy = 'haze';
   else if (sunVisible <= 0) sun.hiddenBy = eclipsedBy;
 
+  // Daylight: under a sunlit sky of air a point of light is lost unless it is brighter than Venus ever is. (A total
+  // eclipse puts the daylight out, and the planets show; an airless world's day sky is black.)
+  const daylit = groundSky === 'air' && sunUp && sunVisible > 0;
+  const lostToDay = (e) => daylit && e.above && e.hiddenBy == null && e.sizeDeg < DISC_MIN_DEG && !(e.mag <= DAYLIGHT_POINT_MAG);
+
   // ---- entries for the worlds
   const entries = [];
   for (const r of recs) {
@@ -239,20 +298,22 @@ export function skyFrom(obs, jd, ctx, opts = {}) {
       entries.push({
         id: body.id, name: body.name, kind: 'body', type: body.type, dir, distKm: d * AU_KM, ...aa,
         sizeDeg: 2 * (90 - obs.dipDeg), lit: onGround ? (sunUp ? 1 : 0) : 0.5 * (1 + cosPhase),
-        mag: onGround ? NaN : sphereMagnitude(body.radiusKm / AU_KM, surfaceOf(body).albedo, dBodySun, d, phase),
-        above: !onGround, hiddenBy: null, isHost: true,
+        mag: onGround ? NaN : worldMagnitude(body, dBodySun, d, phase),
+        above: !onGround, hiddenBy: null, isHost: true, lostInDaylight: false,
       });
       continue;
     }
     const sizeDeg = (2 * r.radiusRad) / DEG;
-    const mag = sphereMagnitude(body.radiusKm / AU_KM, surfaceOf(body).albedo, dBodySun, d, phase);
+    const mag = worldMagnitude(body, dBodySun, d, phase);
     const above = !hasHost || aa.altDeg + sizeDeg / 2 > -obs.dipDeg;
     const worthNaming = mag < limitMag || sizeDeg >= DISC_MIN_DEG || (family.has(body.id) && above);
     if (!worthNaming) continue;
-    entries.push({
+    const e = {
       id: body.id, name: body.name, kind: 'body', type: body.type, dir, distKm: d * AU_KM, ...aa, sizeDeg,
-      lit: 0.5 * (1 + cosPhase), mag, above, hiddenBy: hide(above, dir, d, body.id), isHost: false,
-    });
+      lit: 0.5 * (1 + cosPhase), mag, above, hiddenBy: hide(above, dir, d, body.id), isHost: false, lostInDaylight: false,
+    };
+    e.lostInDaylight = lostToDay(e);
+    entries.push(e);
   }
   // brightest first; worlds whose brightness cannot be given (the ground underfoot) after the rest
   entries.sort((a, b) => (Number.isFinite(a.mag) ? a.mag : Infinity) - (Number.isFinite(b.mag) ? b.mag : Infinity));
@@ -275,7 +336,7 @@ export function skyFrom(obs, jd, ctx, opts = {}) {
     const above = !hasHost || aa.altDeg > -obs.dipDeg;
     objects.push({
       id: o.id, name: o.name, kind: 'object', type: o.type ?? 'other', dir, distKm: d * AU_KM, ...aa, sizeDeg: 0, lit: NaN, mag: NaN,
-      above, hiddenBy: hide(above, dir, d, null), isHost: false,
+      above, hiddenBy: hide(above, dir, d, null), isHost: false, lostInDaylight: false,
     });
   }
   objects.sort((a, b) => a.distKm - b.distKm);
@@ -421,6 +482,24 @@ function whereInWords(e, obs) {
   return `${deg0(e.altDeg)} ${e.altDeg >= 0 ? 'north' : 'south'} of the plane of the planets, ${side}`;
 }
 
+/**
+ * True when the Sun is to be called "on the horizon" for an observer on the ground: its disc is cut by the true
+ * horizon (its centre is no further from the true horizon than its own radius), or its centre is within three
+ * quarters of a degree of level. The second part is the rule of the panel's own line, "The Sun is on the horizon."
+ * (src/ui/beThere.js), so that the panel and the copied description use the same words at the same moment; the
+ * first part is what holds at the very moment "next sunrise" or "next sunset" moves the clock to, on any world
+ * (on Phobos the true horizon lies 1.1 degrees below level; from Mercury the Sun is up to 1.7 degrees wide).
+ * @param {SkyEntry} sun the Sun's entry (skyFrom().sun)
+ * @param {import('./observer.js').ObserverState} obs
+ * @returns {boolean}
+ */
+export function sunOnHorizon(sun, obs) {
+  if (!sun || obs?.kind !== 'surface' || !Number.isFinite(sun.altDeg)) return false;
+  // a hundredth of a degree of grace: the moment of sunrise or sunset is found to half a second, not exactly
+  const cut = Math.abs(sun.altDeg + obs.dipDeg) <= sun.sizeDeg / 2 + 0.01;
+  return cut || Math.abs(sun.altDeg) < ON_HORIZON_DEG;
+}
+
 /** One sentence about a world in the sky. */
 function worldSentence(e, obs) {
   const where = whereInWords(e, obs);
@@ -429,13 +508,27 @@ function worldSentence(e, obs) {
     const size = e.id === 'moon' && obs.host === 'earth' ? sizeInWords(e.sizeDeg).split(',')[0] : sizeInWords(e.sizeDeg);
     return `${The(e.name)} is ${size}, ${pct(e.lit)} lit, ${where}.`;
   }
+  // never present as a sight what the day sky hides (describeSky gathers these into one closing sentence instead)
+  if (e.lostInDaylight) return `${The(e.name)} is ${where}, but lost in the daylight.`;
   return `${The(e.name)} is a point of light, ${brightnessInWords(e.mag)}, ${where}.`;
+}
+
+/** "Venus, Mercury" (brightest first, as given), cut short when it would run on: "..., Vesta and 3 more". */
+function nameList(list, most = 6) {
+  const names = list.map((e) => the(e.name));
+  return names.length > most ? `${names.slice(0, most).join(', ')} and ${names.length - most} more` : names.join(', ');
 }
 
 /**
  * A short factual paragraph about the sky, for a writer's notes: where and when, whether it is day or night, where
  * the Sun is and how big, then the two or three most striking things in view with size, phase and direction.
  * Plain English, figures only: no colour, no mood.
+ *
+ * Only what could be seen is described as a sight. By day on a world with air (Earth, Mars) the planets are above
+ * the horizon but the bright sky hides them: they are named in one closing sentence, "Also above the horizon but
+ * lost in the daylight: Venus, Mercury.", and never as points of light. Anything showing a disc (the Moon from
+ * Earth, Phobos from Mars) is seen by day and stays described. When the Sun's disc is cut by the horizon the
+ * sentence is "The Sun is on the horizon in the west, ...", the words of the panel's own line (see sunOnHorizon).
  * @param {import('./observer.js').ObserverState} obs
  * @param {ReturnType<typeof skyFrom>} sky
  * @param {number} jd
@@ -459,6 +552,10 @@ export function describeSky(obs, sky, jd) {
     if (sky.opaque) {
       out.push(`It is ${sky.sunUp ? 'day' : 'night'}, and the sky is opaque: haze hides the Sun's disc and everything beyond it.`);
       out.push(`Behind the haze the Sun is ${where}${sky.sunUp ? `, ${sunLooks}` : ''}.`);
+    } else if (sunOnHorizon(sun, obs)) {
+      // rising or setting: neither day nor night, and the same words as the panel's line
+      out.push(`The Sun is on the horizon in the ${bearingInWords(sun.azDeg, obs.bearing)}, ${sunLooks}.`);
+      if (sky.sunUp) eclipse();
     } else if (sky.sunUp) {
       out.push(`It is day. The Sun is ${where}, ${sunLooks}.`);
       eclipse();
@@ -487,13 +584,19 @@ export function describeSky(obs, sky, jd) {
     && (e.hiddenBy == null || (sky.opaque && e.hiddenBy === 'haze')) && (e.sizeDeg >= DISC_MIN_DEG || e.mag <= NAKED_EYE_MAG));
   const isDisc = (e) => e.sizeDeg >= MOON_FROM_EARTH_DEG / 2;
   seen.sort((a, b) => (isDisc(b) - isDisc(a)) || (isDisc(a) ? b.sizeDeg - a.sizeDeg : a.mag - b.mag));
-  const top = seen.slice(0, host && obs.kind === 'orbit' ? 2 : 3);
+  // what the day sky hides is not a sight: it goes into one closing sentence, brightest first. Only worlds that
+  // would be easy to see at night are worth naming there (brighter than magnitude 3.5: the planets, not the moons
+  // of Jupiter that sit at the limit of the eye beside it)
+  const shown = seen.filter((e) => !e.lostInDaylight);
+  const lost = seen.filter((e) => e.lostInDaylight && e.mag < 3.5).sort((a, b) => a.mag - b.mag);
+  const top = shown.slice(0, host && obs.kind === 'orbit' ? 2 : 3);
   if (top.length) {
     if (sky.opaque) out.push('Also behind the haze:');
     for (const e of top) out.push(worldSentence(e, obs));
-  } else {
+  } else if (!lost.length) {
     out.push(obs.host && obs.kind === 'surface' ? 'No other world bright enough to see with the naked eye is above the horizon.' : 'No other world bright enough to see with the naked eye is in view.');
   }
+  if (lost.length) out.push(`Also above the horizon but lost in the daylight: ${nameList(lost)}.`);
   return out.join(' ');
 }
 
@@ -512,6 +615,21 @@ function sunPeriodDays(bodyId, jd) {
 }
 
 /**
+ * Hours for one turn of a world, signed (negative = backwards), as the app actually turns it. The catalogue's
+ * period where it has one; otherwise measured from the world's rotation model over one minute (Phoebe and comet
+ * Borrelly have an IAU model but no period in the catalogue: their day was taken for their year). 0 = no spin known.
+ */
+function spinHoursOf(bodyId, jd) {
+  const hours = getBody(bodyId)?.rotationHours;
+  if (hours) return hours;
+  const dt = 1 / 1440;
+  const f0 = getBodyFrame(bodyId, jd), f1 = getBodyFrame(bodyId, jd + dt);
+  if (!f0?.x || !f1?.x || !f0.z) return 0;
+  const ang = Math.atan2(vdot(vcross(f0.x, f1.x), f0.z), vdot(f0.x, f1.x)); // radians turned in dt, about the north pole
+  return Math.abs(ang) > 1e-10 ? ((2 * Math.PI) / ang) * dt * 24 : 0;
+}
+
+/**
  * How fast the sky turns for an observer: `turn` = one turn of the world under a surface point, or one trip round
  * an orbit (days); `solar` = the time from one noon to the next (for the Sun, the world's own journey round the Sun
  * adds to or takes from each turn: Mercury turns three times for each of its days). Null when the observer has no
@@ -521,7 +639,7 @@ function turnOf(obs, jd) {
   if (!obs.ok || !obs.host || obs.host === 'sun') return null;
   const year = sunPeriodDays(obs.host, jd);
   if (obs.kind === 'surface') {
-    const hours = getBody(obs.host)?.rotationHours;
+    const hours = spinHoursOf(obs.host, jd);
     if (!hours) return { turn: year, solar: year }; // no known spin: only the year moves the Sun
     const spin = Math.abs(hours) / 24, rate = Math.sign(hours) / spin - 1 / year;
     return { turn: spin, solar: Math.abs(rate) > 1e-9 ? 1 / Math.abs(rate) : year };
@@ -611,6 +729,122 @@ function nextPeak(g, t0, step, span) {
   return null;
 }
 
+/** The far look-ahead of sunEvent reaches this many orbits of the world round the Sun ahead ... */
+const FAR_ORBITS = 1.05;
+/** ... in no more than this many strides ... */
+const FAR_STRIDES = 3000;
+/** ... looking turn by turn at no more than this many turns in all ... */
+const FAR_TURNS = 20000;
+/**
+ * ... and sampling the Sun's true height about this many times before it settles for a turn that is sure to hold a
+ * crossing. A usual search takes 150 to 800 samples (3 to 25 ms); this many take 0.1 to 0.3 s.
+ */
+const FAR_SAMPLES = 10000;
+
+/**
+ * The polar night and the midnight Sun: the next time after the close search of sunEvent has given up that `g`
+ * (the Sun's upper edge above the true horizon, or its negative for a sunset) goes from not-positive to positive,
+ * for a place on a world's surface. Null when there is none within a little over one orbit of the world.
+ *
+ * At a high latitude nothing happens for weeks or months (Tromso has no sunrise for nearly eight weeks of winter,
+ * Earth's poles for half a year, a pole of Uranus's moon Miranda for 42 years), and sampling the Sun's true height
+ * a hundred times a turn all that way would take minutes. But whether the Sun CAN cross the horizon in a given turn
+ * follows from two angles alone: the latitude of the place (of its "up", so the flattening of the world is allowed
+ * for) and the latitude the Sun stands over, `dec` (the angle between the direction to the Sun and the world's
+ * equator). In one turn the Sun's upper edge swings between
+ *     highest = 90 - |lat - dec| + edge      and      lowest = -90 + |lat + dec| + edge,
+ * `edge` being the Sun's radius plus the dip of the horizon, and it can cross the horizon only if the highest is
+ * above it and the lowest below. So the look-ahead strides forward (a turn at a time, or longer strides where an
+ * orbit holds more than 3,000 turns) working out only `dec`, which is cheap; where a stride can hold a crossing it
+ * looks turn by turn; and only in the turns that can hold one does it sample the Sun's true height as the close
+ * search does. No crossing is stepped over: `dec` runs smoothly from one end of a stride to the other, and the test
+ * allows a margin for how far it can bow in between and for the place being off the world's centre.
+ *
+ * One case is cut short. At a latitude where the Sun's edge only grazes the horizon at a solstice, the turns that
+ * "can" hold a crossing by that margin, yet hold none, may run to hundreds (the Sun's latitude hardly changes near
+ * a solstice). After 10,000 samples the search stops looking into such turns and goes on to the first turn in
+ * which the Sun is SURE to cross (highest above and lowest below the horizon by the margin). What it may pass over
+ * is a rise of the Sun's edge by no more than twice the margin, about a hundredth of a degree: less than the model
+ * is good for (it leaves out refraction, which lifts the Sun half a degree on Earth).
+ *
+ * @param {(t:number) => number} g as for nextRise
+ * @param {import('./observer.js').ObserverState} obs the place at `jd`, on a surface
+ * @param {{turn:number, solar:number}} plan turnOf(obs)
+ * @param {number} jd the asking moment
+ * @param {number} from where the close search started
+ * @param {number} span how far the close search looked
+ * @param {number} step the close search's step, kept here
+ * @returns {number|null}
+ */
+function farRise(g, obs, plan, jd, from, span, step) {
+  const host = obs.host;
+  const day = Math.min(plan.turn, plan.solar), longDay = Math.max(plan.turn, plan.solar);
+  const pole = getBodyFrame(host, jd)?.z;
+  if (!pole || !(day > 0) || !(step > 0)) return null;
+  // begin a turn inside what the close search covered, so that nothing falls between the two
+  const start = Math.max(from, from + span - day), end = from + FAR_ORBITS * sunPeriodDays(host, jd);
+  if (!(end > start)) return null;
+  const lat = Math.asin(clamp(vdot(obs.axes.up, pole), -1, 1)) / DEG;
+  /**
+   * The Sun over the world at t: the latitude it stands over (from the world's own pole at t, so a pole that drifts
+   * over the years is followed), its radius plus the dip of the horizon (degrees), and its distance (AU).
+   */
+  const sunOver = (t) => {
+    const r = getStateUncached(host, t).r, d = vlen(r), z = getBodyFrame(host, t)?.z;
+    if (!(d > 0) || !z) return null;
+    return { dec: Math.asin(clamp(-vdot(r, z) / d, -1, 1)) / DEG, edge: Math.asin(Math.min(1, SUN_RADIUS_AU / d)) / DEG + obs.dipDeg, d };
+  };
+  /**
+   * The Sun's upper edge and the horizon while the Sun's latitude runs from a.dec to b.dec, give or take m:
+   * `can` = somewhere in that run a turn's highest is above the horizon and its lowest below (a crossing is
+   * possible); `must` = that is so everywhere in the run (a full turn within it is sure to hold one).
+   */
+  const crossing = (a, b, m) => {
+    const lo = Math.min(a.dec, b.dec) - m, hi = Math.max(a.dec, b.dec) + m;
+    const nearest = (x) => Math.max(0, lo - x, x - hi), farthest = (x) => Math.max(Math.abs(x - lo), Math.abs(x - hi));
+    const most = Math.max(a.edge, b.edge), least = Math.min(a.edge, b.edge);
+    return {
+      can: 90 - nearest(lat) + most > 0 && -90 + nearest(-lat) + least < 0,
+      must: 90 - farthest(lat) + least > 0 && -90 + farthest(-lat) + most < 0,
+    };
+  };
+  const strides = Math.min(FAR_STRIDES, Math.max(1, Math.ceil((end - start) / day)));
+  const stride = (end - start) / strides;
+  const turnsPerStride = Math.max(1, Math.round(stride / day));
+  let samples = 0, turns = 0;
+  const counted = (t) => { samples++; return g(t); };
+  let before = null, s0 = sunOver(start), s1 = sunOver(start + stride);
+  for (let k = 0; k < strides; k++) {
+    if (!s0 || !s1) return null;
+    const t0 = start + k * stride;
+    const s2 = k + 1 < strides ? sunOver(t0 + 2 * stride) : null;
+    // the margin: how far `dec` can bow away from a straight run between two samples (its second difference, eight
+    // times what a smooth curve needs), the angle the place is off the world's centre as seen from the Sun, and a
+    // two-hundredth of a degree for good measure
+    const bow = Math.max(before ? Math.abs(s1.dec - 2 * s0.dec + before.dec) : 0, s2 ? Math.abs(s2.dec - 2 * s1.dec + s0.dec) : 0);
+    const m = 0.005 + bow + (obs.hostDistKm / AU_KM / Math.min(s0.d, s1.d)) / DEG;
+    if (crossing(s0, s1, m).can) {
+      let a = s0;
+      for (let j = 0; j < turnsPerStride; j++) {
+        const u0 = t0 + (j / turnsPerStride) * stride, u1 = t0 + ((j + 1) / turnsPerStride) * stride;
+        const b = j + 1 < turnsPerStride ? sunOver(u1) : s1;
+        if (!b || ++turns > FAR_TURNS || samples > 3 * FAR_SAMPLES) return null;
+        const c = crossing(a, b, m), spent = samples > FAR_SAMPLES;
+        if (spent ? c.must : c.can) {
+          // two steps of overlap, so that a brief rise right at the join of two turns is seen whole; and once only
+          // sure turns are looked into, two days more, in which the Sun must both set and rise
+          const begin = Math.max(from, u0 - 2 * step);
+          const t = nextRise(counted, begin, step, u1 - begin + (spent ? 2 * longDay : 0));
+          if (t != null) return t;
+        }
+        a = b;
+      }
+    }
+    before = s0; s0 = s1; s1 = s2;
+  }
+  return null;
+}
+
 /** No event, and nothing worth remembering about the search. */
 const NOTHING = { event: null, grace: 0, hold: 0 };
 
@@ -627,7 +861,8 @@ function sunEvent(spec, jd, ctx, kind) {
   // step: a hundredth of a turn or so; in a wide orbit, short enough not to step over the world's shadow
   let step = Math.min(plan.turn, plan.solar) / 96;
   if (plan.shadow) step = Math.max(Math.min(step, 0.4 * plan.turn * plan.shadow), plan.turn / 5000);
-  // give up after three turns of the world, or a day and a quarter of its own where the day is longer than that
+  // the close search covers three turns of the world, or a day and a quarter of its own where the day is longer
+  // than that (noon stops there; a sunrise or sunset not found in it is looked for further ahead, see below)
   const span = Math.min(Math.max(3 * plan.turn, 1.25 * plan.solar), 1100);
   const where = obs0.kind === 'orbit' ? 'level' : 'the horizon';
   // "Next" means later than now by more than the search can resolve (2 seconds; more on a slowly turning world,
@@ -645,7 +880,10 @@ function sunEvent(spec, jd, ctx, kind) {
     return { grace, hold: 0, event: { kind, jd: t, altDeg: h.alt, lead: obs0.kind === 'orbit' ? 'The Sun is highest' : 'Local noon', rest: `, at ${formatJd(t)}, with the Sun ${high}.` } };
   }
   const dir = kind === 'sunset' ? -1 : 1;
-  const t = nextRise((x) => { const h = sunHeight(spec, x, ctx); return h ? dir * h.limb : NaN; }, from, step, span);
+  const g = (x) => { const h = sunHeight(spec, x, ctx); return h ? dir * h.limb : NaN; };
+  let t = nextRise(g, from, step, span);
+  // nothing close by, on the ground: the polar night or the midnight Sun. Look up to an orbit ahead (see farRise).
+  if (t == null && obs0.kind === 'surface') t = farRise(g, obs0, plan, jd, from, span, step);
   if (t == null) return none;
   return { grace, hold: 0, event: { kind, jd: t, lead: dir > 0 ? 'Sunrise' : 'Sunset', rest: `, at ${formatJd(t)}.` } };
 }
@@ -762,7 +1000,10 @@ function eclipseEvent(spec, jd, ctx) {
     const margin = (x) => { const o = at(x); const g = usable(o) ? coverGeometry(o, body, x) : null; return g ? g.m : 1; };
     const pace = 0.25 * (hit.g.rs + hit.g.ro) / Math.max(hit.g.rate, 1e-12);
     let tOut = t + pace;
-    for (let k = 0; k < 20000 && margin(tOut) < 0; k++) tOut += pace;
+    for (let k = 0; k < 20000 && margin(tOut) < 0 && tOut - jd <= span; k++) tOut += pace;
+    // The Sun never comes out again in the time searched (a station at the point behind a planet where the planet
+    // always covers the Sun): there is no "next" eclipse to move the clock to, and no end to bisect for.
+    if (margin(tOut) < 0) return { ...NOTHING, alwaysHiddenBy: body.name };
     const tEnd = bisectUp(margin, Math.max(t, tOut - pace), tOut);
     const tStart = tPrev < t && margin(tPrev) >= 0 ? bisectUp((x) => -margin(x), tPrev, t) : jd;
     const tDeep = peakTime((x) => -margin(x), tStart, tEnd);
@@ -844,10 +1085,14 @@ const EVENT_KINDS = new Set(['sunrise', 'sunset', 'noon', 'eclipse']);
  *
  * The search steps forward at a pace fitted to how fast the sky turns (a 96th of the world's turn on a surface, of
  * the orbit's period in orbit; for an eclipse, a pace set by how far the Sun and each candidate world are apart and
- * how fast they can close), then refines to about a second. It gives up, returning null, after three turns of the
- * world (or a day and a quarter of its own, where that is longer) for sunrise, sunset and noon, and after two years
- * or 400 turns for an eclipse. For a ship in flight or a place in open space sunrise, sunset and noon are null: there
- * is no horizon.
+ * how fast they can close), then refines to about a second. Noon is looked for over three turns of the world (or a
+ * day and a quarter of its own, where that is longer); an eclipse over two years or 400 turns; after that the answer
+ * is null. A sunrise or sunset is looked for over the same three turns and then, for a place on the ground, as far
+ * ahead as a little over one orbit of the world round the Sun, so that the end of a polar night or of a midnight
+ * Sun is found weeks, months or (on a moon of Uranus) decades ahead (see farRise; it takes some tens of
+ * milliseconds). It is null only where the Sun does not cross the horizon in all that time (the poles of Mercury),
+ * and from orbit after the three turns. For a ship in flight or a place in open space sunrise, sunset and noon are
+ * null: there is no horizon.
  *
  * "Next" means later than `jd` by more than the search can resolve: 2 seconds for sunrise, sunset and noon (more on
  * a slowly turning world), 30 seconds for an eclipse. So asking again from the moment just found gives the event
@@ -866,6 +1111,10 @@ const EVENT_KINDS = new Set(['sunrise', 'sunset', 'noon', 'eclipse']);
  *   that remembered answers and fresh ones agree)
  * @returns {{jd:number, text:string, kind:string}|null}
  */
+let lastAlwaysHidden = null;
+/** After nextEvent(..., 'eclipse') found none: the world that covers the Sun all the time from there, or null. */
+export const sunAlwaysHiddenBy = () => lastAlwaysHidden;
+
 export function nextEvent(spec, jd, ctx, kind, opts = {}) {
   try {
     if (!spec || !Number.isFinite(jd) || !EVENT_KINDS.has(kind)) return null;
@@ -879,6 +1128,7 @@ export function nextEvent(spec, jd, ctx, kind, opts = {}) {
       eventMemo.set(key, found);
       if (eventMemo.size > 64) eventMemo.delete(eventMemo.keys().next().value);
     }
+    if (kind === 'eclipse') lastAlwaysHidden = found.event ? null : found.alwaysHiddenBy ?? null;
     if (!found.event) return null;
     const { lead, rest, ...event } = found.event;
     return { ...event, text: `${lead} in ${durationInWords(event.jd - jd)}${rest}` };

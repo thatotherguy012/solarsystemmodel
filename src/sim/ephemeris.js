@@ -224,7 +224,16 @@ export function getOrbitElements(id, jd) {
       // the ellipse the moon is on right now (it turns slowly, so it is re-read as the moon moves); for a moon
       // modelled about a barycentre this is the ellipse about that barycentre (see orbitCentreOffset)
       const rel = satelliteRelative(b, jd, true);
-      const mu = keplerMu(b);
+      let mu = keplerMu(b);
+      // The drawn ring has the size of the moon's fitted orbit. The model moves the moon at its observed rate, which
+      // for a far-out moon pulled about by the Sun is not the two-body rate of its distance, so an ellipse worked
+      // out from the planet's gravity alone swelled and shrank as the moon went round (Himalia's by a fifth). With
+      // the gravity that makes this speed at this distance belong to an orbit of the model's own size, the ring
+      // keeps that size, still passes through the moon and still lies in the moon's present plane.
+      const aAu = kmToAu(b.ephem.model?.aKm ?? 0);
+      const rl = Math.hypot(rel.r[0], rel.r[1], rel.r[2]), v2 = rel.v[0] ** 2 + rel.v[1] ** 2 + rel.v[2] ** 2;
+      const muFit = aAu > 0 && rl > 0 && rl < 2 * aAu ? v2 / (2 / rl - 1 / aAu) : NaN;
+      if (Number.isFinite(muFit) && muFit > 0) mu = muFit;
       return { center: b.parent, el: stateToElements(rel.r, rel.v, mu, jd), mu };
     }
     default:

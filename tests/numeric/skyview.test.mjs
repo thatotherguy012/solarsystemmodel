@@ -662,9 +662,13 @@ test('events on Earth: at the equinox a day at the equator lasts about 12 hours,
   near(nextEvent(spec, noon.jd, EMPTY, 'noon').jd - noon.jd, 1, 0.002, 'the following noon is a day later');
   // a minute before noon, the next noon is that one, not tomorrow's
   near(nextEvent(spec, noon.jd - 1 / 1440, EMPTY, 'noon').jd, noon.jd, 2 / 86400, 'noon a minute ahead');
-  // the midnight Sun and the polar night give no sunrise within three turns: null, no error
-  assert.equal(nextEvent(surface('earth', 89.9, 0), D22, EMPTY, 'sunrise'), null);
-  assert.equal(nextEvent(surface('earth', -89.9, 0), D22, EMPTY, 'sunset'), null);
+  // the polar night and the midnight Sun have no sunrise or sunset within three turns: the search looks on, up to an
+  // orbit ahead, and finds where they end (tests/numeric/skyview-fixes.test.mjs compares these with JPL Horizons).
+  // Measured: 2027-03-20 04:14 UTC and 2027-03-21 16:57 UTC.
+  near(nextEvent(surface('earth', 89.9, 0), D22, EMPTY, 'sunrise').jd, civilToJd(2027, 3, 20, 4, 15), 10 / 1440, 'the end of the polar night at 89.9 N');
+  near(nextEvent(surface('earth', -89.9, 0), D22, EMPTY, 'sunset').jd, civilToJd(2027, 3, 21, 16, 57), 10 / 1440, 'the end of the midnight Sun at 89.9 S');
+  // at a pole of Mercury the Sun goes round on the horizon and never crosses it: null, no error
+  assert.equal(nextEvent(surface('mercury', 90, 0), D22, EMPTY, 'sunrise'), null);
   assert.equal(nextEvent(surface('earth', 0, 0), D22, EMPTY, 'teatime'), null);
   assert.equal(nextEvent(surface('jupiter', 0, 0), D22, EMPTY, 'sunrise'), null);
 });
@@ -812,9 +816,10 @@ test('events: an answer remembered from an earlier asking is the same as one sea
     [surface('mars', 18.65, 226.2), 'sunrise', D22, 0.07, 40],
     [surface('europa', 0, 0), 'eclipse', D22, 0.11, 110],
     [surface('moon', 0, 0), 'eclipse', D22, 2.3, 40],
-    [surface('earth', 89.9, 0), 'sunrise', D22, 0.2, 20], // the polar night: nothing, remembered or not
+    [surface('earth', 89.9, 0), 'sunrise', D22, 0.2, 20], // the polar night: its end, 88 days ahead, remembered or not
+    [surface('mercury', 90, 0), 'sunrise', D22, 0.2, 20, 'none'], // the Sun never crosses the horizon: nothing, remembered or not
   ];
-  for (const [spec, kind, start, stepDays, count] of cases) {
+  for (const [spec, kind, start, stepDays, count, none] of cases) {
     let events = 0;
     for (let k = 0; k < count; k++) {
       const jd = start + k * stepDays;
@@ -827,7 +832,7 @@ test('events: an answer remembered from an earlier asking is the same as one sea
       assert.match(kept.text, / in \d/);
       if (kind === 'eclipse') assert.equal(kept.by, fresh.by);
     }
-    if (spec.lat !== 89.9) assert.ok(events === count, `${spec.body} ${kind}: ${events} of ${count} had an event`);
+    if (!none) assert.ok(events === count, `${spec.body} ${kind}: ${events} of ${count} had an event`);
     else assert.equal(events, 0);
   }
   // and remembering is what makes a panel that asks every second cheap: after the first search (which on Mars can

@@ -82,19 +82,41 @@ export function pointLook(mag, limitMag = 6.5) {
 }
 
 /**
+ * How many magnitudes fainter than at full phase a rough, airless world is at a given phase angle: the Moon's
+ * measured law, 0.026 |a| + 4.0e-9 a^4 with a in degrees (Allen, Astrophysical Quantities, 3rd ed. 1973, section 66:
+ * V(1, a) = +0.21 + 0.026 |a| + 4.0e-9 a^4, fitted to the Moon out to about 150 degrees). A dusty, cratered surface
+ * shadows itself: at half phase it gives 2.60 magnitudes (the Moon is one eleventh as bright as at full), where a
+ * smooth matte ball gives 1.24 (a third as bright).
+ * @param {number} phaseRad phase angle Sun - body - observer
+ * @returns {number} magnitudes, 0 at full phase
+ */
+export function roughPhaseDimming(phaseRad) {
+  const deg = Math.min(Math.abs(phaseRad) * (180 / Math.PI), 180);
+  return 0.026 * deg + 4.0e-9 * deg * deg * deg * deg;
+}
+
+/**
  * Apparent magnitude of a sunlit sphere.
  * @param {number} radiusAu body radius
  * @param {number} albedo geometric albedo
  * @param {number} dSunAu distance Sun - body
  * @param {number} dObsAu distance observer - body
  * @param {number} phaseRad phase angle Sun - body - observer
+ * @param {number} [rough] 0..1: how far the world follows the phase law of a rough, airless surface
+ *   (roughPhaseDimming) in place of a smooth matte ball's. 0, the default, is the smooth ball, as it always was;
+ *   1 is the Moon. In between, the two laws are mixed in magnitudes. The brightness at full phase is the same
+ *   whatever this is: the geometric albedo already fixes it.
  */
-export function sphereMagnitude(radiusAu, albedo, dSunAu, dObsAu, phaseRad) {
+export function sphereMagnitude(radiusAu, albedo, dSunAu, dObsAu, phaseRad, rough = 0) {
   // Lambert-sphere phase function, 1 at full phase
   const a = Math.abs(phaseRad);
   const phi = (Math.sin(a) + (Math.PI - a) * Math.cos(a)) / Math.PI;
   const flux = albedo * Math.max(phi, 1e-4) * (radiusAu * radiusAu) / (dSunAu * dSunAu * dObsAu * dObsAu);
-  return SUN_MAG_1AU - 2.5 * Math.log10(Math.max(flux, 1e-300));
+  const mag = SUN_MAG_1AU - 2.5 * Math.log10(Math.max(flux, 1e-300));
+  if (!(rough > 0)) return mag;
+  // swap the stated share of the smooth ball's dimming with phase for the rough surface's
+  const smoothDim = -2.5 * Math.log10(Math.max(phi, 1e-4));
+  return mag + Math.min(rough, 1) * (roughPhaseDimming(a) - smoothDim);
 }
 
 /** A soft round sprite for points of light (white core, smooth falloff), shared by stars and distant worlds. */

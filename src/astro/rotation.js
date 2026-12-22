@@ -26,6 +26,8 @@ const SYSTEMS = rotationData.systems;
 const SUPPLEMENT = rotationData.supplement ?? {};
 
 const mod360 = (x) => ((x % 360) + 360) % 360;
+/** How far from the year 2000 (centuries) the straight-line drift of a pole is followed. */
+const POLE_DRIFT_CENTURIES = 15;
 
 /**
  * Spin corrections for locked moons. A few IAU rotation models run at a rate, or with a libration, that differs
@@ -45,6 +47,8 @@ for (const m of moonData.moons ?? []) {
     SPIN_CORRECTIONS.set(m.id, { drift: c.lonDriftDegPerDay ?? 0, terms: c.lonTerms ?? [], drop: c.dropIauPmTerms ?? null });
   }
 }
+/** True for a locked moon whose turn follows its fitted orbit instead of the plain IAU prime-meridian rate. */
+export const hasSpinCorrection = (id) => SPIN_CORRECTIONS.has(id);
 /** Correction (degrees) added to a locked moon's IAU prime-meridian angle at d days from J2000 TDB; 0 for others. */
 export function spinCorrectionDeg(id, d) {
   const c = SPIN_CORRECTIONS.get(id);
@@ -81,8 +85,13 @@ export function iauAngles(id, jd, raw = false, dropPm = null) {
   if (!b) return null;
   const d = jd + TDB_MINUS_UTC_DAYS - J2000_JD;
   const T = d / JULIAN_CENTURY;
-  let ra = b.ra[0] + b.ra[1] * T + (b.ra[2] ?? 0) * T * T;
-  let dec = b.dec[0] + b.dec[1] * T + (b.dec[2] ?? 0) * T * T;
+  // The slow drift of a pole is given as a straight line through the present. Followed for thousands of years it
+  // carries the pole right round the sky (Iapetus's by 80 degrees by the year 9000, which made that moon lurch
+  // along its orbit, since its place on the orbit follows its rotation). Beyond 15 centuries either side of 2000
+  // the pole stays where the line had it then.
+  const Tp = Math.max(-POLE_DRIFT_CENTURIES, Math.min(POLE_DRIFT_CENTURIES, T));
+  let ra = b.ra[0] + b.ra[1] * Tp + (b.ra[2] ?? 0) * Tp * Tp;
+  let dec = b.dec[0] + b.dec[1] * Tp + (b.dec[2] ?? 0) * Tp * Tp;
   let w = b.pm[0] + b.pm[1] * d + (b.pm[2] ?? 0) * d * d + (raw ? 0 : spinCorrectionDeg(id, d));
   const drop = raw ? dropPm : SPIN_CORRECTIONS.get(id)?.drop;
   if (b.system) {

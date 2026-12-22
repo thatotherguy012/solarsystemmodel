@@ -18,7 +18,12 @@ export function serializeScenario(state = store.get()) {
     objects: state.objects,
     events: state.events,
     view: {
-      jd: state.jd, focus: state.focus, selection: state.selection, toggles: state.toggles,
+      // "View from here" borrows the clock, the selection and the followed object. What is saved is what "Leave"
+      // would put back, so closing or reloading the page inside the view does not move the story date.
+      jd: state.beThere?.prev ? state.beThere.prev.jd : state.jd,
+      focus: state.beThere?.prev ? state.beThere.prev.focus : state.focus,
+      selection: state.beThere?.prev ? state.beThere.prev.selection : state.selection,
+      toggles: state.toggles,
       markerPx: state.markerPx, cameraDistance: state.cameraDistance ?? null,
       hiddenIds: state.hiddenIds, sidebarCollapsed: state.sidebarCollapsed, inspectorCollapsed: state.inspectorCollapsed,
       timelineSpan: state.timelineSpan ?? null,
@@ -144,12 +149,15 @@ export function loadFromStorage() {
     let sc = res.scenario;
     if (sc.ephemeris < EPHEMERIS_VERSION) {
       // Saved with the old moon positions: keep an untouched copy first, then re-solve the trips that involve moons.
-      const backedUp = backupBeforeScenic(raw);
+      const copy = backupBeforeScenic(raw);
       const mig = migrateScenario(sc);
       sc = mig.scenario;
-      setMigrationReport({ changes: mig.changes, touched: mig.touched, backedUp, source: 'autosave' });
+      setMigrationReport({ changes: mig.changes, kept: mig.kept, moved: mig.moved, resized: mig.resized, events: mig.events, touched: mig.touched, backedUp: copy.made, copyStored: copy.stored, source: 'autosave' });
       applyScenario(sc, 'replace');
-      saveNow();
+      // The saved text is replaced only once its copy is safe. With the browser's storage full the copy could not
+      // be stored: nothing is written until the user has been offered it as a file (the upgrade message does that
+      // and then calls releaseSaving). Until then the old text is still what the storage holds.
+      if (copy.stored) saveNow(); else saveHeld = true;
       return true;
     }
     applyScenario(sc, 'replace');
@@ -159,8 +167,14 @@ export function loadFromStorage() {
   }
 }
 
+/** True while nothing may be written to storage (see loadFromStorage: the old text has no safe copy yet). */
+let saveHeld = false;
+/** The user has been offered the old text as a file: saving goes on as usual from now. */
+export function releaseSaving() { if (!saveHeld) return; saveHeld = false; saveNow(); }
+
 /** Write the current scenario to localStorage now. */
 export function saveNow() {
+  if (saveHeld) return false;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeScenario()));
     return true;
