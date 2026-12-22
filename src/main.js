@@ -29,6 +29,7 @@ import { showMoonNotice } from './ui/modals/moonNotice.js';
 import { getBodyFrame, getPosition, getBody } from './sim/ephemeris.js';
 import { lonLatToDirection, directionToLonLat } from './astro/rotation.js';
 import { EDITION } from './edition.js';
+import { parseDateToJd } from './astro/time.js';
 
 initEphemeris(buildCatalog());
 
@@ -149,7 +150,28 @@ store.subscribe((_s, changed) => { if (changed.includes('measure') || changed.in
 renderBanner();
 
 // Handle for debugging (development builds) and for the automated tests (any build opened with ?test=1).
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('test')) window.__ssm = { store, app, applyScenario, exampleScenario, edition: EDITION, api: { getBodyFrame, getPosition, getBody, lonLatToDirection, directionToLonLat } };
+const urlParams = new URLSearchParams(location.search);
+if (import.meta.env.DEV || urlParams.has('test')) {
+  window.__ssm = { store, app, applyScenario, exampleScenario, edition: EDITION, api: { getBodyFrame, getPosition, getBody, lonLatToDirection, directionToLonLat } };
+  // View presets for checks in browsers that cannot be scripted (a headless screenshot of the installed Firefox):
+  //   ?test=1&look=scenic&quality=high&date=2026-12-22T12:00&focus=mars&km=14000&lon=226&lat=18
+  // look, quality: as in the app; date: UTC; focus: a body id; km: camera distance from its centre; lon, lat: the
+  // surface point (east longitude, degrees) the camera looks straight down on.
+  if (urlParams.has('look')) store.set({ look: urlParams.get('look') === 'scenic' ? 'scenic' : 'chart' });
+  if (urlParams.has('quality')) store.set({ quality: urlParams.get('quality') });
+  if (urlParams.has('date')) { const jd = parseDateToJd(urlParams.get('date')); if (Number.isFinite(jd)) store.set({ jd, playing: false }); }
+  const focus = urlParams.get('focus');
+  if (focus && getBody(focus)) {
+    store.set({ focus, selection: null });
+    let dir = null;
+    if (urlParams.has('lon')) {
+      const d = lonLatToDirection(getBodyFrame(focus, store.get().jd), Number(urlParams.get('lon')) || 0, Number(urlParams.get('lat')) || 0);
+      dir = app.view.camera.position.clone().set(d[0], d[1], d[2]);
+    }
+    const km = Number(urlParams.get('km'));
+    app.view.moveCamera({ id: focus, distance: km > 0 ? km / AU_KM : null, dir, animate: false, recentre: true });
+  }
+}
 
 // A scenario saved before the moons were corrected has just been brought up to date: say what changed, once.
 showMoonNotice(app, takeMigrationReport());
