@@ -496,7 +496,7 @@ async function ringStrip(ctx) {
       `colour brightened x${gain.toFixed(2)} so the brightest ring is near 85% (the source is tuned dark for its own renderer); opacity unchanged`,
       `radial scale measured from the strip: ${line.k.toFixed(3)} km per pixel, inner edge of the strip ${Math.round(innerKm)} km, outer edge ${Math.round(outerKm)} km (see the ring table)`],
     meta: { credit: creditOf('saturn-rings-sss'), illustrative: false, innerKm: Math.round(innerKm), outerKm: Math.round(outerKm), colorGain: +gain.toFixed(3),
-      note: 'Ring brightness and transparency along radius, from an artist-tuned profile based on Cassini imagery: the main gaps and edges are in the right places (see the ring check), fine ringlets are generic.' },
+      note: 'Ring brightness and transparency along radius, from an artist-tuned profile based on Cassini imagery: the main gaps and edges are in the right places, fine ringlets are generic.' },
   };
 }
 

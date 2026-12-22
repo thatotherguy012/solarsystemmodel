@@ -28,11 +28,14 @@
 //     These were read from the PDS table on 2026-12-22: ring boundaries; the Colombo, Maxwell, Bond, Dawes, Huygens,
 //     Herschel, Russell, Jeffreys, Kuiper, Laplace, Bessel, Barnard, Encke and Keeler gaps and their ringlets; the
 //     B-ring regions B1-B5 and the optical-depth range of every ring and ringlet.
-//   From memory, NOT re-read while writing this file (check before quoting them as data): the edges of the eleven
-//     C-ring plateaus (Colwell et al. 2009; P1 and P5 agree with the radii in JPL's PIA21618 caption; good to perhaps
-//     50-100 km), the D-ring ringlets, the two "flat spots" of the inner B ring, the "triple band" of the Cassini
-//     Division, the resonance radii of the A-ring density waves, the F-ring core radius, and the volume and page
-//     details of the papers in RING_SOURCES.
+//   Read in the second fact-check (2026-12-22; the list, with citations, is under FACT-CHECK below): the C-ring
+//     inner edge, the edges and mean optical depths of plateaus P4 to P11, the outer edges of P1 and P3, the
+//     D-ring ringlets, the F-ring core radius, the first "flat spot" of the inner B ring.
+//   Still from memory, NOT found in any source that was read (check before quoting them as data): the inner edge
+//     of plateau P1 and the outer edge of P2, the optical depths of P1 to P3, the outer edge of the second flat
+//     spot, the "triple band" of the Cassini Division, the radius of the Atlas ringlet, and the volume and page
+//     details of those papers in RING_SOURCES that the two checks did not open. The resonance radii of the density
+//     waves were recomputed in the second check, not read from a table (see BACKGROUND).
 //   Smoothed by hand ("my smoothing"): the BACKGROUND levels between features. They follow the published profiles in
 //     level and trend, but the wiggles inside the B ring (B2, B3, B4, B5), where the real ring is irregular on every
 //     scale, are REPRESENTATIVE: the range is measured, the individual peaks and troughs are not at measured radii.
@@ -41,13 +44,39 @@
 //     model parameters of rings.js, tuned so that the sunlit rings have the published brightness (I/F about 0.5 for
 //     the B ring, 0.3 for the A ring, 0.05 for the C ring at 20-26 degrees tilt: Cuzzi et al. 2002, French et al.
 //     2007) and so that the backlit view resembles Cassini's PIA08329. They are not measured single-particle values.
-// FACT-CHECK, 2026-12-22 (docs/BUILD-LOG.md, Gate 1). Read against the PDS Ring-Moon Systems table that day: the
+// FACT-CHECK.
+// First check, 2026-12-22 (docs/BUILD-LOG.md, Gate 1). Read against the PDS Ring-Moon Systems table that day: the
 // boundaries of the D, B, A and F rings, the Roche Division, B1 to B4, and both edges of every named gap and ringlet
-// below match it exactly, except the C-ring inner edge (see RING_EDGES). D72 was moved to the Cassini radius of
-// Hedman et al. 2007 (71,560 km; it had the Voyager value). NOT CHECKED, typed from memory: whatever is attributed
-// to Colwell et al. 2009 alone (plateau edges, B-ring flat spots, the Cassini Division bands), the density-wave
-// radii, the Atlas and Pan ringlets, and the optical-depth levels, a few of which sit slightly above the PDS ranges
-// (F core 0.25, C plateaus 0.36 to 0.42, A inner edge 1.15, Cassini ramp 0.28).
+// below match it exactly. D72 was moved to the Cassini radius of Hedman et al. 2007 (71,560 km; it had the Voyager
+// value).
+// Second check, 2026-12-22: what the first had left as "typed from memory" was compared with published sources.
+//   CONFIRMED   Edges of plateaus P4 to P11, within 5 km: Dreyer et al. 2022 (Planet. Sci. J. 3, 168), Table 1,
+//               which is adapted from Table 13.4 of Colwell et al. 2009, and the edge radii of French et al. 2017
+//               (Icarus 290, 14), Table 5. The outer edges of P1 and P3, within 5 km (76,262 and 77,411 km in
+//               that table, which also has edges at 77,014 and 77,349 km, where P2 and P3 begin here). D72 and
+//               D73 at 71,560 and 73,270 km (Hedman et al. 2007, Icarus 188, 89). The F-ring core: semi-major
+//               axis 140,221 +/- 1 km (Bosh et al. 2002, Albers et al. 2012 and Cooper et al. 2013, as given in
+//               the review of Cuzzi, Filacchione & Marouf 2018). The first flat spot of the inner B ring, within
+//               20 km (French et al. 2017 have edges at 94,438 and 95,368 km), and the inner edge of the second,
+//               within 10 km (96,890 km). The Pan ringlet is centred on Pan's orbit (133,583 km: NSSDC Saturnian
+//               Satellite Fact Sheet).
+//   CORRECTED   C-ring inner edge 74,490 km, was 74,658 (French et al. 2017, Table 5, feature 44: 74,490.5 km; the
+//               PDS table has 74,491). 74,658 km is the older figure of the NSSDC fact sheet; it had been kept on
+//               a remembered attribution to Colwell et al. 2009 that could not be confirmed. D68 at 67,650 km, was
+//               67,630 (Hedman et al. 2007). Mean normal optical depths of plateaus P4 to P11: 0.44, 0.43, 0.33,
+//               0.40, 0.25, 0.27, 0.32, 0.37; they were 0.38, 0.40, 0.40, 0.42, 0.40, 0.40, 0.42, 0.42, typed from
+//               memory (Jerousek et al. 2020, Icarus, from stellar occultations, as tabulated by Dreyer et al.
+//               2022).
+//   STILL AN ESTIMATE, not found in any source that was read: the inner edge of P1 (JPL's caption of PIA21618 puts
+//               P1 near 76,200 km) and the outer edge of P2 (77,095 km here; French et al. 2017 list an edge at
+//               77,162 km that may be it, which was not settled); the optical depths of P1 to P3; the outer edge
+//               of the second flat spot; the three bands of the Cassini Division's "triple band"; the radius of
+//               the Atlas ringlet (137,630 km: Atlas itself orbits at 137,670 km, and JPL's caption of PIA06196
+//               describes a ring about 300 km wide in its orbit); the width and optical depth of the Pan
+//               ringlet; and the background optical-depth levels, a few of which sit slightly above the PDS
+//               ranges (F core 0.25, A inner edge 1.15, Cassini ramp 0.28). Colwell et al. 2009 itself could not
+//               be reached in either check: whatever is attributed to it alone is as remembered.
+//   RECOMPUTED, not read: the resonance radii of the density waves (see BACKGROUND).
 //
 import * as THREE from 'three';
 
@@ -56,14 +85,16 @@ export const RING_OUTER_KM = 140500;
 
 /** Published sources of the profile (shown in the credits; see the header for what each number rests on). */
 export const RING_SOURCES = [
-  { id: 'colwell2009', cite: 'Colwell, J. E., Nicholson, P. D., Tiscareno, M. S., Murray, C. D., French, R. G., Marouf, E. A. (2009). The Structure of Saturn\'s Rings. In: Saturn from Cassini-Huygens (eds. Dougherty, Esposito, Krimigis), Springer, chapter 13.', used: 'ring regions (B1-B5, C-ring plateaus and ramp, Cassini Division ramp) and their optical depths from Cassini UVIS, RSS and VIMS occultations' },
+  { id: 'colwell2009', cite: 'Colwell, J. E., Nicholson, P. D., Tiscareno, M. S., Murray, C. D., French, R. G., Marouf, E. A. (2009). The Structure of Saturn\'s Rings. In: Saturn from Cassini-Huygens (eds. Dougherty, Esposito, Krimigis), Springer, chapter 13.', used: 'ring regions (B1-B5, C-ring plateaus and ramp, Cassini Division ramp) and their optical depths from Cassini UVIS, RSS and VIMS occultations. The chapter itself was not reached in either fact-check: plateaus P1 to P3, the B-ring flat spots and the Cassini Division bands are given as remembered from it; its Table 13.4 was read as adapted by Dreyer et al. 2022' },
+  { id: 'dreyer2022', cite: 'Dreyer et al. (2022). Planetary Science Journal 3, 168, Table 1. https://iopscience.iop.org/article/10.3847/PSJ/ac7790 (read 2026-12-22). Its plateau edges are adapted from Table 13.4 of Colwell et al. 2009; its mean normal optical depths are those of Jerousek, R. G., Colwell, J. E., Hedman, M. M., French, R. G., Marouf, E. A., Esposito, L. W., Nicholson, P. D. (2020). Saturn\'s C ring and Cassini division: Particle sizes from Cassini UVIS, VIMS, and RSS occultations. Icarus.', used: 'edges and mean optical depths of the C-ring plateaus P4 to P11' },
   { id: 'pds-rms', cite: 'NASA PDS Ring-Moon Systems Node: Vital Statistics for Saturn\'s Rings. https://pds-rings.seti.org/saturn/saturn_rings_table.html (read 2026-12-22).', used: 'radii of ring boundaries, gaps and ringlets; optical-depth range of each ring and ringlet' },
-  { id: 'french-nicholson', cite: 'Nicholson, P. D. et al. (2014). Noncircular features in Saturn\'s rings II: The C ring. Icarus 241. French, R. G. et al. (2016). Noncircular features in Saturn\'s rings III: The Cassini Division. Icarus 274. French, R. G. et al. (2017). Noncircular features in Saturn\'s rings IV: Absolute radius scale and Saturn\'s pole direction. Icarus 290.', used: 'edge radii of gaps and ringlets (through the PDS table)' },
+  { id: 'french-nicholson', cite: 'Nicholson, P. D. et al. (2014). Noncircular features in Saturn\'s rings II: The C ring. Icarus 241. French, R. G. et al. (2016). Noncircular features in Saturn\'s rings III: The Cassini Division. Icarus 274. French, R. G. et al. (2017). Noncircular features in Saturn\'s rings IV: Absolute radius scale and Saturn\'s pole direction. Icarus 290, 14.', used: 'edge radii of gaps and ringlets (through the PDS table); from Table 5 of the 2017 paper, read 2026-12-22: the C-ring inner edge (feature 44, 74,490.5 km) and the cross-check of the plateau and flat-spot edges' },
   { id: 'voyager-occ', cite: 'Esposito, L. W., O\'Callaghan, M., West, R. A. (1983). The structure of Saturn\'s rings: implications from the Voyager stellar occultation. Icarus 56. (Voyager PPS; with the UVS occultation, the pre-Cassini optical-depth profile.)', used: 'optical depth levels, cross-check' },
-  { id: 'hedman2007d', cite: 'Hedman, M. M. et al. (2007). Saturn\'s dynamic D ring. Icarus 188.', used: 'D-ring ringlets D68, D72, D73 and their (very small) optical depths' },
-  { id: 'fring', cite: 'Bosh, A. S., Olkin, C. B., French, R. G., Nicholson, P. D. (2002). Saturn\'s F ring: kinematics and particle sizes from stellar occultation studies. Icarus 157. Cooper, N. J., Murray, C. D., Williams, G. A. (2013). Local variability in the orbit of Saturn\'s F ring. Astron. J. 145.', used: 'F-ring core radius (semi-major axis about 140,220 km; the real ring is eccentric by about +-350 km)' },
+  { id: 'hedman2007d', cite: 'Hedman, M. M. et al. (2007). Saturn\'s dynamic D ring. Icarus 188, 89.', used: 'D-ring ringlets D68, D72, D73 (mean radii 67,650, 71,560 and 73,270 km in Cassini pictures) and their very small optical depths' },
+  { id: 'fring', cite: 'Bosh, A. S., Olkin, C. B., French, R. G., Nicholson, P. D. (2002). Saturn\'s F ring: kinematics and particle sizes from stellar occultation studies. Icarus 157. Cooper, N. J., Murray, C. D., Williams, G. A. (2013). Local variability in the orbit of Saturn\'s F ring. Astron. J. 145. Both, with Albers et al. 2012, as given by Cuzzi, J. N., Filacchione, G., Marouf, E. A. (2018). The Rings of Saturn. In: Planetary Ring Systems, Cambridge University Press, chapter 3 (read 2026-12-22).', used: 'F-ring core radius (semi-major axis 140,221 +/- 1 km; the real ring is eccentric by about +-350 km)' },
   { id: 'colour', cite: 'Estrada, P. R., Cuzzi, J. N. (1996). Voyager observations of the color of Saturn\'s rings. Icarus 122. Cuzzi, J. N., French, R. G., Dones, L. (2002). HST multicolor photometry of Saturn\'s main rings I. Icarus 158. Cuzzi, J. et al. (2009). Ring particle composition and size distribution. In: Saturn from Cassini-Huygens, chapter 15. French, R. G. et al. (2007). Saturn\'s rings at true opposition. PASP 119.', used: 'A and B rings bright and reddish-tan, C ring and Cassini Division darker and more neutral; sunlit brightness (I/F) the albedos are tuned to' },
-  { id: 'nssdc', cite: 'Williams, D. R. Saturnian Rings Fact Sheet. NASA NSSDCA. https://nssdc.gsfc.nasa.gov/planetary/factsheet/satringfact.html (the same rounded radii are tabulated in Wikipedia, "Rings of Saturn", read 2026-12-22).', used: 'older, partly pre-Cassini radii, for comparison only: C-ring inner edge 74,658 km (kept here, see RING_EDGES), B-ring outer edge 117,507 km and A-ring inner edge 122,340 km there' },
+  { id: 'nssdc', cite: 'Williams, D. R. Saturnian Rings Fact Sheet. NASA NSSDCA. https://nssdc.gsfc.nasa.gov/planetary/factsheet/satringfact.html (the same rounded radii are tabulated in Wikipedia, "Rings of Saturn", read 2026-12-22).', used: 'older, partly pre-Cassini radii, for comparison only and not used: C-ring inner edge 74,658 km, B-ring outer edge 117,507 km and A-ring inner edge 122,340 km there' },
+  { id: 'nssdc-sats', cite: 'Williams, D. R. Saturnian Satellite Fact Sheet. NASA NSSDCA (read 2026-12-22).', used: 'the orbits of Pan (133,583 km), on which the Pan ringlet is centred, and of Atlas (137,670 km)' },
 ];
 
 // ---- the table -----------------------------------------------------------------------------------------------------
@@ -73,15 +104,18 @@ export const RING_SOURCES = [
  * (a sharp edge). Gaps, ringlets and plateaus are cut into it by FEATURES below. Levels: see the header ("smoothed").
  */
 const BACKGROUND = [
-  // D ring: tenuous dust, three ringlets (Hedman et al. 2007). Invisible except when backlit.
-  66900, 0, 67550, 3e-5, 67630, 3e-4, 67710, 3e-5, 71450, 5e-5, 71560, 2e-4, 71670, 5e-5,
+  // D ring: tenuous dust, three ringlets, D68, D72 and D73, at their mean radii in Cassini pictures: 67,650, 71,560
+  // and 73,270 km (Hedman et al. 2007). Invisible except when backlit.
+  66900, 0, 67570, 3e-5, 67650, 3e-4, 67730, 3e-5, 71450, 5e-5, 71560, 2e-4, 71670, 5e-5,
   73150, 1e-4, 73270, 1.5e-3, 73400, 6e-4, 74490, 1e-3,
-  // C ring. Inner edge: 74,491 km (PDS) or 74,658 km (Colwell et al. 2009): a ramp between the two.
-  74658, 0.045, 75000, 0.05, 76500, 0.055, 77700, 0.06, 78500, 0.07, 80000, 0.09, 81500, 0.10, 83000, 0.11,
+  // C ring. Inner edge: a step at 74,490 km (French et al. 2017, Table 5, feature 44; 74,491 in the PDS table).
+  74490, 0.045, 75000, 0.05, 76500, 0.055, 77700, 0.06, 78500, 0.07, 80000, 0.09, 81500, 0.10, 83000, 0.11,
   84300, 0.10, 85300, 0.085, 87000, 0.08, 88000, 0.075, 89500, 0.08, 90620, 0.09,
   // C-ring ramp, then the inner edge of the B ring
   91975, 0.22,
-  // B1 (91,975 - 99,000): tau 1.1 - 1.5, with two "flat spots" of lower tau; Janus 2:1 density wave near 96,250
+  // B1 (91,975 - 99,000): tau 1.1 - 1.5, with two "flat spots" of lower tau (the first, 94,450 - 95,350 here, is
+  // within 20 km of the edges French et al. 2017 list at 94,438 and 95,368 km; the second begins within 10 km of
+  // their 96,890 km, and its outer edge is as remembered); Janus 2:1 density wave near 96,250
   91975, 0.95, 92150, 1.15, 92800, 1.3, 93600, 1.15, 94450, 1.25, 94450, 0.85, 95350, 0.85, 95350, 1.3,
   96250, 1.5, 96700, 1.3, 96900, 1.3, 96900, 0.95, 97200, 0.95, 97200, 1.35, 98000, 1.4, 98600, 1.5, 99000, 1.6,
   // B2 (99,000 - 104,000): alternates between about 1.5 and more than 4 (band positions representative)
@@ -100,14 +134,19 @@ const BACKGROUND = [
   120560, 0.18, 120630, 0.12, 120690, 0.20, 120740, 0.12, 120790, 0.18, 120810, 0.10, 120900, 0.10, 122050, 0.28,
   // A ring (122,050 - 136,770): densest at its inner edge, about 0.45 in the middle, 0.6 outside the Encke Gap.
   // Bumps: density waves of Janus 4:3 (125,270), Janus 5:4 (130,700), Mimas 5:3 (bending 131,900, density 132,300)
-  // and Janus 6:5 (134,265).
+  // and Janus 6:5 (134,265). These radii, and Janus 2:1 at 96,250 above, are RECOMPUTED, not read from a table:
+  // the second fact-check (2026-12-22) worked them out from Saturn's mass, J2 and J4 and the moons' mean orbits
+  // and got 125,266, 130,700, 131,902, 132,300, 134,264 and 96,244 km. Janus and Epimetheus swap orbits, which
+  // moves Janus's resonances by about 20 km either way. Tajeddine et al. 2017 (Astrophys. J. Suppl. 232, 28) name
+  // the same resonances at roughly 125,000, 130,500, 132,300 and 134,500 km.
   122050, 1.15, 122340, 1.0, 122700, 0.85, 123300, 0.8, 124000, 0.7, 124800, 0.62, 125150, 0.6, 125270, 0.78,
   125450, 0.58, 126500, 0.52, 128000, 0.47, 129500, 0.45, 130600, 0.46, 130700, 0.62, 130880, 0.46, 131800, 0.47,
   131900, 0.6, 132050, 0.48, 132200, 0.5, 132300, 0.68, 132480, 0.5, 133000, 0.5, 133423, 0.52, 133745, 0.6,
   134170, 0.6, 134265, 0.78, 134420, 0.6, 135500, 0.62, 136487, 0.6, 136522, 0.55, 136770, 0.5,
-  // Roche Division: a sheet of dust (about 1e-4), with the Atlas ringlet R/2004 S1 near 137,630 km
+  // Roche Division: a sheet of dust (about 1e-4), with the Atlas ringlet R/2004 S1 near 137,630 km (that radius is
+  // as remembered: Atlas itself orbits at 137,670 km, and the ringlet, about 300 km wide, shares its orbit)
   136770, 5e-5, 137500, 5e-5, 137630, 1.5e-4, 137760, 5e-5, 139380, 5e-5, 139826, 1e-4,
-  // F ring: a narrow core in a skirt of dust (PDS: 139,826 - 140,612 km, tau 0.01 - 0.2; core about 140,220 km)
+  // F ring: a narrow core in a skirt of dust (PDS: 139,826 - 140,612 km, tau 0.01 - 0.2; core 140,221 +/- 1 km)
   140000, 0.004, 140150, 0.015, 140200, 0.03, 140207, 0.25, 140233, 0.25, 140240, 0.03, 140290, 0.015, 140430, 0.004,
   140500, 0,
 ];
@@ -115,7 +154,11 @@ const BACKGROUND = [
 /**
  * Named structure cut into the background: [name, kind, inner km, outer km, tau, source id].
  * Applied in order, so a ringlet listed after its gap sits inside it. Radii: PDS Ring-Moon Systems Node table
- * (French et al. 2016, 2017; Nicholson et al. 2014), except the plateaus (Colwell et al. 2009; see the header).
+ * (French et al. 2016, 2017; Nicholson et al. 2014), except the plateaus.
+ * Plateaus P4 to P11: edges within 5 km of Dreyer et al. 2022, Table 1 (after Colwell et al. 2009, Table 13.4) and
+ * of French et al. 2017, Table 5; optical depths are the mean normal optical depths of Jerousek et al. 2020 as
+ * tabulated by Dreyer et al. 2022. Plateaus P1 to P3 are as remembered from Colwell et al. 2009: four of their six
+ * edges match edges in French et al.'s table, their optical depths were not found (see FACT-CHECK in the header).
  */
 const FEATURES = [
   ['Plateau P1', 'plateau', 76110, 76265, 0.38, 'colwell2009'],
@@ -123,20 +166,20 @@ const FEATURES = [
   ['Plateau P3', 'plateau', 77345, 77410, 0.36, 'colwell2009'],
   ['Colombo Gap', 'gap', 77748, 77926, 0, 'pds-rms'],
   ['Titan Ringlet', 'ringlet', 77867, 77890, 3, 'pds-rms'],
-  ['Plateau P4', 'plateau', 79220, 79265, 0.38, 'colwell2009'],
-  ['Plateau P5', 'plateau', 84750, 84950, 0.40, 'colwell2009'],
-  ['Plateau P6', 'plateau', 85660, 85757, 0.40, 'colwell2009'],
-  ['Plateau P7', 'plateau', 86375, 86600, 0.42, 'colwell2009'],
+  ['Plateau P4', 'plateau', 79220, 79265, 0.44, 'dreyer2022'],
+  ['Plateau P5', 'plateau', 84750, 84950, 0.43, 'dreyer2022'],
+  ['Plateau P6', 'plateau', 85660, 85757, 0.33, 'dreyer2022'],
+  ['Plateau P7', 'plateau', 86375, 86600, 0.40, 'dreyer2022'],
   ['Maxwell Gap', 'gap', 87343, 87610, 0, 'pds-rms'],
   ['Maxwell Ringlet', 'ringlet', 87480, 87539, 1.5, 'pds-rms'],
-  ['Plateau P8', 'plateau', 88350, 88595, 0.40, 'colwell2009'],
+  ['Plateau P8', 'plateau', 88350, 88595, 0.25, 'dreyer2022'],
   ['Bond Gap', 'gap', 88686, 88723, 0, 'pds-rms'],
   ['Bond Ringlet', 'ringlet', 88702, 88719, 1, 'pds-rms'],
-  ['Plateau P9', 'plateau', 89190, 89295, 0.40, 'colwell2009'],
-  ['Plateau P10', 'plateau', 89787, 89940, 0.42, 'colwell2009'],
+  ['Plateau P9', 'plateau', 89190, 89295, 0.27, 'dreyer2022'],
+  ['Plateau P10', 'plateau', 89787, 89940, 0.32, 'dreyer2022'],
   ['Dawes Ringlet', 'ringlet', 90138, 90200, 0.6, 'pds-rms'],
   ['Dawes Gap', 'gap', 90200, 90221, 0, 'pds-rms'],
-  ['Plateau P11', 'plateau', 90405, 90610, 0.42, 'colwell2009'],
+  ['Plateau P11', 'plateau', 90405, 90610, 0.37, 'dreyer2022'],
   ['Huygens Gap', 'gap', 117570, 117930, 0, 'pds-rms'],
   ['Huygens Ringlet', 'ringlet', 117806, 117824, 1.5, 'pds-rms'],
   ['Herschel Gap', 'gap', 118188, 118284, 0, 'pds-rms'],
@@ -150,20 +193,20 @@ const FEATURES = [
   ['Barnard Gap', 'gap', 120304, 120316, 0, 'pds-rms'],
   ['Encke Gap', 'gap', 133423, 133745, 0, 'pds-rms'],
   // a faint dusty ringlet shares Pan's orbit in the middle of the Encke Gap (seen when backlit)
-  ['Pan Ringlet', 'ringlet', 133570, 133598, 0.004, 'colwell2009'],
+  ['Pan Ringlet', 'ringlet', 133570, 133598, 0.004, 'nssdc-sats'],
   ['Keeler Gap', 'gap', 136487, 136522, 0, 'pds-rms'],
 ];
 
 /**
- * The main ring boundaries (km), Cassini-era values (PDS Ring-Moon Systems Node; Colwell et al. 2009).
- * The C-ring inner edge is the one that authorities disagree on: 74,658 km in the NSSDC fact sheet (and, as far as
- * remembered, Colwell et al. 2009: not checked), 74,491 km in the PDS table and 74,490 km in Charnoz et al. 2009.
- * The D ring fades into the C ring there, so the edge is a matter of definition; 74,658 is kept, and the 167 km
- * between the two is 0.2 percent of the width of the rings. The rounded radii often quoted (A-ring inner edge
- * 122,170 km, B-ring outer edge 117,580 km) are Wikipedia's, 120 km and 10 km from the values used here.
+ * The main ring boundaries (km), Cassini-era values: the PDS Ring-Moon Systems Node table, and for the C-ring
+ * inner edge French et al. 2017 (Icarus 290, 14), Table 5, feature 44: 74,490.5 km (74,491 in the PDS table).
+ * Until the fact-check of 2026-12-22 the C-ring inner edge stood at 74,658 km, the older figure of the NSSDC fact
+ * sheet. fCore is the semi-major axis of the F ring's core, 140,221 +/- 1 km (see RING_SOURCES, 'fring'), rounded.
+ * The rounded radii often quoted (A-ring inner edge 122,170 km, B-ring outer edge 117,580 km) are Wikipedia's,
+ * 120 km and 10 km from the values used here.
  */
 export const RING_EDGES = {
-  dInner: 66900, cInner: 74658, bInner: 91975, bOuter: 117570, aInner: 122050, aOuter: 136770, fCore: 140220,
+  dInner: 66900, cInner: 74490, bInner: 91975, bOuter: 117570, aInner: 122050, aOuter: 136770, fCore: 140220,
 };
 
 /**
@@ -183,7 +226,7 @@ export const RING_FEATURES = FEATURES.map(([name, kind, innerKm, outerKm, tau, s
  */
 const REGIONS = [
   66900, 0.50, 0.48, 0.45, 1, 0, 74490, 0.50, 0.48, 0.45, 1, 0,                 // D ring: dust
-  74658, 0.27, 0.25, 0.21, 0.05, 0, 90620, 0.28, 0.26, 0.215, 0.05, 0,          // C ring: dark, nearly neutral
+  74490, 0.27, 0.25, 0.21, 0.05, 0, 90620, 0.28, 0.26, 0.215, 0.05, 0,          // C ring: dark, nearly neutral
   91975, 0.40, 0.36, 0.28, 0.03, 0,                                             // C-ring ramp: turning into B
   91975, 0.62, 0.55, 0.40, 0.015, 0.5, 99000, 0.70, 0.62, 0.45, 0.012, 0.5,     // B ring: bright, reddish tan;
   104000, 0.79, 0.70, 0.51, 0.01, 1, 116500, 0.80, 0.71, 0.52, 0.012, 1, 117570, 0.76, 0.68, 0.50, 0.015, 1, // inner third duller

@@ -37,11 +37,32 @@
 //
 // Anything drawn from `procedural` or `lumpy` is invented and must be marked "illustrative" in the inspector:
 // surfaceProvenance() says exactly what is invented for a given body and why.
-// FACT-CHECK, 2026-12-22 (docs/BUILD-LOG.md, Gate 1). Checked against the sources named in each entry: all 45 albedos
+// FACT-CHECK.
+// First check, 2026-12-22 (docs/BUILD-LOG.md, Gate 1). Checked against the sources named in each entry: all 45 albedos
 // (four entries were corrected then: Makemake, and the attributions for Titan, Iapetus and the satellite table) and
-// every citation. NOT CHECKED, typed from memory and to be read as plausible rather than sourced: the belt latitudes
-// in `bands` for the four giant planets; the comet, trojan and centaur default albedos; every `terminator`, `lunar`,
-// `surge` and `limbDarken` value and every tint (those are set by eye against photographs).
+// every citation.
+// Second check, 2026-12-22: what the first had left as "typed from memory" was compared with published sources.
+//   Belt latitudes (`bands`: used only where the bands are generated, not where a map is drawn).
+//     Saturn      CORRECTED to McKim 2018 (J. Br. Astron. Assoc. 128(2), "Saturn, 2004-'05"), Table 3, whose
+//                 Saturnicentric latitudes were turned into planetographic ones (flattening 0.098): South Equatorial
+//                 Belt 19.3 to 36.4 degrees, South Temperate Belt 44.9 to 48.1, and beyond it two thin belts, 52.0
+//                 to 54.2 and 57.9 to 59.7, drawn here as one. Belts now at 19.5 to 36.5, 44.5 to 48.5 and 52 to
+//                 60 degrees; they were at 18 to 30, 38 to 46 and 52 to 60. The table is of the southern
+//                 hemisphere, the one on view in 2004-05; the northern belts here are its mirror image, which is
+//                 an assumption. The faint band on the equator and the darkness of every belt are by eye.
+//     Jupiter     CONSISTENT with a secondary source, not read in Rogers 1995 itself (Wikipedia, "Atmosphere of
+//                 Jupiter", citing Rogers 1995 and Ingersoll et al. 2004): equatorial zone to about 7 degrees, the
+//                 two equatorial belts out to about 18, a jet at 23 north beside the North Temperate Belt, polar
+//                 regions from 40 to 48. Left as it was.
+//     Uranus, Neptune   NOT CHECKED: no table of their faint bands was found. Estimates.
+//   Type-default albedos (seen as abstracts or search summaries, not as full papers; none was changed).
+//     centaur 0.08   CONFIRMED: mean 0.08 +/- 0.04 (Bauer et al. 2013, Astrophys. J. 773, 22).
+//     trojan 0.05    inside the spread of the WISE mean, 0.07 +/- 0.03 (Grav et al. 2011, Astrophys. J. 742, 40),
+//                    but under the mean itself.
+//     comet 0.04     comet 67P measures 0.065 +/- 0.002 at 649 nm (Fornasier et al. 2015, Astron. Astrophys. 583,
+//                    A30), a little above the "0.02 to 0.06" quoted in that entry; Halley's value was not re-read.
+//   STILL BY EYE, not sourced: every `terminator`, `lunar`, `surge` and `limbDarken` value and every tint (they
+//   are set against photographs).
 //
 import { bodyRadiiKm } from '../astro/rotation.js';
 
@@ -115,9 +136,11 @@ export const SURFACES = {
     polar: 46, bandTint: [0.44, 0.24, 0.14], polarTint: [0.62, 0.55, 0.5],
     source: `${FACT}; belts and zones at their usual latitudes (Rogers, "The Giant Planet Jupiter", 1995); limb darkening set by eye against Hubble OPAL images (Minnaert k = 1.2; photometry gives 1.0 to 1.1, but the tone curve flattens it)` },
   saturn: { albedo: 0.499, terminator: 0.07, lunar: 0, surge: 0, limbDarken: 0.4, procedural: 'gas', tint: '#e8d6a6', detail: 0.5,
-    bands: [[0, 3, 0.12], [24, 6, 0.3], [-24, 6, 0.3], [42, 4, 0.2], [-42, 4, 0.2], [56, 4, 0.22], [-56, 4, 0.22]],
+    // belts of McKim 2018, Table 3, in planetographic degrees: SEB 19.3 to 36.4, STB 44.9 to 48.1, SSTB with SSSTB
+    // 52.0 to 59.7 (see FACT-CHECK in the header); the equatorial band and all the darknesses are by eye
+    bands: [[0, 3, 0.12], [28, 8.5, 0.3], [-28, 8.5, 0.3], [46.5, 2, 0.2], [-46.5, 2, 0.2], [56, 4, 0.22], [-56, 4, 0.22]],
     polar: 64, bandTint: [0.7, 0.56, 0.38], polarTint: [0.72, 0.72, 0.7],
-    source: `${FACT}; muted bands under a high haze, broad bright equatorial zone (Voyager, Cassini ISS)` },
+    source: `${FACT}; muted bands under a high haze, broad bright equatorial zone (Voyager, Cassini ISS); belt latitudes of the southern hemisphere from McKim 2018 (J. Br. Astron. Assoc. 128(2), "Saturn, 2004-'05", Table 3), mirrored to the north` },
   uranus: { albedo: 0.488, terminator: 0.09, lunar: 0, surge: 0, limbDarken: 0.7, procedural: 'gas', tint: '#c3e4e2', detail: 0.15,
     bands: [[-2, 9, 0.035], [38, 7, 0.025], [-38, 7, 0.025]], polar: 52, bandTint: [0.8, 0.9, 0.96], polarTint: [1.05, 1.05, 1.04],
     source: `${FACT}; nearly featureless pale cyan with strong limb darkening (Voyager 2); true colour from Irwin et al. 2024, MNRAS 527` },
@@ -263,7 +286,7 @@ export function surfaceProvenance(body, opts = {}) {
     } else if (s.procedural === 'haze') {
       reasons.push('Surface is generated: the real world shows an almost featureless haze, and the faint structure drawn here is invented.');
     } else {
-      reasons.push(`Surface is generated, not photographed: ${KIND_WORDS[s.procedural] ?? 'a plain surface'} in this world's colour and brightness, with invented detail.`);
+      reasons.push(`Surface is invented, not photographed: the app draws ${KIND_WORDS[s.procedural] ?? 'a plain surface'} with this world's true colour and brightness. The detail on it is made up.`);
     }
   } else if (opts.mapIllustrative) {
     reasons.push('The map of this world is partly or wholly an artist\'s impression (see the map credits).');
@@ -271,7 +294,7 @@ export function surfaceProvenance(body, opts = {}) {
   if (s.lumpy > 0) {
     reasons.push(hasMeasuredShape(body)
       ? 'Shape: the overall size and proportions are measured, but the lumps on it are generated.'
-      : 'Shape is made up: only the size is known, so the lumps are generated.');
+      : 'Shape is made up: this app holds only the size of this world, so the lumps on it are invented.');
   }
   if (opts.hasClouds) reasons.push('Clouds are one fixed pattern, not the weather on this date.');
   return { illustrative: reasons.length > 0, reasons };

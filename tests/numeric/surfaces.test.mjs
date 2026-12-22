@@ -159,7 +159,7 @@ test('surfaceProvenance marks what is invented, in plain words, and nothing else
   // the same Moon in the light edition: generated surface
   const light = surfaceProvenance(by('moon'), {});
   assert.equal(light.illustrative, true);
-  assert.match(light.reasons[0], /generated/);
+  assert.match(light.reasons[0], /invented, not photographed/);
   // Eris: generated surface, round, so no shape note
   assert.equal(surfaceProvenance(by('eris')).reasons.length, 1);
   // Himalia: generated surface and a made-up shape

@@ -28,26 +28,60 @@
 //                   the picture of the surface without reading that picture back (see atmosphere.js, BLENDING)
 //   multipleScattering   how the light scattered more than once is found: always 'approximate' (see atmoMath.js)
 //   source          where the overall picture comes from
+//   estimated       (optional) one short phrase, in plain English, naming what in the record is still an estimate
+//                   and not a published measurement. The app shows it (src/ui/provenance.js writes "... except
+//                   <phrase>, which is an estimate."), so it must read on from "except". Left out where everything
+//                   that shapes the picture is sourced (Earth).
 //
 // "Faint means faint": Pluto's and Triton's hazes are a few thousandths of an optical depth. They show only as a thin
 // line of light when the Sun is behind the world.
+//
+// FACT-CHECK.
+// First check, 2026-12-22 (docs/BUILD-LOG.md, Gate 1), against the sources named in each record: every citation, the
+// Earth gas, ozone and aerosol numbers, Mars pressure, scale height and Pathfinder dust, Titan pressure, temperature
+// and scale heights, Pluto haze depth and scale height. (It also passed Titan's haze depth, which the second check
+// found to be the preliminary figure of 2005 and not that of the paper cited: see CORRECTED.)
+// Second check, 2026-12-22: every number the first check had left as "typed from memory" was compared with a
+// published source. Where the paper itself could not be reached and a later paper that tabulates or summarises it
+// was read instead, the record's `source` says "as tabulated by" or "as summarised by".
+//   CONFIRMED   The Rayleigh cross-sections of N2 and CO2 at 532 nm, and the wavelength^-4.08 scaling for N2 (Sneep &
+//               Ubachs 2005, Tables 1 and 2, measured values). Mars: dust albedo in red and in blue. Venus: about
+//               37 mb and 230 K at 70 km (from a textbook table, not from the reference atmosphere itself); haze
+//               albedo in green and in blue; an aerosol scale height near 4 km. Triton: haze to about 30 km, its
+//               albedo 0.99 and asymmetry 0.6, and an optical depth of a few thousandths in red and green.
+//   CORRECTED   CO2 scaling wavelength^-4.13, was 4.08 (Sneep & Ubachs 2005, Table 1). Mars: dust albedo in green
+//               0.85, was 0.89 (Wolff et al. 2009 as summarised by Rowland & Fernandez-Rodriguez 2022). Venus: haze
+//               albedo in red 0.9993, was 0.9995 (Hansen & Hovenier 1974 as tabulated by Bailey et al. 2018); the
+//               4 km scale height is Lee et al. 2012's, not Ignatiev et al. 2009's. Titan: haze optical depths 5.6,
+//               8.1, 12.2, were 3.0, 4.3, 6.1 (Tomasko et al. 2008, Table 3), and the haze's albedo and forward
+//               lobe were fitted again so that the disc's brightness and the light on the ground stay as measured
+//               (albedo 0.986, 0.938, 0.870, was 0.971, 0.880, 0.735; g 0.78, 0.81, 0.86, was 0.60, 0.63, 0.68).
+//               Triton: haze scale height 11 km, was 10 (Rages & Pollack 1992 as reviewed by Gao & Ohno 2024).
+//   STILL AN ESTIMATE (each record's `estimated` says the same in plain words)
+//               Mars: the dust's asymmetry g by colour (measured only near 650 nm: 0.67 +/- 0.08). Venus: the 0.6
+//               optical depth of the haze above the clouds, and its asymmetry. Titan: the haze's albedo and
+//               asymmetry by colour, which are FITTED to Titan's measured brightness and not measured themselves;
+//               the brightness of the detached layer. Pluto: how the haze's optical depth changes with colour, its
+//               albedo and asymmetry as numbers, the backward lobe. Triton: the optical depth in blue; and two
+//               published depths differ about eightfold (the thinner, from the limb pictures, is used). Every
+//               `groundAlbedo` and `surfaceRange` is a round working value.
 
 /** Wavelengths the three colour channels stand for, nanometres. */
-// FACT-CHECK, 2026-12-22 (docs/BUILD-LOG.md, Gate 1). Checked against the sources named: every citation, and the
-// Earth gas, ozone and aerosol numbers, Mars pressure, scale height and Pathfinder dust, Titan pressure, temperature,
-// haze depth and scale heights, Pluto haze depth and scale height. NOT CHECKED, typed from memory: the N2
-// cross-section and its wavelength scaling; Mars dust albedo and asymmetry by colour; Venus pressure and temperature
-// at 70 km and the haze albedo and asymmetry; Titan haze depths at 680 and 440 nm (extrapolated), its albedo by
-// colour and asymmetry; all Triton haze numbers. Treat those as plausible, not sourced.
-//
 export const CHANNEL_NM = [680, 550, 440];
 
 /**
- * Rayleigh cross-sections at 532 nm, cm^2 per molecule (measured by Sneep & Ubachs 2005, JQSRT 92, 293; the values
- * computed from the gases' refractive indices are within a few percent), scaled as wavelength^-4.08.
+ * Rayleigh cross-sections at 532 nm, cm^2 per molecule: the measured values of Sneep & Ubachs 2005 (JQSRT 92, 293),
+ * Table 2 (CO2 12.4 +/- 0.8, N2 5.10 +/- 0.24, in units of 1e-27; the values computed there from the gases'
+ * refractive indices are 7 and 4 percent higher).
  */
 const SIGMA_532 = { co2: 12.4e-27, n2: 5.1e-27 };
-const rayleighSigma = (gas) => CHANNEL_NM.map((nm) => SIGMA_532[gas] * Math.pow(532 / nm, 4.08));
+/**
+ * How the cross-section falls with wavelength, as wavelength^-(4 + delta): their Table 1 gives delta = 0.1343 for
+ * CO2 and 0.0817 for N2 (the measured value). Against one shared exponent of 4.08 this changes the CO2 optical
+ * depths by about one percent.
+ */
+const RAYLEIGH_EXPONENT = { co2: 4.13, n2: 4.08 };
+const rayleighSigma = (gas) => CHANNEL_NM.map((nm) => SIGMA_532[gas] * Math.pow(532 / nm, RAYLEIGH_EXPONENT[gas]));
 /** Molecules above one square centimetre under a pressure (Pa), for a mean molecular mass (u) and gravity (m/s^2). */
 const column = (pressurePa, massU, gravity) => pressurePa / (massU * 1.66054e-27 * gravity) / 1e4;
 const gasOpticalDepth = (gas, pressurePa, massU, gravity) => rayleighSigma(gas).map((s) => s * column(pressurePa, massU, gravity));
@@ -100,14 +134,15 @@ export const ATMOSPHERES = {
       // the sky is butterscotch), and scattering blue light in a tighter forward lobe (so the glow round the setting
       // Sun is blue)
       opticalDepth: [0.5, 0.5, 0.5],
-      ssa: [0.95, 0.89, 0.76],
+      ssa: [0.95, 0.85, 0.76],
       scaleHeightKm: 11.0,
       g: [0.64, 0.69, 0.79],
-      source: 'Dust optical depth 0.5, a typical value away from dust storms: Mars Pathfinder measured about 0.5 (Smith & Lemmon 1999, JGR 104, 8975); the Mars Exploration Rovers recorded about 0.3 to 1 outside dust storms, and more than 4 inside them (Lemmon et al. 2015, Icarus 251, 96, at 880 nm). Albedo by colour: after Tomasko et al. 1999 (JGR 104, 8987) and Wolff et al. 2009 (JGR 114, E00D04), from memory. The forward lobe by colour (g) is a modelling choice, not a measurement: one simple lobe per colour cannot follow real dust, whose forward peak is sharper in blue light, so the blue lobe is made tighter and the red one wider until the glow round a low Sun comes out blue beside a butterscotch sky, as in the rover pictures (Pathfinder 1997; Curiosity, PIA19400). Dust mixed evenly with the gas.',
+      source: 'Dust optical depth 0.5, a typical value away from dust storms: Mars Pathfinder measured about 0.5 (Smith & Lemmon 1999, JGR 104, 8975); the Mars Exploration Rovers recorded about 0.3 to 1 outside dust storms, and more than 4 inside them (Lemmon et al. 2015, Icarus 251, 96, at 880 nm). Albedo by colour: Wolff et al. 2009 (JGR 114, E00D04) as summarised by Rowland & Fernandez-Rodriguez 2022 (IAC-22-A3.3B, arXiv:2504.21148): nearly constant at 0.97 from 700 nm upward, and falling almost in a straight line below 700 nm to about 0.76 near 450 nm, which gives 0.95, 0.85 and 0.75 at 680, 550 and 440 nm (Wolff\'s own table was not reached; the blue is kept at their 0.76). The forward lobe by colour (g) is an ESTIMATE, a modelling choice and not a measurement: the one measured value found is 0.67 +/- 0.08 near 650 nm (Chen-Chen et al. 2019, Icarus 330, 16, from the Curiosity rover\'s engineering cameras), which the red 0.64 agrees with. One simple lobe per colour cannot follow real dust, whose forward peak is sharper in blue light, so the blue lobe is made tighter and the red one wider until the glow round a low Sun comes out blue beside a butterscotch sky, as in the rover pictures (Pathfinder 1997; Curiosity, PIA19400). Dust mixed evenly with the gas.',
     },
     groundAlbedo: [0.3, 0.19, 0.09],
     surfaceRange: [0.08, 0.35],
     multipleScattering: 'approximate',
+    estimated: 'how strongly the dust scatters forward, by colour',
     source: 'NASA Mars Fact Sheet; Viking Orbiter and Mars Express limb pictures for the look (a thin tan edge).',
   },
 
@@ -120,19 +155,20 @@ export const ATMOSPHERES = {
       // 37 mb of carbon dioxide above the cloud tops (mean mass 43.4 u) under 8.67 m/s^2 at that height
       opticalDepth: gasOpticalDepth('co2', 3700, 43.44, 8.67),
       scaleHeightKm: 5,
-      source: 'Pressure about 37 mb and temperature about 230 K at 70 km: Venus International Reference Atmosphere (Seiff et al. 1985, Adv. Space Res. 5(11), 3). CO2 cross-section: Sneep & Ubachs 2005.',
+      source: 'Pressure about 37 mb and temperature about 230 K at 70 km: Venus International Reference Atmosphere (Seiff et al. 1985, Adv. Space Res. 5(11), 3). The reference atmosphere itself was not reached in the second fact-check; a textbook table (Blumenthal et al. 2012, "Understanding Our Universe", as quoted in Wikipedia, "Atmosphere of Venus") gives 0.0369 atm and 230 K at 70 km. CO2 cross-section and its wavelength^-4.13 scaling: Sneep & Ubachs 2005 (JQSRT 92, 293).',
     },
     haze: {
       // the thinning top of the cloud and the sub-micrometre haze above it: sulphuric-acid droplets, nearly white
       opticalDepth: [0.6, 0.6, 0.6],
-      ssa: [0.9995, 0.999, 0.99],
+      ssa: [0.9993, 0.999, 0.99],
       scaleHeightKm: 4,
       g: [0.72, 0.73, 0.74],
-      source: 'Cloud-top height 74 +/- 1 km at low and middle latitudes, falling to 63 to 69 km near the poles: Ignatiev et al. 2009 (JGR 114, E00B43); the aerosol scale height near 4 km is from memory, not checked. Upper haze: Kawabata et al. 1980 (JGR 85, 8129) found about 0.06 of an optical depth at low latitudes and about 0.8 near the poles at 365 nm; the 0.6 used here is a model choice that also stands for the thinning top of the cloud, not their number. Sulphuric-acid droplets about 1 micrometre in radius: Hansen & Hovenier 1974 (J. Atmos. Sci. 31, 1137). The slight blue absorption stands for the unidentified absorber that makes Venus pale yellow.',
+      source: 'Cloud-top height 74 +/- 1 km at low and middle latitudes, falling to 63 to 69 km near the poles: Ignatiev et al. 2009 (JGR 114, E00B43). Aerosol scale height 4 km: Lee et al. 2012 (Icarus 217, 599) found 3.8 +/- 1.6 km between the equator and 56 degrees south, and about 2 km nearer the pole (read in Y. J. Lee\'s summary of that paper for the ISAS symposium of 2013). Upper haze: Kawabata et al. 1980 (JGR 85, 8129) found about 0.06 of an optical depth at low latitudes and about 0.8 near the poles at 365 nm; the 0.6 used here is a model choice that also stands for the thinning top of the cloud, not their number. Sulphuric-acid droplets about 1 micrometre in radius: Hansen & Hovenier 1974 (J. Atmos. Sci. 31, 1137). Albedo by colour: the values Hansen & Hovenier 1974 derived so that the planet has its observed brightness, as tabulated by Bailey et al. 2018 (MNRAS 480, 1613), Table 3: 0.99941 at 990 nm, 0.99897 at 550 nm, 0.98427 at 365 nm. Green 0.999 is theirs; blue 0.99 lies on the straight line between 365 and 550 nm; red 0.9993 lies between their 550 and 990 nm values (a straight line gives 0.9991 at 680 nm: no difference that can be seen). The blue absorption stands for the unidentified absorber that makes Venus pale yellow. The forward lobe by colour (g) is an ESTIMATE: no source was found for it.',
     },
     groundAlbedo: [0.85, 0.82, 0.68],
     surfaceRange: [0.5, 0.95],
     multipleScattering: 'approximate',
+    estimated: 'how much haze lies above the clouds and how strongly it scatters forward',
     source: 'NASA Venus Fact Sheet; Russell 1899 (Astrophys. J. 9, 284) for the horns of the crescent reaching past 180 degrees, which this haze reproduces.',
   },
 
@@ -148,12 +184,16 @@ export const ATMOSPHERES = {
     },
     haze: {
       // organic smog: thick, strongly forward scattering, and absorbing in the blue, so the ball is orange while
-      // the thin top of the haze, where light is scattered only once, is bluish
-      opticalDepth: [3.0, 4.3, 6.1],
-      ssa: [0.971, 0.880, 0.735],
+      // the thin top of the haze, where light is scattered only once, is bluish.
+      // opticalDepth is MEASURED (Tomasko et al. 2008). ssa and g are FITTED to it, not measured: change the depths
+      // and they must be fitted again (see `source` for the two targets and for how). The fit of 2026-12-22 gives a
+      // disc of geometric albedo 0.281, 0.180, 0.080 and, with the Sun 60 degrees up, 10 percent of the sunlight on
+      // the ground (tests/numeric/atmospheres.test.mjs and ground.test.mjs hold both).
+      opticalDepth: [5.6, 8.1, 12.2],
+      ssa: [0.986, 0.938, 0.870],
       scaleHeightKm: 55,
-      g: [0.6, 0.63, 0.68],
-      source: 'Haze optical depth about 4.5 at 531 nm at the surface (about 2 at 939 nm), growing toward the blue; scale height 65 km above 80 km; forward-scattering aggregate particles: Huygens DISR (Tomasko et al. 2008, Planet. Space Sci. 56, 669). One scale height of 55 km stands here for their 65 km below 140 km and the 45 km found above it (Doose et al. 2016, Icarus 270, 355). The albedo per colour (0.971, 0.880, 0.735) is FITTED so that this model\'s disc has Titan\'s observed brightness and colour (geometric albedo about 0.28, 0.18, 0.08 at these wavelengths: Karkoschka 1998, Icarus 133, 134); the green value is a little under DISR\'s, which makes up for the methane absorption left out here.',
+      g: [0.78, 0.81, 0.86],
+      source: 'Haze optical depth: the Huygens DISR model of Tomasko et al. 2008 (Planet. Space Sci. 56, 669), Table 3, whose three height ranges add up to 5.6, 8.1 and 12.2 at 680, 550 and 440 nm (8.6 at 531 nm, 3.3 at 939 nm). The table was read as shown in M. Tomasko\'s presentation of the paper (Cassini CHARM telecon, 26 February 2008) and agrees with its use by Bailey et al. 2011 (Icarus 213, 218). Until the fact-check of 2026-12-22 this file used about half of that (3.0, 4.3, 6.1): those followed the preliminary figures of 2005 (about 4.5 at 531 nm). Scale height 65 km above 80 km, and forward-scattering aggregate particles: Tomasko et al. 2008. One scale height of 55 km stands here for their 65 km below 140 km and the 45 km found above it (Doose et al. 2016, Icarus 270, 355). FITTED, NOT MEASURED: the albedo per colour (0.986, 0.938, 0.870) and the forward lobe per colour (g = 0.78, 0.81, 0.86). The albedo is set, colour by colour, so that this model\'s disc has Titan\'s observed brightness and colour (geometric albedo about 0.28, 0.18, 0.08 at these wavelengths: Karkoschka 1998, Icarus 133, 134). The lobe is an earlier guess (0.60, 0.63, 0.68) with one number, 0.18, added to all three, chosen so that this model puts about a tenth of the sunlight on the ground with the Sun 60 degrees up, as Huygens found (10 to 11 percent of the sunlight at the top of the air: Tomasko et al. 2005, Nature 438, 765, as cited by Hoerst 2017, J. Geophys. Res. Planets 122, 432). Both are settings of an approximate model and not properties of the particles: the albedo also stands for the methane absorption left out here, and the lobe is tighter than a real one would be, because this model lets too little light through a thick haze (with the lobe left at 0.63 it would put under 3 percent on the ground, where an exact Monte Carlo calculation of the same haze puts about 7).',
     },
     layer: {
       centerKm: 510,
@@ -167,6 +207,8 @@ export const ATMOSPHERES = {
     groundAlbedo: [0, 0, 0],
     surfaceRange: [0.1, 0.3],
     multipleScattering: 'approximate',
+    // (both are fitted to Titan's measured brightness, see haze.source; the detached layer's brightness is by eye)
+    estimated: 'how much light the haze absorbs and how strongly it scatters forward',
     source: 'Cassini pictures (PIA14924 and others) for the look: a fuzzy orange ball, a ring of light when backlit.',
   },
 
@@ -185,6 +227,7 @@ export const ATMOSPHERES = {
     groundAlbedo: [0.6, 0.5, 0.4],
     surfaceRange: [0.1, 0.9],
     multipleScattering: 'approximate',
+    estimated: 'how much thicker the haze is in blue light than in red, and how it spreads the light it scatters',
     source: 'New Horizons backlit picture PIA19964 for the look: nothing lit from the front, a thin blue ring from behind.',
   },
 
@@ -195,13 +238,14 @@ export const ATMOSPHERES = {
     haze: {
       opticalDepth: [0.003, 0.004, 0.0052],
       ssa: [0.99, 0.99, 0.99],
-      scaleHeightKm: 10,
+      scaleHeightKm: 11,
       g: [0.6, 0.6, 0.6],
-      source: 'Voyager 2: a thin haze to about 30 km with a vertical optical depth of a few thousandths, and patchy clouds in the lowest kilometres (Smith et al. 1989, Science 246, 1422; Pollack et al. 1990, Science 250, 440; Rages & Pollack 1992, Icarus 99, 289). The clouds are not drawn.',
+      source: 'Voyager 2, as reviewed by Gao & Ohno 2024 ("Clouds and Hazes in the Atmospheres of Triton and Pluto", arXiv:2411.12031, section 2.1), which is what was read: a thin haze to about 30 km nearly everywhere (Smith et al. 1989, Science 246, 1422; Pollack et al. 1990, Science 250, 440), and patchy clouds in the lowest kilometres. Scale height 11 +/- 0.6 km and a vertical scattering optical depth of about 0.002 to 0.004 across visible light: Rages & Pollack 1992 (Icarus 99, 289), from the limb pictures. The red and green depths used here (0.003, 0.004) are inside that range; the blue (0.0052) carries the same slope on and is above it: an ESTIMATE. Albedo about 0.99 and asymmetry about 0.6: Hillier et al. 1990 and 1991 (as reported in the same review), from the brightness of the whole disc; they also found a much larger optical depth, about 0.03 at 560 nm, some eight times the limb value used here, which is the thinner of the two. The clouds are not drawn.',
     },
     groundAlbedo: [0.75, 0.72, 0.7],
     surfaceRange: [0.4, 0.95],
     multipleScattering: 'approximate',
+    estimated: 'how thick the haze is in blue light',
     source: 'Voyager 2 high-phase pictures of Triton\'s limb for the look.',
   },
 };

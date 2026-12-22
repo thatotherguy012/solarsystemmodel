@@ -76,41 +76,67 @@ export function sunAboveHorizon(altRad, dipRad, sunAngR) {
 /**
  * Worlds whose sky cannot be seen through from the ground (brief 2.5). They are drawn as an even overcast.
  *
- * WHAT IS FROM THE LITERATURE AND WHAT IS NOT.
+ * WHAT IS FROM THE LITERATURE AND WHAT IS NOT. (Second fact-check, 2026-12-22: the numbers that were "typed from
+ * memory" were compared with published sources. Each line below says what was read, what was corrected, and what
+ * is still an estimate.)
  * Venus, the light level. `meanFraction`: about 2.5 percent of the sunlight that falls on Venus reaches the ground,
  *   averaged over the planet: Tomasko et al. 1980 (J. Geophys. Res. 85, 8167), from the Pioneer Venus probes, who give
  *   about 17 W/m2 absorbed at the ground; Venera 8 found about 1.5 percent at its site (Avduevsky et al. 1973, J.
- *   Atmos. Sci. 30, 1215). Both figures were read from abstracts on 2026-12-22, not from the papers. They are for all
- *   of sunlight, not for visible light alone, which is assumed here to fare the same.
+ *   Atmos. Sci. 30, 1215). Both figures were read from abstracts on 2026-12-22, not from the papers. Venera 11
+ *   measured 89.4 W/m2 coming down at its site, 3.4 percent of the sunlight at Venus (as given by Grandidier et al.
+ *   2018, IEEE J. Photovolt. 8, 1621). These are for all of sunlight, not for visible light alone, which is assumed
+ *   here to fare the same.
  * Venus, how the level follows the Sun's height: NOT measured. It is the two-stream result for a thick layer that
  *   scatters without absorbing, light on the ground proportional to mu (2/3 + mu), mu = sine of the Sun's height.
- * Venus, the colour (`tint`, relative red, green, blue): typed from memory of the Venera 13 and 14 spectra, in which
- *   the light at the surface falls steeply towards the blue (Moroz et al.). Not checked.
+ * Venus, the colour (`tint`, relative red, green, blue): AN ESTIMATE. That the light at the ground is orange is
+ *   measured: the Venera 9 and 10 photometers found a spectrum at the surface that answers to an orange colour
+ *   (Golovin, Moshkin & Ekonomov 1977, in translation NASA TM-75716). The three ratios themselves are from no
+ *   table: they were typed from memory of the Venera 13 and 14 spectra, which fall steeply towards the blue
+ *   (Moroz et al.).
  * Venus, `fogPerM`: computed, not measured: Rayleigh scattering by carbon dioxide at 92 bar and 737 K (NASA Venus
- *   Fact Sheet, from memory) with the cross-section of Sneep and Ubachs 2005 that atmospheres.js uses.
- *   It says green light is scattered once in about a kilometre: distant ground fades into the sky.
+ *   Fact Sheet, read 2026-12-22) with the cross-section of Sneep and Ubachs 2005 and its wavelength^-4.13 scaling,
+ *   as atmospheres.js uses them. (Recomputed on 2026-12-22 when the scaling was corrected from 4.08: red fell and
+ *   blue rose by one percent.) It says green light is scattered once in about a kilometre: distant ground fades
+ *   into the sky.
  * Venus, `twilight` (how fast the light dies after sunset, as a sine of the Sun's depth): a guess.
  * Titan, the light level and colour: NOT a constant. They come from the app's own model of Titan's haze
- *   (atmospheres.js), which was fitted to Titan's brightness seen from outside. It gives about 9 percent of the
- *   sunlight at the ground with the Sun 60 degrees up, which is what Huygens found: "about 10 percent" (Tomasko et al.
- *   2005, Nature 438, 765), a thousandth of full sunlight on Earth and about that of ten minutes after sunset there
- *   (M. Tomasko's statement of 2005, read on 2026-12-22 as quoted on a web forum, not from the paper).
- * `groundAlbedo` (red, green, blue reflectance of the soil): typed from memory. Venus: dark basalt, a few percent to
- *   about 15 percent (Venera 9 to 14 photometry). Titan: dark and reddish, about 0.08 in the blue to 0.18 in the red
- *   (Huygens DISR, Tomasko et al. 2005). The map of either world shows its clouds or haze, never its ground.
+ *   (atmospheres.js). The haze's optical depth there is measured (Tomasko et al. 2008); its albedo and its forward
+ *   lobe are fitted, so that Titan has its measured brightness seen from outside AND so that the light on the
+ *   ground is what Huygens found: 10 to 11 percent of the sunlight at the top of the air (Tomasko et al. 2005,
+ *   Nature 438, 765, as cited by Hoerst 2017, J. Geophys. Res. Planets 122, 432; a figure for all of sunlight,
+ *   assumed here to hold for visible light). With the Sun 60 degrees up the model lights white level ground to
+ *   8.8 percent of what a white card facing the Sun would show without air, which is 10 percent of the sunlight
+ *   falling on a level surface above the air (before the haze was put at its measured depth, on 2026-12-22, the
+ *   same two figures were 9.1 and 10.5). That is a thousandth of full sunlight on Earth and about that of ten
+ *   minutes after sunset there (M. Tomasko's statement of 2005, read on 2026-12-22 as quoted on a web forum, not
+ *   from the paper). The colour, red to green to blue as 1 : 0.26 : 0.015, is the model's and is not measured.
+ * `groundAlbedo` (red, green, blue reflectance of the soil). The map of either world shows its clouds or haze,
+ *   never its ground.
+ *   Venus: dark and without colour in visible light. Golovin et al. 1977 give the albedo of the ground at the
+ *   Venera 9 and 10 sites as about 0.1 (its change with wavelength only in a figure, good to 25 or 30 percent);
+ *   Pieters et al. found the surface at those sites dark and without significant colour in visible light,
+ *   brighter only beyond 0.7 micrometres (their conference abstract, NASA NTRS 19870013979, was read; their
+ *   paper of 1986, Science 234, 1379, was seen in a search summary only). Hence 0.10 in all three colours.
+ *   (Until 2026-12-22 a reddish 0.16, 0.13, 0.10 stood here, typed from memory: the sources do not bear out
+ *   the tilt.)
+ *   Titan: AN ESTIMATE. The reflectance at the Huygens site has a red slope in visible light and peaks between
+ *   800 and 900 nm (Schroeder & Keller 2008, Planet. Space Sci. 56, 753, whose values are higher than those of
+ *   Tomasko et al. 2005); the peak is about 0.18 near 830 nm (seen in a search summary only, not read in a paper).
+ *   No numbers for 440 to 680 nm were reached. The three used here keep the slope and stay under the peak: the
+ *   red was lowered from 0.18 to 0.16 on 2026-12-22, because 0.18 belongs at 830 nm and not at 680.
  */
 export const OPAQUE_SKIES = {
   venus: {
     meanFraction: 0.025,
     tint: [1.0, 0.55, 0.12],
     twilight: 0.05,
-    fogPerM: [4.1e-4, 9.8e-4, 2.43e-3],
-    groundAlbedo: [0.16, 0.13, 0.10],
+    fogPerM: [4.07e-4, 9.77e-4, 2.46e-3],
+    groundAlbedo: [0.10, 0.10, 0.10],
     gloom: 'an orange-yellow gloom',
   },
   titan: {
     fromModel: true,
-    groundAlbedo: [0.18, 0.13, 0.08],
+    groundAlbedo: [0.16, 0.13, 0.08],
     gloom: 'a deep orange-brown twilight',
   },
 };

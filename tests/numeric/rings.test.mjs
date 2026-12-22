@@ -45,9 +45,15 @@ test('the profile covers D ring to F ring and is empty outside', () => {
 
 test('ring boundaries are at the brief\'s radii within 100 km', () => {
   // D ring 66,900 - 74,510: there, and very faint
-  assert.ok(meanTau(67000, 74400) > 0 && Math.max(...[67630, 71560, 73270].map(tau)) < 0.01, 'D ring is faint');
-  // C ring 74,658 - 92,000: its inner edge is a short ramp (published values 74,491 and 74,658)
-  near(crossing(73500, 76000, 0.02), 74658, 100, 'C ring inner edge');
+  // (its three ringlets at their Cassini radii: Hedman et al. 2007)
+  assert.ok(meanTau(67000, 74400) > 0 && Math.max(...[67650, 71560, 73270].map(tau)) < 0.01, 'D ring is faint');
+  for (const r of [67650, 71560, 73270]) assert.ok(tau(r) > tau(r - 150) && tau(r) > tau(r + 150), `D-ring ringlet at ${r} km`);
+  // C ring: inner edge 74,490 km (RING_EDGES; French et al. 2017, feature 44; 74,491 in the PDS table). The brief's
+  // 74,658 is the older NSSDC figure, 168 km further out: the profile follows the measurement, so allow that one 200 km.
+  const cInner = crossing(73500, 76000, 0.02);
+  near(cInner, RING_EDGES.cInner, 10, 'C ring inner edge (measured)');
+  assert.equal(RING_EDGES.cInner, 74490);
+  near(cInner, 74658, 200, 'C ring inner edge (brief)');
   // B ring 92,000 - 117,580
   near(crossing(91000, 93000, 0.6), 92000, 100, 'B ring inner edge');
   near(crossing(117000, 118000, 0.3, false), 117580, 100, 'B ring outer edge');
@@ -100,14 +106,21 @@ test('the B ring is the densest; the C ring has its plateaus and the Maxwell Gap
   assert.ok(above2 / n > 0.4 && max >= 4, `B ring: tau > 2 over ${(100 * above2 / n).toFixed(0)}% of it, peak ${max}`);
   // no radius outside the B ring (except narrow ringlets) is denser than the B ring's core
   for (const f of RING_FEATURES.filter((x) => x.kind !== 'ringlet')) assert.ok(f.tau < 1, f.name);
-  // C ring: background about 0.05 - 0.12, plateaus about 0.4
+  // C ring: background about 0.05 - 0.12, plateaus 0.25 to 0.44
   assert.ok(tau(82000) > 0.04 && tau(82000) < 0.15);
   const plateaus = RING_FEATURES.filter((f) => f.kind === 'plateau');
   assert.equal(plateaus.length, 11);
   for (const p of plateaus) {
     const mid = (p.innerKm + p.outerKm) / 2;
-    assert.ok(tau(mid) > 0.3 && tau(mid) < 0.5 && tau(p.innerKm - 20) < 0.15 && tau(p.outerKm + 20) < 0.15, p.name);
+    assert.ok(tau(mid) > 0.2 && tau(mid) < 0.5 && tau(p.innerKm - 20) < 0.15 && tau(p.outerKm + 20) < 0.15, p.name);
   }
+  // P4 to P11 carry the measured mean optical depths (Jerousek et al. 2020 as tabulated by Dreyer et al. 2022): the
+  // outer ones are well under the "about 0.4" this test used to ask of every plateau. P1 to P3 are not in that table.
+  assert.deepEqual(plateaus.slice(3).map((p) => [p.name, p.tau]), [
+    ['Plateau P4', 0.44], ['Plateau P5', 0.43], ['Plateau P6', 0.33], ['Plateau P7', 0.40],
+    ['Plateau P8', 0.25], ['Plateau P9', 0.27], ['Plateau P10', 0.32], ['Plateau P11', 0.37],
+  ]);
+  for (const p of plateaus.slice(3)) assert.equal(tau((p.innerKm + p.outerKm) / 2), p.tau, p.name);
   // Maxwell Gap near 87,500 km: empty on both sides of its ringlet
   assert.equal(tau(87400), 0);
   assert.equal(tau(87580), 0);
