@@ -47,7 +47,7 @@ export const TEST_DATES = [
 ].map(([y, m, d]) => civilToJd(y, m, d, 12));
 
 /** A step (minutes) giving ~count samples over the span that does not sample the orbit at a few fixed phases. */
-function pickStep(spanDays, count, periodDays) {
+export function pickStep(spanDays, count, periodDays) {
   let step = Math.round((spanDays * 1440) / count) | 1;
   for (let k = 0; k < 400; k++) {
     const x = (step / 1440) / periodDays;

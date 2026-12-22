@@ -26,7 +26,7 @@ export async function horizonsText(params, { refresh = false, label = 'q' } = {}
     if (wait > 0) await sleep(wait);
     lastRequest = Date.now();
     try {
-      const res = await fetch(`${API}?${qs}`, { headers: { 'User-Agent': 'solar-system-model (fetch-data script)' } });
+      const res = await fetch(`${API}?${qs}`, { headers: { 'User-Agent': 'node' } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
       if (!text.includes('$$SOE') && params.MAKE_EPHEM !== 'NO') throw new Error(`no ephemeris in the response: ${text.split('\n').filter((l) => l.trim()).slice(-3).join(' / ').slice(0, 200)}`);

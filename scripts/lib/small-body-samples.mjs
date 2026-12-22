@@ -113,20 +113,32 @@ export async function statedUncertainty(b, jds, opts = {}) {
 export const UNSURE_DEG = 0.5;
 
 /**
- * The years between which JPL itself is sure of the body's place: its 1-sigma uncertainty, asked for every 180 days,
- * stays under UNSURE_DEG. [null, null] = sure over the whole promised span; null = the solution states no uncertainty.
+ * JPL's own 1-sigma uncertainty every 180 days over the promised span: [{ jd (TDB), deg (seen from the Sun), km,
+ * days (km divided by the speed: how early or late the body may be on its path) }]; null when none is stated.
  */
-export async function sureYears(b, opts = {}) {
+export async function uncertaintyRows(b, opts = {}) {
   const text = await horizonsText({
     OBJ_DATA: 'NO', MAKE_EPHEM: 'YES', EPHEM_TYPE: 'VECTORS', REF_PLANE: 'ECLIPTIC', REF_SYSTEM: 'ICRF', OUT_UNITS: 'KM-S', VEC_TABLE: '2r', VEC_CORR: 'NONE', CSV_FORMAT: 'YES',
     COMMAND: horizonsTarget(b), CENTER: '500@10', START_TIME: `JD${PROMISED[0]}`, STOP_TIME: `JD${PROMISED[1]}`, STEP_SIZE: '180 d',
   }, { ...opts, label: `sure-${b.id}` });
   const rows = text.slice(text.indexOf('$$SOE') + 5, text.indexOf('$$EOE')).split('\n').map((l) => l.split(',').map((x) => x.trim())).filter((c) => c.length > 13);
   if (!rows.length || rows[0][8] === 'n.a.') return null;
+  return rows.map((row) => {
+    const c = row.map(Number), km = Math.hypot(c[8], c[9], c[10]);
+    return { jd: c[0], deg: (Math.hypot(c[9], c[10]) / Math.hypot(c[2], c[3], c[4])) * (180 / Math.PI), km, days: km / Math.hypot(c[5], c[6], c[7]) / 86400 };
+  });
+}
+
+/**
+ * The years between which JPL itself is sure of the body's place: that uncertainty stays under UNSURE_DEG.
+ * [null, null] = sure over the whole promised span; null = the solution states no uncertainty.
+ */
+export async function sureYears(b, opts = {}) {
+  const rows = await uncertaintyRows(b, opts);
+  if (!rows) return null;
   let from = null, to = null;
-  for (const c of rows) {
-    const jd = Number(c[0]), s = (Math.hypot(Number(c[9]), Number(c[10])) / Math.hypot(Number(c[2]), Number(c[3]), Number(c[4]))) * (180 / Math.PI);
-    if (!(s > UNSURE_DEG)) continue;
+  for (const { jd, deg } of rows) {
+    if (!(deg > UNSURE_DEG)) continue;
     const year = jdToCivil(jd).year;
     if (jd < 2461000) from = year + 1; else if (to === null) to = year;
   }
