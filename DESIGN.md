@@ -729,3 +729,42 @@ The brief is `docs/SCENIC_EDITION_BRIEF.md`; decisions and measurements are in `
 - **Scenario documents** carry an optional `"ephemeris": 2`. A document without it was saved with the old moon
   orbits: see `src/sim/migrate.js` (backup to `ssm.scenario.v1.before-scenic`, re-solving of trips that involve a
   moon, one message).
+
+**Stage 1: beautiful from orbit.** Two looks, switched in the view bar and remembered per browser
+(`store.look`): **Chart** is the v3 look, untouched; **Scenic** draws worlds at true size with real light.
+
+- *Editions.* `src/edition.js` exports `EDITION` (`light` | `full`, fixed at build time) and `MAP_MANIFEST` (the
+  full edition's list of packed maps, inlined; `null` in the light edition). `scripts/build-edition.mjs` builds
+  either edition as one HTML file and fails if a size limit of §1 is exceeded. `npm run dev:full` serves packed
+  maps from `full-edition/maps` at `/maps/`.
+- *Layers per look.* The scenario's `toggles` belong to the Chart look. The Scenic look has its own overrides
+  (`store.scenicToggles`, localStorage; orbit lines, grid, belt and Kirkwood gaps off by default).
+  `effectiveToggles(state)` and `setToggle(key, value)` in `src/sim/store.js` are the only way to read or change a
+  layer.
+- *Who draws what.* `src/scene/bodies.js` always computes positions, labels, orbit lines and the screen items
+  used for picking. In the Scenic look it stops enlarging bodies and hides its marker spheres; `src/scene/scenic/`
+  draws instead:
+  - `index.js` `createScenic()`: one ITEM per natural body (catalog record, surface record, radii, apparent radius
+    in pixels, body frame, direction and distance to the Sun). A world whose radius is at least 1.4 px is an
+    ellipsoid mesh (unit sphere in body axes, `geometry.js`, scaled to its radii and turned by `getBodyFrame`); a
+    smaller one is a point of light whose brightness is its real apparent magnitude. Feature modules register as
+    plugins `{ name, update(fc, ctx), setVisible?, busy? }`.
+  - `lighting.js`: the shared conventions. Radiance 1.0 = a white matte surface facing the Sun at 1 AU; `uExposure`
+    (auto: follows the sunlight where the camera looks; "true sunlight": fixed at the 1 AU value); `scenicTonemap`
+    (filmic, soft shoulder). The renderer's own tone mapping stays off so the Chart look, markers, lines and labels
+    never change. `pointLook(mag)` gives the size and intensity of a point of light, for worlds and stars alike.
+  - `bodyMaterial.js`: the surface shader, lit in body axes (inputs in units of the equatorial radius), with the
+    logarithmic-depth chunks every custom shader needs.
+  - `maps.js`: the map manager. A map is a wrapper script `maps/<key>.js` calling
+    `__ssmMap(key, dataUrl)`, added as a classic `<script>` tag on demand (the only way a double-clicked page can
+    load an image for WebGL), decoded with `createImageBitmap`, smallest level first, at most three of the largest
+    in graphics memory, quiet fallback to the light-edition look. Manifest format: see the file header.
+    Body maps are equirectangular, longitude 0 at the centre, east to the right, north up; the sky map uses the same
+    convention with longitude = right ascension and latitude = declination.
+  - `quality.js`: Low / Medium / High, the automatic pick and the governor.
+- *Render on demand.* `renderer.js` draws a frame only while time runs, the camera moves, the scenic module is
+  busy, or `invalidate()` was called (store changes, interactions, async arrivals), plus one safety frame a second.
+  New code that changes the picture outside the store must call `app.view.invalidate()`.
+- *Development.* `dev/harness.js` + `dev/<module>.html` pages show one module at a time;
+  `scripts/dev/screenshot.mjs` (add `--raw` for dev pages, `--gpu` for the real card) and `scripts/dev/perf.mjs`.
+  `scripts/maps/make-test-maps.mjs` makes the synthetic maps the full-edition tests use.
