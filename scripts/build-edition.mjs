@@ -12,7 +12,7 @@
 // cannot load ES modules from disk.
 import { build } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
-import { existsSync, readFileSync, renameSync, statSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, statSync, readdirSync, writeFileSync, copyFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -56,8 +56,12 @@ await build({
 });
 renameSync(join(outDir, 'index.html'), join(outDir, OUT_FILE));
 
-// ---- report sizes and enforce the limits of DESIGN.md section 1
-const MB = 1024 * 1024;
+// The full edition carries its map credits with it: the Help dialog points at this file, and a picture saved from the
+// app needs the credit when it is published.
+if (edition === 'full' && existsSync(join(ROOT, 'docs', 'MAP-CREDITS.md'))) copyFileSync(join(ROOT, 'docs', 'MAP-CREDITS.md'), join(outDir, 'MAP-CREDITS.md'));
+
+// ---- report sizes and enforce the limits of DESIGN.md section 1 (megabytes of a million bytes, as the report states them)
+const MB = 1e6;
 const htmlBytes = statSync(join(outDir, OUT_FILE)).size;
 const problems = [];
 if (edition === 'light') {
@@ -69,7 +73,7 @@ if (edition === 'light') {
     for (const name of readdirSync(dir)) {
       const p = join(dir, name), st = statSync(p);
       if (st.isDirectory()) { walk(p); continue; }
-      if (p === join(outDir, OUT_FILE)) continue;
+      if (p === join(outDir, OUT_FILE) || p === join(outDir, 'SIZE.txt')) continue;
       total += st.size; count++;
       if (st.size > biggest.bytes) biggest = { name: p.slice(outDir.length + 1), bytes: st.size };
     }

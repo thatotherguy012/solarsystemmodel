@@ -59,7 +59,7 @@ and in the app under **Help → Maps & picture credits**.
   14 near-Earth objects, 4 centaurs and 12 comets.
 - **Two looks, one model**: **Chart** for planning (enlarged markers, orbit lines, grids) and **Scenic** for seeing
   (every world at its true size, turning on its real axis and tilt, lit only by the Sun, with real shadows, eclipses,
-  Saturn's rings, air glow, the Sun's glare and the real stars). The switch is at the top right.
+  Saturn's rings, air glow, the Sun's glare and the real stars). The switch is at the top left of the view.
 - **Seamless zoom** from the Kuiper belt down to a station in low orbit. The camera centres on the selected
   object and follows it through time; bodies keep a minimum on-screen size scaled to their real size (the Sun is
   always the largest marker, Jupiter about twice Earth, asteroids small dots), adjustable or true scale.
@@ -129,7 +129,10 @@ npm run dev:full     # dev server showing the full edition (serves full-edition/
 npm run preview      # serve the production build locally
 npm test             # everything: the numeric checks, the unit tests and the click-through tests (Playwright)
 npm run test:numeric # unit tests (node --test tests/numeric/)
-npm run test:e2e     # click-through tests in a real browser, from the dev server and from disk
+npm run test:e2e     # click-through tests in a real browser, from the dev server and from disk (small test maps,
+                     # software rendering, a 1440 x 900 window: runs anywhere, but is not what you see)
+npm run test:real    # the full edition itself as it is opened: real maps, Microsoft Edge, the real graphics card,
+                     # a 1536 x 730 view at 125 % scaling. Needs full-edition/ built and a graphics card.
 npm run validate     # numeric checks: astrodynamics core (vs JPL Horizons), N-body, torch maneuvers, launch windows,
                      # rotation (vs Horizons sub-solar points) and moons (vs Horizons positions)
 npm run validate:rotation  # only the rotation checks
@@ -179,14 +182,20 @@ use Chrome by default; `SSM_BROWSER=msedge` or `SSM_BROWSER=firefox` runs them i
 
 ### The Scenic look
 
-**Scenic / Chart** at the top right switches between two ways of drawing the same Solar System. Positions, dates,
+**Scenic / Chart**, at the top left of the view, switches between two ways of drawing the same Solar System. Positions, dates,
 ships and routes are identical in both; only the drawing changes.
 
 - **Chart** is the planning view the tool has always had: enlarged markers, orbit lines, grids.
 - **Scenic** shows what is there. Every world is its true size and turns on its real axis, so the right side faces
-  you on any date. The only light is the Sun's. Orbit lines, the grid, the belt cloud, asteroids and comets start
-  switched off; the chips above the view bring them back, and each look remembers its own settings. A world too far
+  you on any date. The only light is the Sun's. Orbit lines, ships' routes, the grid, the belt cloud, asteroids and
+  comets start switched off, so the sky has no lines in it; a note in the view says so, with a **Show the lines**
+  button. The **Orbits** chip brings orbit lines and routes back together, the other chips do the rest, and each
+  look remembers its own settings. With the lines off, a ship or station you select still shows its own route or
+  ring, and a world one of your own objects is at stays in view even when its kind is switched off. A world too far
   away to show a disc is a point of light of the right brightness and colour.
+- **Going to a world** (a click on it or on its row) stops six of its radii away, on its sunlit side, so that you
+  see the world; the Chart look still frames it with its moons' orbits. A moon inside its planet's shadow is dark,
+  as it really is, and the inspector says "In the shadow of Saturn now".
 - **Shadows and eclipses are real**: moons cross their planets as dark spots at the right times, Saturn shadows its
   rings and the rings shadow Saturn. The rings come from their measured brightness and transparency, with the Cassini
   Division and Encke Gap in the right places; they look different from the lit and unlit sides and glow when backlit.
@@ -221,10 +230,13 @@ inspector; or select any solid world, press **View from the surface…** and cli
   about 23 times as wide as the Moon from Earth"), how much is lit, how bright. **Next sunrise / sunset / Local
   noon / Next eclipse** move the story clock to that moment. **Copy description** puts a short factual paragraph on
   the clipboard for your notes. **Save picture** saves the view without the interface, up to 3840 × 2160.
-- **Giving a base a place**: the object form's Co-located section has optional latitude, longitude and altitude,
-  and a **Pick on globe** button. A base saved before this existed has no place; the first time you view from it
-  the app asks you to click one rather than guessing. The location is used for drawing and viewing only: trips
-  still aim at the planet as before.
+- **Giving a base a place**: the object form's Co-located section has optional latitude, longitude and the height
+  of the ground there, and a **Pick on globe** button. While you pick, the globe is lit evenly, like a map, a moon
+  is shown from the side that faces its planet, and the pointer says what stands in that sky ("Jupiter 83° up ·
+  night there now"). A base saved before this existed has no place; the first time you view from it the app asks
+  you to click one rather than guessing. The place is used for drawing and viewing only: once its world shows a
+  disc, the base's mark sits on its spot and turns with the world; trips still aim at the planet as before.
+  Latitudes are measured from the centre of the world (on Earth within 0.2° of an atlas latitude).
 - **What is real**: directions, sizes, phases, brightness, and the times of sunrise, sunset and eclipses (checked
   against NASA JPL Horizons). **What is illustrative**: the ground (its colour comes from the world's map at that
   spot, its stones and shape are generated) and the exact colours of the sky, which come from a simple model of
@@ -572,7 +584,7 @@ Route stops may use `"ref": null` with `x, y, z` (AU) for a fixed point. Body id
   their epoch, propagated as unperturbed Kepler orbits. Accurate for a few decades around the epoch for
   main-belt asteroids; comets and NEOs drift quickly (planetary perturbations and outgassing ignored).
   Re-run `npm run fetch-data` to refresh.
-- **Moons**: a long-term mean orbit for each moon (a slowly turning ellipse in a slowly turning plane), fitted to [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) over 1900–2300, or as far as Horizons goes (Saturn's moons to 2250; Neptune's, Pluto's and Himalia to 2199). The 22 moons that keep one face to their planet take their position along the orbit from their IAU rotation model, so they stay locked at any date. Error as seen from the planet: typically under 0.2°, at worst 0.6° for the locked moons; Himalia and Nereid about 1° (Nereid briefly up to 12° as it whips through its closest approach), Hyperion 2–4° (it is in resonance with Titan). Outside the fitted years the orbits keep turning at the fitted rates and stay locked, but nothing checks them there. `npm run validate:moons` checks every moon against Horizons at ten dates across 2000–2200. Re-run the fit with `npm run fetch-data -- --moons`.
+- **Moons**: a long-term mean orbit for each moon (a slowly turning ellipse in a slowly turning plane), fitted to [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) over 1900–2300, or as far as Horizons goes (Saturn's moons to 2250; Neptune's, Pluto's and Himalia to 2199). The 22 moons that keep one face to their planet take their position along the orbit from their IAU rotation model, so they stay locked at any date. Error as seen from the planet, over the fitted years: typically under 0.2°; at worst 0.65° for 21 of the locked moons and 1.1° for Ariel; Himalia up to 2.2°, Hyperion up to 4.2° (it is in resonance with Titan), and Nereid about 1° most of the time but briefly up to 12° as it whips through its closest approach. Outside the fitted years the orbits keep turning at the fitted rates and stay locked, but nothing checks them there. `npm run validate:moons` checks every moon against Horizons at ten dates across 2000–2200. Re-run the fit with `npm run fetch-data -- --moons`.
 - **Rotation**: pole and prime meridian of 47 bodies from NAIF's `pck00011.tpc` (the IAU 2015 models with their periodic terms), checked against Horizons sub-observer points to 0.11° or better (`npm run validate:rotation`). Earth turns on UT. A body with no published orientation gets a stable made-up one and is marked illustrative.
 - **Ballistic legs**: integrated (adaptive Dormand–Prince 5(4)) in the gravity of the Sun and the 8 planets — Earth
   and the Moon act as one body with their combined mass at the Earth–Moon barycentre — and targeted by differential

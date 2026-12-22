@@ -1,19 +1,27 @@
-# Scenic edition: hand-back report
+# Scenic edition: hand-back report (second issue)
 
-22 December 2026. All three stages are done and pushed on branch `scenic-edition`; nothing is merged into `main`.
-Every decision and measurement is in [BUILD-LOG.md](BUILD-LOG.md).
+22 December 2026. This replaces the first report. After you found the orbit lines looking broken, seven independent
+reviewers attacked the first delivery and an eighth checked its numbers. They found about a hundred faults, some of
+them in the first report itself. What they found, and what was done about each, is in
+[BUILD-LOG.md](BUILD-LOG.md) under "Hostile review". The work is on branch `scenic-edition`; nothing is merged.
 
 ## 1. What to double-click, and three things to try
 
 - **Full edition (real maps):** `Launch Solar System (Full).cmd`. It exists on this PC only; the maps are not on GitHub.
 - **Light edition (one file, no pictures inside):** `Launch Solar System.cmd`.
 
-1. Press **Scenic** (top right), click **Jupiter**, set the date to **2026-12-22 12:30**. The two black dots are the
-   shadows of Io and Europa, and JPL confirms they are there at that hour.
+The full edition opens in the **Scenic** look with no orbit lines, on purpose; the note under the toolbar has a
+**Show the lines** button. The Scenic / Chart switch is at the top left of the view.
+
+1. Click **Jupiter** in the list and set the date to **2026-12-22 12:30**. The two black dots are the shadows of Io
+   and Europa; JPL confirms them at that hour.
 2. Click **Olympus Base**, press **View from here**, then **Next sunset**. Drag to look round. **Copy description**
-   puts a factual paragraph on the clipboard for your notes.
-3. Click **Europa**, press **View from the surface…**, click a place on the side facing Jupiter, and look up.
-   **Save picture** keeps the view without the interface.
+   puts a factual paragraph on the clipboard.
+3. Open Jupiter's moons in the list, click **Europa**, press **View from the surface…**, click the middle of the
+   globe, then drag downwards in the view to look up at Jupiter. **Save picture** keeps the view without the
+   interface.
+
+Each of the three is now a test that runs on the real full edition, click for click.
 
 ## 2. Before and after
 
@@ -24,37 +32,52 @@ in `docs/screenshots/scenic/`, ten from the ground and from ships in `docs/scree
 
 | Real (checked against NASA JPL) | Illustrative (marked so in the app) |
 |---|---|
-| Positions, true sizes, each world's tilt and spin | Any surface nobody has photographed; every surface in the light edition |
-| The moons: within 0.55° for the 22 that keep one face to their planet | Earth's clouds (one fixed pattern), the Sun's spots, where Jupiter's Red Spot sits |
+| Planets' positions (within 0.2° from 2026 to 2187), true sizes, each world's tilt and spin | Any surface nobody has photographed, including the unseen parts of Pluto, Charon and Triton; every surface in the light edition |
+| Moons: 24 of 28 within 0.65° from 1900 to 2300; Ariel 1.1°, Himalia 2.2°, Hyperion 4.2°, Nereid up to 12° | Earth's clouds (one fixed pattern), the Sun's spots, where Jupiter's Red Spot sits |
 | Sunlight, shadows, eclipses, Saturn's ring edges, 9,096 real stars | The ground under your feet: real colour, generated shape |
-| From a place: directions, sizes, phases, sunrise, sunset and eclipse times | Sky colours; the light under Venus's and Titan's skies |
+| From a place: directions, sizes, phases, and sunrise, sunset and eclipse times (also in polar night) | The colours of a sky; the haze of Mars, Venus, Titan, Pluto and Triton rests partly on estimates, and the inspector says which |
+
+**Not accurate at far dates, and not new:** asteroids, comets and dwarf planets follow a fixed ellipse. In 2187 Ceres
+is drawn 12° (88 million km) from where JPL has it, Hygiea 33°, Pluto 1.7°. Halley misses its 2061 return.
 
 ## 4. What changed in your saved scenario
 
 - **The moons moved to where they really are** (Titan was 175° out of place in 2187, Io 169°). The first time you
-  open the new version, every saved trip to or from a moon is solved again, and **one message lists each with its
-  old and new arrival**. Trips between planets are untouched. I could not see your scenario (it lives in your
-  browser), so I cannot list the trips here.
-- **Your old copy is kept** in the same browser as `ssm.scenario.v1.before-scenic`.
-- Seven dwarf planets now have measured sizes. A base saved before today has no place on its world: the first
-  **View from here** asks you to click one.
+  open the new version, one message lists every trip whose arrival moved, every trip to a moon that keeps its dates
+  but has new burns, every recorded course change that moved, your objects at the seven dwarf planets that were
+  given their measured sizes, and any story event that sits on an old arrival time. Trips between planets are
+  untouched. I could not see your scenario (it lives in your browser), so I cannot list them here.
+- **Your scenario as it was is kept**, and the message has a **Download the old copy** button; it is also under
+  **Scenario ▾**. If the browser has no room to keep it, nothing is written over it until you have been offered
+  the file.
+- **If you open the old tool again**, it saves in the old form and the new one corrects it again. That is safe, and
+  the copy from before each correction is kept.
+- A base saved before today has no place on its world: the first **View from here** asks you to click one.
 
 ## 5. What did not get done, and why
 
-- **Speed on the RTX 3080 and on integrated graphics:** not measured. This PC has a GTX 1080 and nothing weaker.
-- **Distances are not compressed in View from here.** The observer is the origin instead: same exactness.
-- **Air does not bend light:** a real sunrise on Earth comes about two minutes before the app's.
-- **No weather and no hills.** Saturn from behind lacks its bright edge of air and its faint outer rings.
-- **Small moons crossing the Sun are approximate** (Phobos is placed to 0.2°; the Sun from Mars is 0.32° wide).
-- **A ship leaving a planet** jumps from its parking orbit to its course, which is a straight line.
-- Your installed Firefox was not driven by the tests (Playwright's Firefox was). A few numbers typed from memory
-  could not be checked; each is labelled in its file. The stage tags are on this PC only.
+- **Speed on the RTX 3080 and on integrated graphics:** not measured. This PC has a GTX 1080.
+- **Small worlds at far dates** (above): the fix is to fit their orbits to JPL as was done for the moons. Not in the brief.
+- **Air does not bend light:** a real sunrise comes about two minutes before the app's, and the Moon in a lunar
+  eclipse is black here, not copper.
+- **No weather, no hills, no comet tails.** The Sun seen close is a plain disc. Saturn from behind lacks its faint
+  outer rings.
+- **Maps:** Jupiter and Saturn stop at 4K and Uranus and Neptune at 2K (the sources are no larger); the moons of
+  Uranus are generated although Voyager photographed them (no map was on the brief's list).
+- **The first visit to each world pauses the view** for up to a second and a half.
+- **Small moons crossing the Sun are approximate** (Phobos is placed to 0.4°; the Sun from Mars is 0.32° wide).
+- **A ship leaving a planet** jumps from its parking orbit to its course.
+- **Every test ran in a hidden browser window.** Nobody but you has looked at it in a visible one.
+- **Housekeeping:** the stage tags are on this PC only. The first build log held your e-mail address and folder
+  path; the current text does not, but the branch's earlier commits still do (`main` already showed the address).
+  The first two stages went up as a few very large commits, against the brief's "small commits".
 
 ## 6. Measured (copied from the runs)
 
 | | |
 |---|---|
-| Size | Light 1,961,928 bytes (limit 3 MB). Full 88 files, 192.9 MB (limit 400 MB); largest file 13.1 MB (limit 40 MB) |
-| Speed, GTX 1080, 2560 × 1440, High | From orbit, slowest view: 266 frames a second (light), 508 (full). On a world: 88 to 220. Target 60 |
-| Tests | Chrome: 6 validation scripts, 148 unit tests and 67 click-through tests passed. Edge 67 passed. Firefox 67 passed. 30 from-disk tests passed against the real light-edition file |
-| Against JPL | Rotation within 0.11°. Jupiter from Europa 12.167° wide, 81.58% lit (JPL 12.167°, 81.57%). Sun from Olympus Mons within 0.009° |
+| Size | Light edition 1,990,077 bytes (limit 3 MB). Full edition 88 files, 202.4 MB (limit 400); largest file 13.7 MB (limit 40) |
+| Speed on your screen (Edge, GTX 1080, 1536 × 730 view at 125 %) | 60 frames a second, which is the screen's own limit, in Earth's close-up; the reviewers measured 60 in twelve views. Target 60 |
+| Tests | Chrome: 6 validation scripts, 170 unit tests and 102 click-through tests passed. Edge: 102 passed. Firefox: 102 passed. From disk against the real light-edition file: 47 passed. These use small test maps and software drawing, so they run anywhere |
+| On the real full edition | 9 of 9 passed: the full edition as you open it, with its real maps, in Edge, on the GTX 1080, at 1536 × 730 and 125 % |
+| Against JPL | Rotation within 0.11° on the brief's test rows. Jupiter from Europa 12.167° wide, 81.58% lit (JPL 12.167°, 81.57%). Sun from Olympus Mons within 0.01°. Sunrise after Tromsø's polar night within 22 minutes (the app measures latitude from Earth's centre and has no bending of light) |

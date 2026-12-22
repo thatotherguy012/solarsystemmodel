@@ -806,3 +806,44 @@ The brief is `docs/SCENIC_EDITION_BRIEF.md`; decisions and measurements are in `
   "View from the surface…" buttons in `inspector.js`, the location fields and "Pick on globe" in `objectEditor.js`.
 - *Development.* `dev/ground.html`, `scripts/dev/there-shots.mjs` (the Stage 2 pictures, taken through
   `savePicture`), `scripts/dev/check-shadow-transit.mjs`, `scripts/dev/fetch-skyview-fixture.mjs`.
+
+## Scenic edition, after the hostile review (2026-12-22)
+
+What changed in the design after seven independent reviewers attacked the first delivery (the findings and the
+reasons are in `docs/BUILD-LOG.md`, "Hostile review").
+
+- **Lines in the Scenic look.** One switch (the Orbits chip) governs every line there: orbit lines, the rings of
+  stations and ships' routes (`customObjects.js`: `linesOn`). A selected or followed ship or station still shows its
+  own. The Chart look is as before. The note that says the lines are hidden on purpose is `#lines-strip`
+  (`topbar.js`, key `ssm.ui.scenicLinesNote`).
+- **Orbit lines are stored relative to their own world** (`bodies.js`): points minus the body's place on the
+  ellipse, and the line object placed at the body. Graphics cards work in single precision; points measured from
+  the Sun put a far world's line hundreds of kilometres out. A moon's ring is worked out with the gravity that makes
+  its present speed belong to an orbit of its fitted size (`ephemeris.js`, case `satellite`).
+- **Camera.** `focusDistanceFor(..., look)`: Scenic frames the world itself (6 radii, 7.5 with rings); `arrivalDir`
+  brings the camera to the sunlit side, or above a base's place. The camera is held outside the host world of a
+  followed base, station or parked ship (`hostBodyOf`), outside the longest axis of a world that is not round, and
+  the near limit of the view shrinks with the followed world so that small worlds can be approached.
+- **Places.** A co-located object with a latitude and longitude is drawn at that place once its world shows a
+  true-size disc of 14 pixels (`PLACE_MIN_PX`); it is hidden on the far side. The globe picker lights the picked
+  world from the camera and drops its eclipse shadows (`fc.globePick` in `scenic/index.js`), shows a moon from its
+  planet-facing side and reports what stands in the sky of the place under the pointer (`globeHit`).
+- **Worlds of the user's objects stay in view** in Scenic whatever the layer chips say (`fc.hostIds`), and a mark
+  that is behind a nearer world's disc is not drawn.
+- **Map cache** (`scenic/maps.js`): a newly loaded map counts as used; a waiting big map may displace a ready or
+  queued one that matters less (`LAYER_PRIORITY`: surface, clouds, night lights, water mask, sky); a refused map is
+  `denied` for 600 frames; the queue is taken by priority, smaller sizes first; a failed size is skipped; a
+  graphics reset empties the cache. Levels by disc radius: 4K from 150 pixels, 8K from 330.
+- **Exposure.** `highlightCap`: a sunlit disc in the frame holds the exposure to 1.25 times its own; `adaptStep`
+  ignores unusable numbers; on the ground under air, a dark daytime frame opens the exposure by up to 2
+  (`SCENE_KEY`, `SCENE_OVER` in `ground.js`); by day on any ground the stars are hidden.
+- **Saved work** (`migrate.js`, `scenario.js`, `moonNotice.js`): two copies, the first ever
+  (`ssm.scenario.v1.before-scenic`, never overwritten) and the text replaced by the latest correction
+  (`...before-scenic.latest`); if neither can be stored, nothing is written over the old text until the upgrade
+  message, which offers it as a file, has been closed (`saveHeld`, `releaseSaving`). The migration reports moved
+  arrivals, trips that keep their dates, moved course-change points, objects at the seven resized dwarf planets and
+  events sitting on an old arrival time. While "View from here" is on, the saved date, selection and followed
+  object are the ones "Leave" would restore.
+- **Tests.** `npm run test:real` (`playwright.real.config.js`, `tests/real/`) runs against the delivered
+  `full-edition/SolarSystem.html` with its real maps, in Edge, on the real graphics card, at 1536 x 730 and 125 %.
+  Tests about what is on screen read what is drawn (`view.scene`, pixels), not the state of a control.

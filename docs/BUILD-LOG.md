@@ -6,8 +6,8 @@ Newest entries are at the bottom of each stage.
 
 ## Setup (2026-12-21)
 
-- **Where the work happens.** A fresh clone of `github.com/thatotherguy012/solarsystemmodel` at `372c3be`, in
-  `E:\some projects\3d solar system build cont\solarsystemmodel`, on branch `scenic-edition`. The clone was clean
+- **Where the work happens.** A fresh clone of `github.com/thatotherguy012/solarsystemmodel` at `372c3be`, in a
+  new folder on this PC, on branch `scenic-edition`. The clone was clean
   and had no commits newer than `372c3be`. The brief names the folder `3d solar system model`; if that older
   folder holds uncommitted work, it is not in this clone and nothing here touches it.
 - **Tools.** Git 2.56.1 was installed. Node.js was not; installed Node.js 26.15.1 LTS with winget (npm 11.21.3).
@@ -16,8 +16,7 @@ Newest entries are at the bottom of each stage.
 - **Graphics card.** The brief gives the speed target for an RTX 3080 12GB. This PC reports an
   **NVIDIA GeForce GTX 1080**. Speed figures in the report are measured on the GTX 1080 and say so.
 - **Baseline.** `npm run validate` passed all four scripts before any change.
-- **Git identity.** Repo-local `thatotherguy012 <sksl1912@gmail.com>`, the identity of every existing commit
-  (DESIGN.md §13). Pushes to `origin/scenic-edition` work without a prompt (credential manager).
+- **Git identity.** The repo-local identity of every existing commit (DESIGN.md §13). Pushes to `origin/scenic-edition` work without a prompt (credential manager).
 
 ## Stage 0: repairs and safety net
 
@@ -760,3 +759,188 @@ View from here, standing on a world (the ground agent's measurement, same card a
 second, slowest on the Moon looking down at the ground. Integrated graphics and the RTX 3080: not measured.
 
 Commit, tag `scenic-stage-2` (local), push of the branch.
+
+## Hostile review (2026-12-22, after the hand-back)
+
+**What happened.** The owner opened the full edition and wrote: "all the orbital lines seem to be entirely broken."
+He asked for hostile, clean reviews by agents. Seven reviewers who had seen none of the build's reasoning attacked
+frozen copies of exactly what he opened (the full edition, the light edition, the old `main` build for comparison,
+and the source at `169c54c`), on his real setup: Microsoft Edge, the GTX 1080, a 1920 x 1080 screen at 125 %
+scaling (a view of about 1536 x 730). Their areas: every line drawn in the view; the first ten minutes; "View from
+here"; saved work and regressions; the Scenic rendering; the truth of the hand-back report against the brief; the
+code. An eighth agent checked, against published sources, every number the data files had flagged as typed from
+memory. They reported about a hundred findings, many of them the same fault seen from different sides.
+
+**What he saw (found by four reviewers independently, and by me first).** The Scenic look hides the planets' orbit
+lines (brief 1.1), but the ships' route lines were left on. The full edition therefore opened on a yellow half-loop,
+two orange strokes and a teal line with nothing round them. The orbit-line code itself was sound: with Orbits on,
+every world sat on its line to within a pixel. The test for this (`scenic.spec.js`) had checked that the Orbits
+chip looked unpressed, not what was drawn.
+
+**Why the gates did not catch any of this.** The click-through tests ran on small synthetic maps, in a software
+renderer, in a 1440 x 900 window at 100 %. Nothing ever opened the delivered `full-edition/SolarSystem.html`. All
+the "View from here" tests ran on the light edition. The speed figures were measured at 2560 x 1440 with the
+panels hidden, which is not his screen. Two of the report's three "things to try" did not work as written, because
+I never followed them click for click on the real build.
+
+### Decisions (logged as the brief requires)
+
+- **Scenic with the lines off shows no lines at all.** Routes follow the Orbits chip in the Scenic look; a ship or
+  station that is selected or followed still shows its own route or ring. The Chart look is unchanged (routes are
+  drawn whatever the chip says, as in v0.3.0). A note in the view says the lines are hidden on purpose, with a
+  "Show the lines" button; it goes for good once dismissed or once the lines have been switched on.
+- **Asteroids and comets also start switched off in Scenic.** The brief names only grids and orbit lines. I keep
+  them off (fifty names over a sky of points is clutter), but a world that one of the user's own objects stands on,
+  orbits or is parked at now stays in view: his camp on Vesta had vanished with Vesta.
+- **Going to a world in Scenic shows the world.** The camera stops at 6 radii (7.5 with rings) and arrives on the
+  sunlit side. The Chart look still frames a world with its moons' orbits. Before, "click Jupiter" gave a 20-pixel
+  crescent inside its moons' orbits.
+- **A base's place is used for drawing** (brief 2.1 said so; the first delivery used it only for the view): once
+  its world shows a true-size disc of 14 pixels or more, the marker sits on its latitude and longitude, turns with
+  the world and goes out of sight behind it. Smaller than that, it is stacked beside the world as before.
+- **Altitude of a place means the height of the ground there**, limited to -12,000 to 30,000 m in the form. It
+  thins the air; the ground is drawn level. Something high above a world is a station in orbit.
+- **Picking a place:** the globe is lit from the camera, like a map (the banner says so), a moon is shown from the
+  side that faces its planet, and the pointer says what stands in that sky ("Jupiter 83° up · night there now").
+  The look switch and the lists do not answer meanwhile.
+- **The first picture from a place always has the ground and the horizon in it**, turned towards the largest thing
+  in the sky. Stars are hidden by day on every ground (they showed from dark Phobos at midday and not from the
+  Moon), and under air the eye opens up, by at most a factor of two, for a dark daytime scene (noon over the ocean
+  looked like dusk).
+- **A sunlit world that shows a disc is never exposed more than 1.25 times over its own correct exposure**
+  (`HIGHLIGHT_OVER`): from the night side of Europa, Jupiter had come out plain white.
+- **Orbit lines are stored relative to their own world**, not to the Sun. In single precision the line of a far
+  world was hundreds of kilometres out and jumped as time ran (Pluto's by 40 pixels at close zoom). This fault was
+  in v0.3.0 too; the Scenic look, where one zooms in on globes, made it matter. The line is also set down so that
+  it passes through the world itself (Earth's used to pass 56 pixels from Earth's centre: it is the path of the
+  Earth-Moon balance point).
+- **A moon's drawn ring keeps the size of its fitted orbit** (Himalia's swelled by a fifth as time ran).
+- **Three 8K maps in memory, the surface picture first.** Earth has four 8K layers and the Milky Way is a fifth.
+  The cache evicted a map that had just arrived, so two maps reloaded each other without end close to Earth (2 GB
+  read in five minutes, and the picture never sharpened). A newly loaded map now counts as in use, a waiting map
+  may displace one that matters less (sky, then water mask, night lights, clouds), and a map refused for lack of
+  room is asked for again only after 600 frames. Maps sharpen sooner: 4K from a disc radius of 150 pixels and 8K
+  from 330 (were 220 and 520).
+- **Not done on purpose:** the selected world's own orbit line is not shown while the lines are off (selecting a
+  world is how one goes to look at it; the line would cross the picture). Zooming a telescope view onto the Sun by
+  day still turns the sky black: that is what an exposure that shows the Sun's disc does.
+
+### What was fixed, by reviewer (their own numbering)
+
+- **Lines:** L1 the complaint; L2 (stations and ships: yes; worlds: no, see above); L3 objects on asteroids; L4 a
+  measuring line across the sky of "View from here" and in saved pictures; L5 to L7 line precision. Not done: L8
+  (small moons leave their lines at ten years a second).
+- **First ten minutes:** the camera passing inside a planet when zooming in on a base (black screen); the View
+  menu cut off at a 730-pixel-high window (menus now fit and scroll); the Europa example; "top right" for a switch
+  that is at the top left; jargon and untrue wording in the inspector ("IAU pole and prime meridian", "only the
+  size is known", nested brackets, developer notes in Help); partly photographed worlds (Pluto, Charon, Triton)
+  not marked illustrative; saved pictures at 4K nearly starless and all sizes under one file name; hiding the Sun;
+  a stray letter of a name at the left edge; the Chart toolbar wrapping to two rows at his width.
+- **View from here:** T1 sunrise and sunset searched only three days ahead (polar night); T2 one absurd date left
+  the picture grey until reload; T3 markers drawn in front of a moon they are behind; T4 names of worlds no eye
+  could see; T5 planets described by day as if visible; T6 first picture an empty rectangle of sky; T7 reloading
+  inside the view moved the story date; T9 stars by day; T10 a place that no longer exists went on showing a sky;
+  T11 picking on a world hidden with its eye icon; T12, T14, T15 altitude and latitude wording; T13 the zoom
+  remembered after a pick; T16 dragging near straight-up; T17 no word on worlds without ground; T18 file names.
+  Not done: T8 (see above).
+- **Scenic rendering:** the endless map reloading; small worlds vanishing or showing a hole at closest zoom (the
+  near limit of the view now follows the world's size, and the closest approach its longest axis); moons drawn as
+  blobs bigger than their planet, and a world "popping" as it shrinks to a point; a moon in its planet's shadow
+  drawn black with no word (the inspector now says "In the shadow of Saturn now"); names in the view drawn over
+  the toolbar and taking its clicks (a fault of v0.3.0's style sheet too); names of far things written across the
+  face of a near world; maps lost after a graphics reset; the inspector not following the Venus radar switch.
+  Not done: comets have no coma or tail; the Sun close up is a plain disc; the first visit to each world freezes
+  the view for up to a second and a half while its shader is compiled; generated surfaces of small worlds look
+  odd close up (they are marked illustrative).
+- **Code review:** the map cache; sunrise on worlds whose turning comes only from their rotation model (Phoebe:
+  "sunrise in 408 days"); an "eclipse" lasting 30,969 hours from the point behind a planet where the Sun never
+  shows; a place asked for while the camera was still flying; the look saved as Chart after a pick; automatic
+  quality dropping to Low for good on a 30 Hz screen (a slow frame is now over 40 ms, not 33); a damaged small
+  map file capping the sharper ones; the kept copy of the old scenario could not be got back (it is now a button
+  in the notice and an item under Scenario).
+- **Claims audit:** the moon notice listed only trips whose arrival time moved (a coasting trip to a moon keeps
+  its dates but its path and burns change: now listed); accuracy figures stated three different ways (now one:
+  24 of 28 moons within 0.65° over 1900 to 2300, Ariel 1.1°, Himalia 2.2°, Hyperion 4.2°, Nereid 12°); the
+  inspector calling a moon's spin "IAU" where the build had tied it to the orbit; the map credits file missing
+  from the full edition's folder and no word that a published picture needs the CC BY credit; my e-mail-bearing
+  git identity line and local path in this log (removed from the current text; the earlier commits of this branch
+  still hold them, as `main` already held the address).
+- **Fact-check of numbers typed from memory:** see the section below.
+
+### Tests added
+
+- `npm run test:real` (`playwright.real.config.js`, `tests/real/`): the delivered full edition itself, in Edge,
+  on the real graphics card, at 1536 x 730 and 125 %: first sight; real maps the right way round (the Sahara
+  against the Atlantic, Tharsis against Syrtis Major, the lunar highlands against Mare Imbrium); the two moon
+  shadows on Jupiter after doing only what the report says; Olympus Base on its place and turning with Mars; the
+  Europa walk-through; a view from Olympus Base, a saved picture and leaving; the Earth close-up loading its maps
+  once and going idle; speed.
+- `tests/e2e/lines.spec.js`, `full-lines.spec.js`, `qa-fixes.spec.js`: what is actually drawn (line objects in the
+  scene, and each world's distance from its own line worked out in single precision), and the reviewers' other
+  defects in the light edition.
+- `tests/numeric/qa-fixes.test.mjs`, additions to `migrate.test.mjs`: the sky searches, the highlight rule, the
+  quality governor, moon rings, the inspector's wording, the moon notice.
+
+### Second fact-check: the numbers that had been typed from memory
+
+The first report said such numbers "could not be checked; each is labelled in its file", while the inspector told the
+user every atmosphere was "computed from measured gas and haze properties". An agent with web access checked each
+flagged number against a published source (table with citations kept in the files' own headers). Applied:
+
+| What | Was | Now | Source |
+|---|---|---|---|
+| **Titan's haze depth** (680 / 550 / 440 nm) | 3.0 / 4.3 / 6.1, wrongly attributed and recorded as checked at Gate 1 | 5.6 / 8.1 / 12.2 | Tomasko et al. 2008, Planet. Space Sci. 56, 669 |
+| Titan's haze albedo and forward scattering | fitted to the old depth | fitted again: the disc keeps Karkoschka's brightness (0.28 / 0.18 / 0.08) and the ground keeps about 10 % of the sunlight, as Huygens measured | fit, said to be a fit |
+| Mars dust albedo in green | 0.89 | 0.85 | Wolff et al. 2009 (as summarised by Rowland & Fernández-Rodríguez 2022) |
+| CO2 scattering by wavelength | λ^-4.08 | λ^-4.13 | Sneep & Ubachs 2005 |
+| Venus haze albedo in red; aerosol scale height's citation | 0.9995 | 0.9993; Lee et al. 2012 | Hansen & Hovenier 1974 via Bailey et al. 2018 |
+| Triton haze scale height | 10 km | 11 km | Rages & Pollack 1992 via Gao & Ohno 2024 |
+| Venus ground albedo | reddish, 0.16 / 0.13 / 0.10 | neutral 0.10 | Golovin et al. 1977; Pieters et al. 1986 |
+| Saturn's C ring: plateau depths P4 to P11, inner edge, D68 | 0.38 to 0.42; 74,658 km; 67,630 km | 0.25 to 0.44 as measured; 74,490 km; 67,650 km | Jerousek et al. 2020 via Dreyer et al. 2022; French et al. 2017; Hedman et al. 2007 |
+| Saturn's generated belts (light edition) | centres 24°, 42°, 56° | 28°, 46.5°, 56° | McKim 2018 |
+
+This supersedes the Gate 1 note about the C-ring inner edge (74,658 against 74,491): the Cassini value is used.
+Confirmed as they stood: the N2 and CO2 cross-sections, Venus's pressure and temperature at 70 km and at the
+ground, Triton's haze depth and albedo, 20 of 22 C-ring plateau edges, the F-ring core, the resonance radii.
+
+**Still estimates, and now said so in the app:** each atmosphere record carries an `estimated` phrase where
+something in it is not from a published measurement (Mars: how the dust's forward scattering varies with colour;
+Venus: the haze above the clouds; Titan: the haze's absorption and forward scattering, which are fitted; Pluto and
+Triton: the haze's colour), and the inspector reads "Air glow: worked out from published measurements …, except …,
+which is an estimate." Also still unsourced, and labelled in the files: the Venus surface-light colour ratios, the
+ground albedos of Venus and Titan, a few C-ring edges, the bands of Uranus and Neptune.
+
+A cross-check the agent wrote (a Monte Carlo of Titan's haze) shows that the app's one-scattering-plus-approximation
+model passes a half to a third of the light an exact calculation would through so thick a haze. The fitted
+forward-scattering number makes up for that; it is a setting of the model, not a property of Titan's haze, and the
+file says so.
+
+### Tests, size and speed after the review (copied from the final runs, all on the code as committed)
+
+| Run | Result |
+|---|---|
+| `npm test` in Chrome | exit 0: six validation scripts all "ALL ... PASSED"; unit tests 170 pass, 0 fail; click-through tests 102 passed (10.3 min) |
+| Click-through tests in Edge | 102 passed (10.0 min) |
+| Click-through tests in Playwright's Firefox | 102 passed (4.7 min) |
+| From-disk tests against the real `standalone/SolarSystem.html` | 47 passed (3.2 min) |
+| `npm run test:real`: the real `full-edition/SolarSystem.html`, Edge, GTX 1080, 1536 x 730 at 125 % | 9 passed (57 s) |
+
+**Size:** light edition 1,990,077 bytes (limit 3 MB). Full edition 88 files, 202,414,360 bytes = 202.4 MB (limit
+400 MB); largest file 13,705,132 bytes = 13.7 MB (limit 40 MB). Megabytes are of a million bytes from here on (the
+first report's "192.9 MB" and "13.1 MB" were of 1,048,576 bytes); the full edition's file count now leaves out
+`SIZE.txt` and includes `MAP-CREDITS.md`.
+
+**Speed on the owner's screen** (the real-edition run, Edge with its frame cap): Earth's close-up, clouds and
+night lights loaded, 60 frames a second, which is the screen's own limit. The Scenic-rendering reviewer measured 60
+in twelve views at 1536 x 730 at 125 % and at 1920 x 1080 at 100 %, and a cost of 0.6 to 4.1 ms a frame. The first
+report's 266 and 508 frames a second were for a 2560 x 1440 window with the panels hidden and the cap off: true, but
+not what he sees. RTX 3080 and integrated graphics: still not measured.
+
+**The pictures** in `docs/screenshots/scenic/` were retaken from this build (`scripts/dev/shots.mjs`,
+`scripts/dev/there-shots.mjs`), and the sheet rebuilt with the new `scripts/dev/before-after.mjs`. Looking at the
+first retake is what showed the last fault of the day: with the Custom chip off, every asteroid and comet was
+named (a visibility value that was neither true nor false, in the rule added that morning to keep the user's
+worlds in view).
+
+**Commits.** This review's work is committed in seven parts by area (data, simulation, Scenic rendering, the view,
+the interface, tests, documents and builds), not as one. Earlier stages remain as they were pushed.
