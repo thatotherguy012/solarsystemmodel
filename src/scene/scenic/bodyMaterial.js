@@ -12,6 +12,11 @@
 //   sunIrr      sunlight strength, 1 / (distance from the Sun in AU)^2
 //   camPosObj   camera position, body axes, in equatorial radii
 //   colorMap    THREE.Texture or null (null = the light-edition look: plain colour, later a generated surface)
+//   getMap(layer), mapInfo(layer)   other map layers of this body and their manifest records (null when absent)
+//   sunAngRadius   the Sun's angular radius seen from the body, radians
+//   occluders   neighbours that can shadow this body: [{ id, center: [x, y, z], radius, polarRadius }] in body axes,
+//               in equatorial radii (the planet for a moon, the moons for a planet), nearest first, at most 8
+//   body, surface, jd, level (map level in use), px (apparent radius in pixels), quality
 import * as THREE from 'three';
 import { sharedUniforms, TONEMAP_GLSL } from './lighting.js';
 import { LONLAT_GLSL } from './geometry.js';

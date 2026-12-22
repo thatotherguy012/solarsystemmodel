@@ -7,20 +7,32 @@
 //   - a point of light, as bright as the world would really appear, for every world that is not.
 // Feature modules (atmospheres, rings, the Sun, the sky, eclipses) plug in through `plugins`.
 //
-// Per-frame contract for plugins: `plugin.update(fc, ctx)` where `fc` is the renderer's frame context and `ctx` is
-// { items, maps, look, quality, sunDirOf(id), frameOf(id) } (see below). A plugin adds its own objects to `group`.
+// PLUGINS. A feature module is { name, update(fc, ctx), setVisible?(on) }, registered with scenic.use(plugin). Each frame,
+// after the worlds are placed, `plugin.update(fc, ctx)` is called with the renderer's frame context `fc` (jd, F = the
+// heliocentric position of the scene origin, camPos, pxPerRad, width, height, look, sunlight, quality ...) and
+//   ctx = { items, maps, quality, group, sunPos }
+//   items: Map id -> ITEM, one per natural body except the Sun:
+//     body      catalog descriptor          surface   record from src/data/surfaces.js
+//     e         bodies.js entry: e.rel = position relative to the scene origin (AU), e.camDist, e.visible
+//     radiiAu   [a, b, c] semi-axes         px        apparent equatorial radius in pixels
+//     disc      true when drawn as a disc   mesh      its THREE.Mesh (null until first needed)
+//     frame     body axes {x, y, z} in scene (= ecliptic) axes, set while it is a disc
+//     sunDir    unit vector body -> Sun (scene axes)        sunDist   distance from the Sun, AU
+//   sunPos: the Sun's position relative to the scene origin (AU). A plugin adds its own objects to `group`.
 import * as THREE from 'three';
 import { AU_KM } from '../../astro/constants.js';
 import { bodyRadiiKm } from '../../astro/rotation.js';
-import { getBodyFrame, getPosition } from '../../sim/ephemeris.js';
+import { getBodyFrame, getPosition, moonsOf } from '../../sim/ephemeris.js';
 import { surfaceOf } from '../../data/surfaces.js';
 import { createMapManager } from './maps.js';
 import { bodySphere } from './geometry.js';
 import { createBodyMaterial, updateBodyMaterial } from './bodyMaterial.js';
-import { setExposure, sphereMagnitude, pointLook, pointTexture, sharedUniforms } from './lighting.js';
+import { setExposure, sphereMagnitude, pointLook, pointTexture, sharedUniforms, SUN_RADIUS_AU } from './lighting.js';
 
 /** Below this apparent radius (pixels) a world is drawn as a point of light instead of a disc. */
 export const DISC_MIN_PX = 1.4;
+/** At most this many shadow-casting neighbours are handed to a surface shader. */
+export const MAX_OCCLUDERS = 8;
 /** Map level by apparent radius in pixels: 2K below the first, 4K below the second, 8K above. */
 const LEVEL_PX = [220, 520];
 
@@ -93,6 +105,29 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
   const plugins = [];
   let quality = { name: 'high', maxLevel: 2 };
 
+  /**
+   * Bodies that can throw a shadow on `it` (brief task 1.6: eclipses between a planet and its moons): the planet for
+   * a moon, the moons for a planet. Each is { center: [x, y, z], radius } in the body's own axes, in units of its
+   * equatorial radius; at most MAX_OCCLUDERS, nearest first.
+   */
+  function occludersOf(it) {
+    const b = it.body;
+    const ids = b.type === 'moon' && b.parent ? [b.parent, ...moonsOf(b.parent).filter((id) => id !== b.id)] : moonsOf(b.id);
+    if (!ids.length) return NO_OCCLUDERS;
+    const f = it.frame, a = it.radiiAu[0], rel = it.e.rel;
+    const out = [];
+    for (const id of ids) {
+      const o = items.get(id);
+      if (!o) continue;
+      const d = [(o.e.rel[0] - rel[0]) / a, (o.e.rel[1] - rel[1]) / a, (o.e.rel[2] - rel[2]) / a];
+      // only bodies on the sunward side can shadow this one
+      if (dot(d, it.sunDir) <= 0) continue;
+      out.push({ id, center: [dot(f.x, d), dot(f.y, d), dot(f.z, d)], radius: o.radiiAu[0] / a, polarRadius: o.radiiAu[2] / a, dist: Math.hypot(d[0], d[1], d[2]) });
+    }
+    out.sort((p, q) => p.dist - q.dist);
+    return out.length > MAX_OCCLUDERS ? out.slice(0, MAX_OCCLUDERS) : out;
+  }
+
   function ensureMesh(it) {
     if (it.mesh) return;
     const a = it.radiiAu[0];
@@ -142,12 +177,20 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
         it.mesh.visible = true;
         const cam = [(camPos.x - rel[0]) / a, (camPos.y - rel[1]) / a, (camPos.z - rel[2]) / a];
         const level = px < LEVEL_PX[0] ? 0 : px < LEVEL_PX[1] ? 1 : 2;
+        const id = it.body.id, lv = Math.min(level, quality.maxLevel);
         updateBodyMaterial(it.material, {
+          body: it.body, surface: it.surface, jd,
           sunDirObj: [dot(f.x, it.sunDir), dot(f.y, it.sunDir), dot(f.z, it.sunDir)],
           sunIrr: 1 / (dSun * dSun),
+          // the Sun's angular radius as seen from the body (radians): sets how soft shadow edges are
+          sunAngRadius: Math.asin(Math.min(1, SUN_RADIUS_AU / dSun)),
           camPosObj: [dot(f.x, cam), dot(f.y, cam), dot(f.z, cam)],
-          colorMap: maps.get(it.body.id, 'color', Math.min(level, quality.maxLevel)),
-          level, px,
+          colorMap: maps.get(id, 'color', lv),
+          /** any other layer of this body ('night', 'clouds', 'spec', 'height', ...), or null */
+          getMap: (layer) => maps.get(id, layer, lv),
+          mapInfo: (layer) => maps.info(id, layer),
+          occluders: occludersOf(it),
+          level: lv, px, quality,
         });
       } else if (it.mesh) it.mesh.visible = false;
       // point of light: every visible world below ~3 px (it blends into the disc as the disc grows)
@@ -171,7 +214,7 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
     pGeom.attributes.position.needsUpdate = true;
     pGeom.attributes.aColor.needsUpdate = true;
     pGeom.attributes.aSize.needsUpdate = true;
-    const ctx = { items, maps, quality, group };
+    const ctx = { items, maps, quality, group, sunPos: [-F[0], -F[1], -F[2]] };
     for (const p of plugins) p.update(fc, ctx);
     maps.endFrame();
   }
@@ -193,3 +236,4 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
 }
 
 const WHITE = new THREE.Color(1, 1, 1);
+const NO_OCCLUDERS = Object.freeze([]);

@@ -9,7 +9,7 @@
     "dev:full": "vite --mode full",
     "build": "vite build",
     "build:standalone": "node scripts/build-edition.mjs --edition light --out standalone",
-    "build:full": "node scripts/build-edition.mjs --edition full --out full-edition",
+    "build:full": "node scripts/maps/pack.mjs && node scripts/build-edition.mjs --edition full --out full-edition",
     "preview": "vite preview",
     "test": "npm run validate && npm run test:numeric && npm run test:e2e",
     "test:numeric": "node --test tests/numeric/",
@@ -23,7 +23,9 @@
     "validate:moons": "node scripts/validate-moons.mjs",
     "fetch-data": "node scripts/fetch-data.mjs",
     "fetch-belt": "node scripts/fetch-belt.mjs",
-    "fetch-rotation": "node scripts/fetch-rotation.mjs"
+    "fetch-rotation": "node scripts/fetch-rotation.mjs",
+    "maps": "node scripts/maps/build.mjs",
+    "fetch-stars": "node scripts/fetch-stars.mjs"
   },
   "dependencies": {
     "three": "^0.186.1"

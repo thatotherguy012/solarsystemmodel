@@ -16,6 +16,8 @@
 //   --gpu                                   use the real graphics card (default: SwiftShader, as in the tests)
 //   --query "a=b&c=d"                       extra query-string parameters
 //   --clip x,y,w,h                          capture only this rectangle
+//   --raw                                   the target is not the app but a dev demo page (dev/*.html): only --size, --eval,
+//                                           --wait, --gpu, --clip and --query apply; the page must set window.__ready = true
 //
 // The page is opened with ?test=1 so `window.__ssm` exists in built files.
 import { chromium } from '@playwright/test';
@@ -56,6 +58,19 @@ page.on('pageerror', (e) => problems.push(`uncaught: ${e.message}`));
 page.on('console', (m) => { if (m.type() === 'error') problems.push(`console.error: ${m.text()}`); });
 const query = ['test=1', args.query].filter(Boolean).join('&');
 await page.goto(`${target}${target.includes('?') ? '&' : '?'}${query}`);
+if (args.raw) {
+  await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
+  if (args.eval) await page.evaluate((code) => (0, eval)(`(async () => { ${code} })()`), args.eval);
+  await page.waitForTimeout(Number(args.wait ?? 1200));
+  mkdirSync(dirname(resolve(args.out)), { recursive: true });
+  const rawShot = { path: resolve(args.out) };
+  if (args.clip) { const [x, y, cw, ch] = String(args.clip).split(',').map(Number); rawShot.clip = { x, y, width: cw, height: ch }; }
+  await page.screenshot(rawShot);
+  await browser.close();
+  console.log(`saved ${args.out} (${w}x${h}, raw page)`);
+  if (problems.length) { console.log(`page problems:\n  ${problems.join('\n  ')}`); process.exitCode = 1; }
+  process.exit();
+}
 await page.waitForFunction(() => window.__ssm && window.__ssm.app.view && window.__ssm.app.view.items.length > 0, null, { timeout: 60000 });
 
 await page.evaluate(async (o) => {
