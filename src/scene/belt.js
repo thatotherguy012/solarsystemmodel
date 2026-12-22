@@ -1,9 +1,11 @@
 // Asteroid-belt point cloud: every asteroid with H < 13 (larger than about 10 km) inside 6 AU from the JPL SBDB
 // (src/data/belt.json, scripts/fetch-belt.mjs), moved along its Kepler orbit on the CPU whenever the simulation time
-// changes, plus optional labelled rings at the main Kirkwood gaps.
+// changes, plus optional labelled rings at the main Kirkwood gaps. The dots of the asteroids the app also shows by name
+// stand where those stand (they follow JPL to 2300, the cloud's fixed orbits do not).
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { GM_SUN, DEG } from '../astro/constants.js';
+import { allBodies, getState } from '../sim/ephemeris.js';
 
 /** Main Kirkwood gaps (mean-motion resonances with Jupiter): [a in AU, resonance]. */
 export const KIRKWOOD_GAPS = [[2.06, '4:1'], [2.50, '3:1'], [2.82, '5:2'], [2.95, '7:3'], [3.27, '2:1']];
@@ -16,6 +18,16 @@ export const BELT_ZONES = [
   { key: 'hilda', label: 'Hildas (~4 AU, 3:2 with Jupiter)', test: (a) => a < 4.6, color: '#86c7a5' },
   { key: 'trojan', label: 'Jupiter Trojans (5.2 AU)', test: () => true, color: '#c99ad6' },
 ];
+
+/**
+ * The dots that are one of the app's named bodies: [index in the cloud, body id] pairs. Without this, hovering near
+ * Ceres in 2187 found a second Ceres 88 million km away.
+ * @param {string[]} names names of the cloud's asteroids
+ */
+export function namedTwins(names, bodies = allBodies()) {
+  const ids = new Map(bodies.filter((b) => b.ephem.kind === 'small' && b.type !== 'comet').map((b) => [b.name.replace(/ \(\d+\)$/, ''), b.id]));
+  return names.flatMap((name, k) => (ids.has(name) ? [[k, ids.get(name)]] : []));
+}
 
 const POINT_PX = 1.5;
 const OPACITY = 0.7;
@@ -60,7 +72,7 @@ export function createBelt(scene, onLoaded = null) {
   // ---- point cloud (filled once the data chunk has loaded)
   let n = 0;
   let el = null;         // Float64Array: per object [n, M0, epoch, e, Pa(3), Qb(3)] (10 numbers)
-  let names = [], aArr = null, hArr = null, zoneIdx = null;
+  let names = [], twins = [], aArr = null, hArr = null, zoneIdx = null;
   let points = null, posAttr = null;
   let lastJd = NaN, frameNo = 0;
   const origin = [0, 0, 0];   // heliocentric point the float32 positions are relative to
@@ -76,6 +88,7 @@ export function createBelt(scene, onLoaded = null) {
     const rows = doc.data;
     n = rows.length;
     names = doc.names;
+    twins = namedTwins(names);
     el = new Float64Array(n * 10);
     aArr = new Float32Array(n);
     hArr = new Float32Array(n);
@@ -147,6 +160,10 @@ export function createBelt(scene, onLoaded = null) {
       if (mean) { const f = aArr[k] / Math.hypot(hx, hy, hz); hx *= f; hy *= f; hz *= f; }
       h[3 * k] = hx; h[3 * k + 1] = hy; h[3 * k + 2] = hz;
       arr[3 * k] = hx - origin[0]; arr[3 * k + 1] = hy - origin[1]; arr[3 * k + 2] = hz - origin[2];
+    }
+    for (const [k, id] of twins) {
+      const r = getState(id, jd).r, f = mean ? aArr[k] / Math.hypot(r[0], r[1], r[2]) : 1;
+      for (let c = 0; c < 3; c++) { h[3 * k + c] = r[c] * f; arr[3 * k + c] = r[c] * f - origin[c]; }
     }
     posAttr.needsUpdate = true;
   }

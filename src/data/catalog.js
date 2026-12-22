@@ -3,6 +3,7 @@
 import { AU_KM, DEG } from '../astro/constants.js';
 import smallBodyData from './smallbodies.json' with { type: 'json' };
 import moonData from './moons.json' with { type: 'json' };
+import smallOrbitData from './small-orbits.json' with { type: 'json' };
 import { rotationSupplement } from '../astro/rotation.js';
 
 /**
@@ -20,11 +21,13 @@ import { rotationSupplement } from '../astro/rotation.js';
  * @property {{ra:number, dec:number}} [pole]  IAU spin-pole RA/Dec (deg, ICRF) for equatorial orbit presets
  * @property {Object} ephem  { kind:'sun' } | { kind:'planet', key } | { kind:'earth' } | { kind:'moon-earth' } | { kind:'kepler', elements, muKey }
  *   | { kind:'satellite', model, elements: {a, e, n}, muKey } (moons: src/astro/satellites.js)
+ *   | { kind:'small', model, elements, muKey } (asteroids, dwarf planets, comets: src/astro/smallbodies.js; `elements`
+ *     is the one fixed ellipse of the JPL Small-Body Database, used only to size things by the orbit)
  * @property {'measured'|'sbdb'|'estimated'} [radiusSource]  small bodies: where the size comes from
  * @property {string|null} [radiusNote]  small bodies: the source of the size, in words
  * @property {number[]|null} [semiAxesKm]  ellipsoid semi-axes (long equatorial, short equatorial, polar), where measured
  * @property {boolean} [locked]  moons: keeps one face to its planet
- * @property {Object} [fit]      moons: residuals of the orbit fit against JPL Horizons
+ * @property {Object} [fit]      moons and small bodies: residuals of the orbit fit against JPL Horizons
  */
 
 /** Sun & planets (radius km, GM km^3/s^2, display colour). Poles: IAU WGCCRE 2015 (J2000). */
@@ -88,16 +91,19 @@ export function buildCatalog() {
   }
   for (const b of smallBodyData.bodies) {
     const el = b.elements;
+    // The orbit from JPL Horizons over 1900 to 2300. A body without one (added to smallbodies.json, but
+    // `npm run fetch-small-orbits` not run yet) falls back to its fixed ellipse and is good for a few years only.
+    const model = smallOrbitData.bodies[b.id] ?? null;
     const periodDays = el.periodDays ?? (2 * Math.PI) / Math.sqrt(2.9591220828e-4 / Math.abs(el.a ** 3));
     list.push({
       id: b.id, name: b.name, type: b.category, parent: 'sun', radiusKm: b.radiusKm, gmKm3S2: b.gmKm3S2 ?? null,
       color: CATEGORY_COLORS[b.category] ?? '#aaaaaa', designation: b.designation, orbitClass: b.orbitClass,
-      rotationHours: b.rotationHours ?? null, albedo: b.albedo ?? null, H: b.H ?? null, epochJd: b.epochJd,
+      rotationHours: b.rotationHours ?? null, albedo: b.albedo ?? null, H: b.H ?? null, epochJd: b.epochJd, fit: model?.fit,
       // where the size comes from ('measured' | 'sbdb' | 'estimated') and, for an ellipsoid, its semi-axes
       radiusSource: b.radiusSource ?? 'sbdb', radiusNote: b.radiusNote ?? null, semiAxesKm: b.semiAxesKm ?? null,
       pole: b.id === 'pluto' ? { ra: 132.993, dec: -6.163 } : undefined,
       ephem: {
-        kind: 'kepler', muKey: 'sun',
+        kind: model ? 'small' : 'kepler', muKey: 'sun', ...(model ? { model } : {}),
         elements: {
           a: el.a, e: el.e, i: el.iDeg * DEG, om: el.omDeg * DEG, w: el.wDeg * DEG, M: el.maDeg * DEG,
           epoch: b.epochJd, n: (2 * Math.PI) / periodDays,
@@ -127,6 +133,7 @@ export function buildCatalog() {
 export const DATA_INFO = {
   smallBodiesFetchedAt: smallBodyData.fetchedAt,
   moonsFetchedAt: moonData.fetchedAt,
+  smallOrbitsFetchedAt: smallOrbitData.fetchedAt,
   smallBodyCount: smallBodyData.bodies.length,
   moonCount: moonData.moons.length,
 };

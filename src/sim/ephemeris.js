@@ -7,6 +7,7 @@ import { planetState, planetElementsAt, earthState, moonGeocentric, equatorialTo
 import { soiRadius } from '../astro/nbody.js';
 import { poleDirection, bodyFrame } from '../astro/rotation.js';
 import { satelliteState } from '../astro/satellites.js';
+import { smallBodyState, smallBodyEllipse } from '../astro/smallbodies.js';
 import { J2000_JD } from '../astro/constants.js';
 
 /** @type {Map<string, import('../data/catalog.js').BodyDescriptor>} */
@@ -122,6 +123,8 @@ function computeState(b, jd) {
       const p = getState(b.parent, jd);
       return { r: vadd(p.r, rel.r), v: vadd(p.v, rel.v) };
     }
+    case 'small':
+      return smallBodyState(eph.model, jd);
     case 'satellite': {
       const rel = satelliteRelative(b, jd);
       const p = getState(b.parent, jd);
@@ -200,7 +203,8 @@ export function getOrbitNormal(secondaryId, jd) {
 /**
  * Orbit elements used for drawing the orbit of `id` and the mu that goes with them.
  * Planets: Standish elements at jd (Earth: Earth-Moon barycenter orbit). Moon: osculating geocentric
- * elements (so the drawn ellipse passes through the Moon). Kepler bodies: their fixed elements.
+ * elements (so the drawn ellipse passes through the Moon). Small bodies: the ellipse they are on at jd. Kepler
+ * bodies: their fixed elements.
  * @returns {{center:string, el:Object, mu:number}|null}
  */
 export function getOrbitElements(id, jd) {
@@ -218,6 +222,8 @@ export function getOrbitElements(id, jd) {
       const el = stateToElements(rel.r, rel.v, mu, jd);
       return { center: 'earth', el, mu };
     }
+    case 'small':
+      return { center: 'sun', el: smallBodyEllipse(eph.model, jd), mu: GM_SUN };
     case 'kepler':
       return { center: b.parent ?? 'sun', el: eph.elements, mu: keplerMu(b) };
     case 'satellite': {

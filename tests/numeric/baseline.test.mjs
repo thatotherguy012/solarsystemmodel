@@ -12,6 +12,9 @@ const current = takeSnapshot();
 
 /** Ids of the moons whose model changed (every catalog moon except Earth's Moon). */
 const REPAIRED_MOONS = new Set(Object.entries(baseline.bodies).filter(([id, b]) => b.type === 'moon' && id !== 'moon').map(([id]) => id));
+/** Ids of the 73 named asteroids, dwarf planets, centaurs, near-Earth objects and comets. */
+const SMALL_TYPES = new Set(['dwarf', 'asteroid', 'trojan', 'centaur', 'neo', 'comet']);
+const SMALL_BODIES = new Set(Object.entries(baseline.bodies).filter(([, b]) => SMALL_TYPES.has(b.type)).map(([id]) => id));
 
 /**
  * Allowed differences. `match(path)` selects leaves; `ok(a, b, path)` (optional) bounds the size of the change.
@@ -24,6 +27,15 @@ export const ALLOWED = [
   // Task 0.3: every moon except Earth's Moon moved from year-2000 osculating elements to a long-term mean orbit
   // fitted to JPL Horizons, so its position and velocity differ at every date (that is the repair).
   { name: 'moon positions (task 0.3)', match: (p) => { const m = p.match(/^\/positions\/[^/]+\/([^/]+)\/[rv]\/\d$/); return !!m && REPAIRED_MOONS.has(m[1]); } },
+  // The small bodies: each followed one fixed ellipse; each now follows its orbit from JPL Horizons over 1900 to 2300
+  // (docs/BUILD-LOG.md, "Small bodies"), so its position and velocity differ at every date (that is the repair).
+  { name: 'positions of the 73 small bodies', match: (p) => { const m = p.match(/^\/positions\/[^/]+\/([^/]+)\/[rv]\/\d$/); return !!m && SMALL_BODIES.has(m[1]); } },
+  // What the example scenario has at a small body, in 2027, when the old ellipses were still nearly right: the camp on
+  // Vesta (up to 0.0008 AU), and Ardent's second leg, Mars to Ceres (its end 0.00025 AU away, so its length, engine
+  // figures and path change in the fourth or fifth figure). Its dates do not change.
+  { name: 'example: the camp on Vesta', match: (p) => /^\/example\/objects\/ex-vesta\/positions\/[^/]+\/\d$/.test(p), ok: (x, y) => Math.abs(x - y) < 0.001 },
+  { name: "example: Ardent's leg to Ceres, positions", match: (p) => /^\/example\/objects\/ex-ardent\/(positions\/t\+(40|100|300)|legs\/1\/P1)\/\d$/.test(p), ok: (x, y) => Math.abs(x - y) < 0.002 },
+  { name: "example: Ardent's leg to Ceres, figures", match: (p) => /^\/example\/objects\/ex-ardent\/legs\/1\/(distanceAu|accelAuDay2|vPeakAuDay|dvAuDay|audit\/\w+)$/.test(p), ok: (x, y) => Math.abs(x - y) < 0.001 * Math.abs(x) },
   // Task 0.2: equatorialPlane() now uses the time-dependent IAU pole (full model at the date) instead of the
   // catalog's constant terms. Measured change of direction at 2026-12-22: Mars 1.58 deg (the fault in the brief),
   // Moon 3.05 (18.6-year precession of the lunar pole), Neptune 0.51, Earth 0.15 (26 years of precession),
@@ -66,4 +78,5 @@ test('the baseline covers what the brief asks for', () => {
   assert.equal(legs.length, 4, 'every leg of the example scenario');
   assert.equal(baseline.porkchop.vinfDep.length, baseline.porkchop.nx * baseline.porkchop.ny, 'one launch-window grid');
   assert.ok(REPAIRED_MOONS.size >= 28, 'moons are in the baseline too, so their repair is visible');
+  assert.equal(SMALL_BODIES.size, 73, 'and the small bodies');
 });

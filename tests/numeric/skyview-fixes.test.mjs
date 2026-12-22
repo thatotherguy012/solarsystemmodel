@@ -180,7 +180,9 @@ test('fix 1: decades ahead on the slowest worlds, each search in well under two 
   const cases = [
     ['miranda', 80, 0, 'sunset', '2047-09-27'], ['miranda', 80, 0, 'sunrise', '2047-09-27'], ['miranda', -80, 0, 'sunrise', '2047-08-04'],
     ['titania', -85, 20, 'sunrise', '2048-12-27'], ['oberon', 89.9, 20, 'sunset', '2050-02-24'],
-    ['pluto', 80, 0, 'sunset', '2096-09-12'], ['pluto', -80, 0, 'sunrise', '2096-06-05'], ['charon', -75, 0, 'sunrise', '2090-02-08'],
+    // (Pluto follows its real orbit since the small bodies were corrected, and these dates came half a year earlier:
+    // JPL Horizons has the Sun 9.89 degrees north over Pluto on 2096-03-21, the app too; the old ellipse had 10.26)
+    ['pluto', 80, 0, 'sunset', '2096-03-24'], ['pluto', -80, 0, 'sunrise', '2095-12-16'], ['charon', -75, 0, 'sunrise', '2089-09-14'],
     ['triton', 80, 0, 'sunrise', '2039-12-04'], ['triton', -80, 0, 'sunset', '2040-01-29'],
     ['moon', 90, 0, 'sunset', '2027-08-16'], ['moon', -90, 0, 'sunrise', '2027-07-22'], ['moon', -89.99, 50, 'sunset', '2027-02-21'],
   ];

@@ -38,7 +38,7 @@ export function bodyUserHidden(b, hidden) {
 
 /** Semi-major axis (AU) of a body's orbit about its parent, if it has Kepler elements. */
 function orbitSemiMajor(b) {
-  if (b.ephem.kind === 'kepler' || b.ephem.kind === 'satellite') return b.ephem.elements.a;
+  if (b.ephem.kind === 'kepler' || b.ephem.kind === 'small' || b.ephem.kind === 'satellite') return b.ephem.elements.a;
   if (b.ephem.kind === 'moon-earth') return 384400 / AU_KM;
   return null;
 }
