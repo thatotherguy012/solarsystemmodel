@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Scenic surfaces: development page</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #hud { position: fixed; left: 10px; bottom: 8px; color: #9aa4b2; font: 12px/1.4 system-ui, sans-serif; white-space: pre-line; pointer-events: none; }
+</style>
+</head>
+<body>
+<!--
+  Development page for the surface material (src/scene/scenic/bodyMaterial.js): one world, or a small set-up of
+  worlds, lit and viewed as asked in the query string. See dev/surface.js for the parameters.
+    http://localhost:5173/dev/surface.html?scene=earth&phase=60
+-->
+<div id="hud"></div>
+<script type="module" src="./surface.js"></script>
+</body>
+</html>

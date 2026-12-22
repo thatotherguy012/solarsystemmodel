@@ -32,10 +32,14 @@ import { createSky } from './sky.js';
 import { createRings } from './rings.js';
 import { createExposure } from './exposure.js';
 import { createSun } from './sun.js';
-import { createAtmospheres } from './atmosphere.js';
+import { createAtmospheres, atmosphereUniforms } from './atmosphere.js';
+import { ATMO_UNIFORMS_GLSL, ATMO_CORE_GLSL, ATMO_SURFACE_GLSL } from './glsl/atmoChunks.js';
+import { atmosphereOf } from '../../data/atmospheres.js';
 
 /** Below this apparent radius (pixels) a world is drawn as a point of light instead of a disc. */
 export const DISC_MIN_PX = 1.4;
+/** Above this apparent radius the point of light is gone and only the disc is drawn. */
+const POINT_MAX_PX = 2.1;
 /** At most this many shadow-casting neighbours are handed to a surface shader. */
 export const MAX_OCCLUDERS = 8;
 /** Map level by apparent radius in pixels: 2K below the first, 4K below the second, 8K above. */
@@ -126,13 +130,14 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
   const atmospheres = createAtmospheres();
   const plugins = [sky, createRings({ maps }), sun, atmospheres];
   let quality = { name: 'high', maxLevel: 2 };
+  let lastVenusRadar = false;
 
   /**
    * Bodies that can throw a shadow on `it` (brief task 1.6: eclipses between a planet and its moons): the planet for
    * a moon, the moons for a planet. Each is { center: [x, y, z], radius } in the body's own axes, in units of its
    * equatorial radius; at most MAX_OCCLUDERS, nearest first.
    */
-  function occludersOf(it) {
+  function occludersOf(it, jdNow) {
     const b = it.body;
     const ids = b.type === 'moon' && b.parent ? [b.parent, ...moonsOf(b.parent).filter((id) => id !== b.id)] : moonsOf(b.id);
     if (!ids.length) return NO_OCCLUDERS;
@@ -144,16 +149,42 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
       const d = [(o.e.rel[0] - rel[0]) / a, (o.e.rel[1] - rel[1]) / a, (o.e.rel[2] - rel[2]) / a];
       // only bodies on the sunward side can shadow this one
       if (dot(d, it.sunDir) <= 0) continue;
-      out.push({ id, center: [dot(f.x, d), dot(f.y, d), dot(f.z, d)], radius: o.radiiAu[0] / a, polarRadius: o.radiiAu[2] / a, dist: Math.hypot(d[0], d[1], d[2]) });
+      // the occluder's own spin axis (its flattening is about that axis), in this body's axes
+      const oz = (o.disc && o.frame ? o.frame : getBodyFrame(id, jdNow)).z;
+      out.push({
+        id, center: [dot(f.x, d), dot(f.y, d), dot(f.z, d)], radius: o.radiiAu[0] / a, polarRadius: o.radiiAu[2] / a,
+        pole: [dot(f.x, oz), dot(f.y, oz), dot(f.z, oz)], dist: Math.hypot(d[0], d[1], d[2]),
+      });
     }
     out.sort((p, q) => p.dist - q.dist);
     return out.length > MAX_OCCLUDERS ? out.slice(0, MAX_OCCLUDERS) : out;
   }
 
+  /**
+   * The manifest record of a layer, with `meanLinear` (the map's mean linear luminance) worked out once from the
+   * packed `meanSrgb`: the surface shader uses it to give the disc the world's true brightness.
+   */
+  function layerInfo(id, layer) {
+    const L = maps.info(id, layer);
+    if (L && L.meanLinear === undefined) {
+      const c = L.meanSrgb;
+      const lin = (v) => { const x = v / 255; return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); };
+      L.meanLinear = Array.isArray(c) ? 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]) : null;
+    }
+    return L;
+  }
+
   function ensureMesh(it) {
     if (it.mesh) return;
     const a = it.radiiAu[0];
-    it.material = createBodyMaterial(it.body, it.surface, [1, it.radiiAu[1] / a, it.radiiAu[2] / a]);
+    // A world with air whose ground can be seen (Earth, Mars, Pluto, Triton): the surface shader lights its ground
+    // through the atmosphere model and draws the air in front of itself, which is exact and has no seam; the
+    // atmosphere shell then only draws what the globe does not cover. Not at Low quality (it costs a few
+    // milliseconds a frame): there the shell does the whole job in one cheaper pass. The choice is made when the
+    // world is first drawn.
+    const air = quality.name !== 'low' && atmosphereOf(it.body.id) && !atmosphereOf(it.body.id).hidesSurface ? atmosphereUniforms(it.body.id, a * AU_KM) : null;
+    const opts = air ? { atmosphere: { uniforms: air, glsl: ATMO_UNIFORMS_GLSL + ATMO_CORE_GLSL + ATMO_SURFACE_GLSL } } : undefined;
+    it.material = createBodyMaterial(it.body, it.surface, [1, it.radiiAu[1] / a, it.radiiAu[2] / a], opts);
     it.mesh = new THREE.Mesh(sphere, it.material);
     it.mesh.name = `scenic-${it.body.id}`;
     it.mesh.frustumCulled = false; // positions are focus-relative and huge ranges make the bounds unreliable
@@ -161,6 +192,7 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
   }
 
   function update(fc) {
+    lastVenusRadar = !!fc.venusRadar;
     const on = fc.look === 'scenic';
     if (group.visible !== on) { group.visible = on; for (const p of plugins) p.setVisible?.(on); }
     if (!on) return;
@@ -199,6 +231,8 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
         const cam = [(camPos.x - rel[0]) / a, (camPos.y - rel[1]) / a, (camPos.z - rel[2]) / a];
         const level = px < LEVEL_PX[0] ? 0 : px < LEVEL_PX[1] ? 1 : 2;
         const id = it.body.id, lv = Math.min(level, quality.maxLevel);
+        // Venus: the eye sees the cloud tops; the radar surface is an option (View menu)
+        const colorLayer = id === 'venus' && fc.venusRadar && maps.has('venus', 'radar') ? 'radar' : 'color';
         updateBodyMaterial(it.material, {
           body: it.body, surface: it.surface, jd,
           sunDirObj: [dot(f.x, it.sunDir), dot(f.y, it.sunDir), dot(f.z, it.sunDir)],
@@ -206,22 +240,23 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
           // the Sun's angular radius as seen from the body (radians): sets how soft shadow edges are
           sunAngRadius: Math.asin(Math.min(1, SUN_RADIUS_AU / dSun)),
           camPosObj: [dot(f.x, cam), dot(f.y, cam), dot(f.z, cam)],
-          colorMap: maps.get(id, 'color', lv),
+          colorMap: maps.get(id, colorLayer, lv),
           /** any other layer of this body ('night', 'clouds', 'spec', 'height', ...), or null */
           getMap: (layer) => maps.get(id, layer, lv),
-          mapInfo: (layer) => maps.info(id, layer),
-          occluders: occludersOf(it),
+          mapInfo: (layer) => layerInfo(id, layer === 'color' ? colorLayer : layer),
+          occluders: occludersOf(it, jd),
           level: lv, px, quality,
         });
       } else if (it.mesh) it.mesh.visible = false;
-      // point of light: every visible world below ~3 px (it blends into the disc as the disc grows)
-      if (e.visible && px < 3) {
+      // point of light: every visible world too small for a disc; it fades out quickly once the disc takes over, so
+      // the glow does not sit round a small crescent
+      if (e.visible && px < POINT_MAX_PX) {
         const toCam = [camPos.x - rel[0], camPos.y - rel[1], camPos.z - rel[2]];
         const dc = Math.hypot(toCam[0], toCam[1], toCam[2]) || 1e-12;
         const phase = Math.acos(Math.max(-1, Math.min(1, dot(it.sunDir, toCam) / dc)));
         const mag = sphereMagnitude(a, it.surface.albedo, dSun, dc, phase) + pointGain;
         const look = pointLook(mag);
-        const fade = px < DISC_MIN_PX ? 1 : Math.max(0, 1 - (px - DISC_MIN_PX) / (3 - DISC_MIN_PX));
+        const fade = px < DISC_MIN_PX ? 1 : Math.max(0, 1 - (px - DISC_MIN_PX) / (POINT_MAX_PX - DISC_MIN_PX));
         col.set(it.body.color).lerp(WHITE, 0.55);
         const k = look.intensity * fade;
         pPos[3 * n] = rel[0]; pPos[3 * n + 1] = rel[1]; pPos[3 * n + 2] = rel[2];
@@ -265,6 +300,8 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
     }),
     sun,
     atmospheres,
+    /** Whether Venus is being shown by radar (for the inspector's provenance note). */
+    venusRadar: () => lastVenusRadar,
     positionOf: (id, jd) => getPosition(id, jd),
   };
 }

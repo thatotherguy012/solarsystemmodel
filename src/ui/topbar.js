@@ -1,6 +1,7 @@
 // Top bar (scenario name, search, + Add, Scenario ▾, Tools ▾, Simple / Full switch, Help) and the view toolbar over
 // the canvas (visibility chips, marker size, View menu with the rarely used layers, "Following: X" pill, first-run tip).
-import { store, setDetail, setLook, setToggle, effectiveToggles, setQuality, setSunlight } from '../sim/store.js';
+import { store, setDetail, setLook, setToggle, effectiveToggles, setQuality, setSunlight, setVenusRadar } from '../sim/store.js';
+import { EDITION } from '../edition.js';
 import { nameOf } from '../sim/custom.js';
 
 const CHIPS = [
@@ -116,6 +117,7 @@ export function initTopbar(app) {
     }
     const q = ev.target.closest('button[data-quality]');
     if (q) { setQuality(q.dataset.quality); return; }
+    if (ev.target.closest('button[data-venus-radar]')) { setVenusRadar(!store.get().venusRadar); return; }
     if (ev.target.closest('button[data-sunlight]')) {
       setSunlight(store.get().sunlight === 'true' ? 'auto' : 'true');
       return;
@@ -151,6 +153,7 @@ export function initTopbar(app) {
     const st = store.get();
     for (const b of $('view-menu').querySelectorAll('[data-quality]')) b.setAttribute('aria-checked', String(b.dataset.quality === st.quality));
     $('view-menu').querySelector('[data-sunlight]')?.setAttribute('aria-checked', String(st.sunlight === 'true'));
+    $('view-menu').querySelector('[data-venus-radar]')?.setAttribute('aria-checked', String(!!st.venusRadar));
   };
   renderToggles();
 
@@ -181,6 +184,7 @@ export function initTopbar(app) {
     const look = store.get().look;
     for (const b of lookSw.querySelectorAll('[data-look]')) b.setAttribute('aria-pressed', String(b.dataset.look === look));
     document.getElementById('app').dataset.look = look;
+    document.getElementById('app').dataset.edition = EDITION;
   };
   renderLook();
 
@@ -218,7 +222,7 @@ export function initTopbar(app) {
 
   store.subscribe((s, changed) => {
     if (changed.includes('scenarioName')) renderName();
-    if (['toggles', 'scenicToggles', 'look', 'quality', 'sunlight'].some((k) => changed.includes(k))) renderToggles();
+    if (['toggles', 'scenicToggles', 'look', 'quality', 'sunlight', 'venusRadar'].some((k) => changed.includes(k))) renderToggles();
     if (changed.includes('look')) renderLook();
     if (changed.includes('markerPx')) renderSlider();
     if (changed.includes('detail')) renderDetail();

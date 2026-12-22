@@ -2,6 +2,7 @@
 // facts (distances, signal delay, speed, trip) with the technical tabs (Overview · Distances · Orbit) behind a
 // "Details" expander; Full mode shows the tabs directly. Ships with a drive mirror the command bar's buttons. §8, v3.
 import { AU_KM, LIGHT_S_PER_AU, GM_SUN, auDay2ToMS2, G0_M_S2 } from '../astro/constants.js';
+import { scenicProvenance } from './provenance.js';
 import { vsub, vlen } from '../astro/vec3.js';
 import { stateToElements } from '../astro/kepler.js';
 import { formatJd } from '../astro/time.js';
@@ -289,10 +290,16 @@ export function initInspector(app) {
       const err = s.ctx.errors.get(o.id);
       if (err) badges.push(['err', `⚠ ${err}`]);
     }
+    // what the Scenic look draws for this world that is not from observation (brief: mark it "illustrative")
+    const prov = !o && getBody(id) && s.look === 'scenic' ? scenicProvenance(getBody(id), app.view?.scenic, s.jd) : null;
+    if (prov?.illustrative) badges.push(['warn', 'Illustrative', prov.reasons.join(' ')]);
     if (s.focus === id) badges.push(['plain', 'Camera follows']);
     if (s.measure && (s.measure.a === id || s.measure.b === id)) badges.push(['measure', 'Measured']);
-    const html = badges.map(([k, t]) => `<span class="badge badge-${k}">${esc(t)}</span>`).join('');
-    if (el.innerHTML !== html) el.innerHTML = html;
+    let html = badges.map(([k, t, tip]) => `<span class="badge badge-${k}"${tip ? ` title="${esc(tip)}"` : ''}>${esc(t)}</span>`).join('');
+    if (prov) {
+      html += `<div class="provenance" data-f="provenance">${prov.reasons.map((r) => `<div class="prov-line prov-made">${esc(r)}</div>`).join('')}${prov.real.map((r) => `<div class="prov-line prov-real">${esc(r)}</div>`).join('')}${prov.credits.length ? `<div class="prov-line prov-credit">Maps: ${prov.credits.map(esc).join('; ')}</div>` : ''}</div>`;
+    }
+    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   }
 
   function refreshOverview(s, id, o) {
@@ -561,7 +568,7 @@ export function initInspector(app) {
       shell(s);
       return;
     }
-    if (changed.some((k) => k === 'jd' || k === 'measure' || k === 'focus' || k === 'ctx')) refresh();
+    if (changed.some((k) => k === 'jd' || k === 'measure' || k === 'focus' || k === 'ctx' || k === 'look')) refresh();
   });
   // N-body legs / gravity audits finishing in the background
   onTrajectoryUpdate(() => refresh(true));

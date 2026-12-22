@@ -13,13 +13,14 @@ const LOOK_KEY = 'ssm.ui.look';
 const SCENIC_TOGGLES_KEY = 'ssm.ui.scenicToggles';
 const QUALITY_KEY = 'ssm.ui.quality';
 const SUNLIGHT_KEY = 'ssm.ui.sunlight';
+const VENUS_RADAR_KEY = 'ssm.ui.venusRadar';
 
 /**
  * Layers the Scenic look hides by default: it shows the sky as it is, so no orbit lines, grids or belt dots until
  * you switch them on. The Scenic look keeps its own on/off choices (remembered in this browser), so switching looks
  * never changes the Chart look's layers, which are saved with the scenario.
  */
-export const SCENIC_TOGGLE_DEFAULTS = { orbits: false, grid: false, belt: false, kirkwood: false, beltMean: false };
+export const SCENIC_TOGGLE_DEFAULTS = { orbits: false, grid: false, belt: false, kirkwood: false, beltMean: false, asteroids: false, comets: false };
 export const QUALITY_LEVELS = ['auto', 'low', 'medium', 'high'];
 
 const readLocal = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -66,6 +67,7 @@ function loadDetail() {
  * @property {Object} scenicToggles         the Scenic look's own layer choices, overriding `toggles` (localStorage)
  * @property {'auto'|'low'|'medium'|'high'} quality  rendering quality of the Scenic look (localStorage)
  * @property {'auto'|'true'} sunlight       'auto': exposure follows the sunlight where you look; 'true': as dim as it really is
+ * @property {boolean} venusRadar           Scenic look, full edition: show Venus's radar surface instead of its cloud tops
  */
 
 function createStore(initial) {
@@ -126,6 +128,7 @@ export const store = createStore({
   scenicToggles: loadScenicToggles(),
   quality: QUALITY_LEVELS.includes(readLocal(QUALITY_KEY)) ? readLocal(QUALITY_KEY) : 'auto',
   sunlight: readLocal(SUNLIGHT_KEY) === 'true' ? 'true' : 'auto',
+  venusRadar: readLocal(VENUS_RADAR_KEY) === '1',
 });
 
 /** Switch the Simple / Full detail level (remembered in this browser). */
@@ -147,6 +150,12 @@ export function setQuality(q) {
   const v = QUALITY_LEVELS.includes(q) ? q : 'auto';
   writeLocal(QUALITY_KEY, v);
   store.set({ quality: v });
+}
+
+/** Venus in the Scenic look: its cloud tops (what the eye sees) or, in the full edition, its surface as radar sees it. */
+export function setVenusRadar(on) {
+  writeLocal(VENUS_RADAR_KEY, on ? '1' : '0');
+  store.set({ venusRadar: !!on });
 }
 
 /** 'auto' (exposure follows the sunlight where you look) or 'true' (as dim as it really is out there). */

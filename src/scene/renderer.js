@@ -348,12 +348,20 @@ export function createRenderer(container, opts) {
   }
 
   // ---------------------------------------------------------------- label declutter
-  function declutter(items) {
+  function declutter(items, scenicLook = false) {
     const cands = items.filter((it) => it.label);
     cands.sort((a, b) => b.priority - a.priority);
     const placed = [];
+    // Scenic look: worlds are drawn at true size, so one can hide another. A name floating over the Moon's disc for a
+    // planet that is really behind it reads as a mark on the Moon: hide the names of things behind a disc.
+    const discs = scenicLook ? items.filter((d) => d.kind === 'body' && d.visible && !d.behind && d.r >= 6 && d.camDist > 0) : [];
     for (const it of cands) {
       let show = it.wantLabel && !it.behind && it.x > -200 && it.x < width + 50 && it.y > -20 && it.y < height + 20;
+      if (show && discs.length && it.camDist > 0) {
+        for (const d of discs) {
+          if (d !== it && d.id !== it.anchorId && d.camDist < it.camDist && Math.hypot(it.x - d.x, it.y - d.y) < d.r - 1) { show = false; break; }
+        }
+      }
       if (show) {
         const x0 = it.kind === 'grid' ? it.x : it.x + Math.min(it.r, 400) + 4;
         const rect = [x0, it.y - 8, x0 + it.labelW, it.y + 8];
@@ -432,7 +440,7 @@ export function createRenderer(container, opts) {
     sunLight.position.set(-F[0], -F[1], -F[2]);
     const fc = {
       jd, F, ctx, camera, camPos: camera.position, camDistance: camDistance(), pxPerRad, width, height, toggles: effectiveToggles(s), markerPx: s.markerPx,
-      look: s.look, sunlight: s.sunlight, quality: s.quality,
+      look: s.look, sunlight: s.sunlight, quality: s.quality, venusRadar: s.venusRadar,
       // the Scenic look draws the Sun itself (src/scene/scenic/sun.js): bodies.js hides its marker sphere and glow
       scenicSun: true,
       selection: s.selection, focus: displayedFocus, measure: s.measure, items: [], screen: new Map(), project,
@@ -472,7 +480,7 @@ export function createRenderer(container, opts) {
       selectedLabelId = selKey;
     }
 
-    declutter(fc.items);
+    declutter(fc.items, s.look === 'scenic');
     renderer.render(scene, camera);
     labelRenderer.render(scene, camera);
     lastItems = fc.items;

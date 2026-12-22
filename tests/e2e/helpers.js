@@ -78,8 +78,9 @@ export async function lookAtSurface(page, body, lonDeg, latDeg, { radii = 4, jd 
     const dir = app.view.camera.position.clone().set(d[0], d[1], d[2]);
     app.view.moveCamera({ id: body, distance: radii * api.getBody(body).radiusKm / 149597870.7, dir, animate: false, recentre: true });
   }, { body, lonDeg, latDeg, radii, jd, lit });
-  await page.waitForFunction(() => { const m = window.__ssm.app.view.scenic.debug().maps; return m.pending === 0; }, null, { timeout: 30000 });
-  await page.waitForTimeout(400);
+  // Wait until the view has really been redrawn from the new place and has finished loading and settling: maps are
+  // only asked for when a frame is drawn, and the software renderer of the test browser can take a while per frame.
+  await settle(page);
   return page.evaluate(({ body, also }) => {
     const { store, app, api } = window.__ssm;
     const t = store.get().jd;
@@ -95,6 +96,16 @@ export async function lookAtSurface(page, body, lonDeg, latDeg, { radii = 4, jd 
     };
     return { centre: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, points: also.map(([lon, lat]) => project(lon, lat)) };
   }, { body, also });
+}
+
+/** Wait until the Scenic view has drawn a few fresh frames and nothing is loading or adapting any more. */
+export async function settle(page) {
+  const from = await page.evaluate(() => { window.__ssm.app.view.invalidate(4); return window.__ssm.app.view.perf().rendered; });
+  await page.waitForFunction((n) => {
+    const v = window.__ssm.app.view;
+    return v.perf().rendered >= n + 4 && !v.scenic.busy() && v.scenic.debug().maps.pending === 0;
+  }, from, { timeout: 60000 });
+  await page.waitForTimeout(250);
 }
 
 /** Read a value from the app's store. */

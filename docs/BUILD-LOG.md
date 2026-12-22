@@ -274,3 +274,135 @@ Newest entries are at the bottom of each stage.
 - `scripts/dev/perf.mjs` measures frames per second on the real card with vertical sync off. Skeleton only
   (plain-coloured worlds, before atmospheres, rings, maps): 757 to 954 frames a second at 2560 x 1440 on the
   GTX 1080. Final figures are at the gate.
+
+### 1.2 Map pipeline
+
+- `npm run maps` (`scripts/maps/build.mjs`) downloads 34 originals (5.29 GB) into `map-sources/originals/`
+  (resumable, complete files skipped), checks them, converts each to the one convention (equirectangular,
+  longitude 0 at the centre, east to the right, north up), writes lossless 2K / 4K / 8K working copies, runs the
+  orientation checks and writes `docs/MAP-CREDITS.md`. A full re-processing takes about 5 minutes; a re-run with
+  nothing changed 13 seconds. `--only <body>` and `--skip-download` exist.
+- `npm run build:full` packs (`scripts/maps/pack.mjs`) and builds. Real output:
+  `full edition: 90 files, 194.9 MB (limit 400 MB); largest maps\sky-milkyway-8k.js 13.1 MB (limit 40 MB)`.
+  Nothing had to be lowered or dropped to fit. All 2K levels together are about 13 MB.
+- **33 layers of 26 bodies**, every first-choice source of brief section 7 worked, no fallback was needed and
+  nothing was left out: USGS mosaics (Mercury, Venus radar, Mars, Io, Europa, Ganymede, Callisto, Triton, Pluto,
+  Charon, Ceres, Vesta), NASA (Blue Marble, Black Marble, CGI Moon Kit colour and heights, Cassini maps of six
+  Saturn moons, Pluto colour, Deep Star Maps Milky Way), PDS (MOLA 16 pixels per degree, 33 MB, instead of the
+  2 GB USGS grid), Solar System Scope under CC BY 4.0 (Jupiter, Saturn and its ring strip, Uranus, Neptune,
+  Venus's clouds, the Sun, Earth's clouds and water mask).
+- **Levels a source cannot honestly fill were skipped**: Solar System Scope's "8K" Jupiter, Saturn and Sun are
+  really 4096 pixels wide, so those stop at 4K; Uranus and Neptune at 2K; Mimas and Ceres at 4K; height maps at 4K.
+- **Orientation: every layer passes.** The rule: every landmark is found at its gazetteer coordinates AND each
+  wrong orientation (mirrored, turned 180 degrees, both, upside down) fails at least one landmark. Coordinates
+  come from the IAU/USGS Gazetteer of Planetary Nomenclature; all of the brief's landmarks were confirmed there.
+  Two or more landmarks per body (Mars: Syrtis Major, Acidalia, Mare Cimmerium on the colour map and Olympus Mons,
+  Hellas, Elysium Mons on the height map; Moon: Tycho, Mare Crisium, Aristarchus; Io: Loki, Pele's red ring;
+  Pluto: Sputnik Planitia against Belton Regio; Ceres: Occator's Cerealia Facula; and so on). The full table with
+  the measured numbers is in `docs/MAP-CREDITS.md`. Worlds with nothing fixed to test (Sun, Venus's clouds,
+  Earth's clouds, Saturn's globe, Uranus) are listed there with the reason; Jupiter and Neptune are checked for
+  north/south only (Great Red Spot and Great Dark Spot in the south), because their longitudes drift.
+- **A trap that did not spring:** USGS labels for Io, Europa and Callisto say longitude is west-positive, but the
+  images are drawn east-to-the-right, so they are not mirrored. The landmark checks, not the labels, decided.
+- **Saturn's ring strip** was scaled by the B-ring and A-ring outer edges; the other features then fall within
+  195 km (C inner +13 km, B inner +195 km, A inner -34 km, Encke Gap -14 km).
+- **What is not real is flagged per layer** (`illustrative` and `note` in the manifest, shown in the inspector and
+  in Help): the Sun (an artist's texture), Venus's clouds, Earth's one frozen cloud pattern, Jupiter and Saturn
+  (real bands frozen at one moment), Uranus, and Neptune (recoloured from the enhanced deep blue to a pale blue
+  near Uranus's, after Irwin et al. 2024; the exact shade is a judgement). Regions never imaged are smooth,
+  featureless fills, with the share stated: Triton 33%, Charon 27%, Pluto 22%. Enhanced colours were muted
+  (Mercury to 30%, Saturn's moons to 15-30%, Triton to 45%).
+- **Licences**: USGS is U.S. public domain (credit requested); NASA material is not copyrighted (credit NASA and
+  the teams, no implied endorsement); Solar System Scope is CC BY 4.0, where **attribution is required**. The
+  credit lines are in the manifest and shown in Help; full terms as read on 2026-12-22 are in `MAP-CREDITS.md`.
+- 20 numeric tests cover the convention helpers and the landmark-check logic on synthetic images (no downloads).
+
+### 1.3, 1.6, 1.9 Surfaces, eclipses, generated worlds
+
+- `src/scene/scenic/bodyMaterial.js` with `glsl/eclipse.js`, `glsl/noise.js`, `glsl/procedural.js`, and the
+  per-body table `src/data/surfaces.js` (52 records plus type defaults).
+- **Surfaces.** Only the Sun lights a world. The day-night edge is crisp on airless worlds and soft where there
+  is air. Lunar-type shading for dusty airless worlds (the full Moon is evenly bright to its edge); limb darkening
+  for the giants. Relief shading from the height maps of the Moon and Mars, at true scale. Earth: sun-glint on
+  water only (water mask), clouds lit separately with a faint shadow, city lights only on the night side,
+  fading in through twilight.
+- **Eclipses** are computed in the shader: for each surface point, the exact fraction of the Sun's disc hidden by
+  each neighbour (the planet for a moon, the moons for a planet; up to eight), with the penumbra set by the Sun's
+  true angular size, and an oblate planet's shadow treated as oblate. No shadow maps. Tested against the textbook
+  two-circle formula over 40,000 cases.
+- **Ring shadow on Saturn** uses the same profile table as the rings themselves.
+- **Worlds nobody has photographed** (and every world in the light edition) get a quiet generated surface, seeded
+  by the body's id so it never changes: rock 65, ice 25, comet 12, gas 4, haze 2, lava 1 (Io), ocean 1 (Earth
+  without its map: a blue globe with soft cloud). 72 small bodies get a lumpy shape. `surfaceProvenance()` says
+  in plain words what is invented; the inspector shows it.
+- **Honest limits recorded by the agent:** the Jupiter and Saturn limb darkening and the colour tints were set by
+  eye; craters on generated surfaces are sparser and more uniform than real ones; lumpy shapes are radial only.
+  The albedo table and its citations were typed from memory: they were sent to a separate fact-check (below).
+
+### 1.4 Atmospheres
+
+- One scattering shader (`src/scene/scenic/atmosphere.js`, `glsl/atmoChunks.js`), settings and a source per world
+  in `src/data/atmospheres.js`: Earth, Mars, Venus, Titan in full; Pluto and Triton a faint haze. Single
+  scattering integrated along the view ray, a small multiple-scattering table per world, the planet's own shadow,
+  no depth-buffer reads.
+- Where the ground is visible (Earth, Mars, Pluto, Triton) the surface shader lights its ground through the same
+  model and draws the air in front of itself; the shell draws only what the globe does not cover. At Low quality
+  the shell does it all in one cheaper pass.
+- **Fitted or chosen, and labelled so in the data file:** Earth's ozone in the red channel (the tabulated value
+  turned white clouds magenta), Titan's haze albedo (fitted so the disc has Titan's observed brightness), the
+  brightness of Titan's detached layer, Pluto's blue slope, Venus's upper-haze depth.
+- **Not modelled:** refraction (so no flattened setting Sun and no red ring round a backlit Earth), shadows of
+  moons or rings on the air, Pluto's fine haze layers, Mars's ice hazes.
+
+### 1.5 Saturn's rings
+
+- `ringProfile.js`: optical depth and colour against radius, with ring boundaries, named gaps and ringlets from
+  the NASA PDS Ring-Moon Systems Node tables and Cassini-era literature. The A-ring inner edge is 122,050 km (the
+  Cassini value) rather than the brief's 122,170 km.
+- `rings.js`: single-scattering reflection and transmission through a slab, so the lit face is bright where there
+  is much material and the unlit face is bright where there is little; forward scattering by dust when backlit;
+  Saturn's flattened shadow on the rings; transparency; stable edge-on.
+- **Check that came for free:** on 2026-12-22 the Sun is 10.8 degrees south of the ring plane (Appendix A's
+  sub-solar latitude). A camera north of the rings therefore sees the unlit face, and the picture shows exactly
+  that reversal: B ring dark, C ring and Cassini Division glowing.
+- Illustrative: without a ring map, grooves finer than about 500 km are generated (the inspector says so).
+  Not done: Saturn-shine on the rings, the G and E rings, spokes, rings for Uranus.
+
+### 1.7 Sun and exposure
+
+- `sun.js`: the disc at true size with a physically shaped limb-darkening law, generated granulation and
+  sunspots (illustrative) or the edition's Sun map; glare drawn as geometry (core bloom, veil, faint rays) that
+  grows with apparent brightness and fades by the fraction of the disc a world hides.
+- `exposure.js`: automatic exposure following the sunlight where the camera looks (Neptune gets exactly 900
+  times Earth's), stopping down when the Sun is the subject, adapting in about half a second and then settling so
+  drawing can stop. **True sunlight** is one fixed exposure, right at Earth: Saturn 91 times dimmer, Neptune 904
+  times. Stars and the Milky Way fade when a bright surface or the Sun fills the view.
+- **Decision (presentation, not physics):** in automatic mode the glare gets half the distance compensation, so
+  the Sun still looks smaller and weaker from Neptune even though the worlds there are fully exposed.
+- **Tone curve replaced** on the Sun agent's evidence: linear to 0.6 with an extended-Reinhard shoulder. A cloud
+  is 6.7 times the Moon's brightness; the old curve showed 4.4 times, the new one 6.1.
+
+### 1.8 Sky
+
+- `scripts/fetch-stars.mjs` bakes the Yale Bright Star Catalogue, 5th revised edition (public domain) into
+  `src/data/stars.json`: 9,096 stars, 136 proper names, 123 KB. Both editions use it.
+- `sky.js`: stars as sharp Gaussian points on the shared brightness scale, coloured from B-V; the Milky Way from
+  NASA's Deep Star Maps where the edition has it (stored with right ascension to the right, rotated from the
+  equatorial frame to the app's ecliptic frame). The light edition has stars only: no fake Milky Way.
+- Tests: Sirius, Vega and Polaris within 0.05 degrees of independently computed directions; on the rendered sky,
+  the synthetic map's markers at the galactic centre, RA 0, RA 6 h and the pole, and at Vega and Sirius, land
+  where the catalogue's stars are.
+- Not done: proper motion (Arcturus is 0.12 degrees off by 2187).
+
+### Integration notes (coordinator)
+
+- A fault of my own, found by the sky orientation test: after the draw-on-demand change, the last frame of every
+  camera move was drawn with the old camera orientation (a one-frame flash). Fixed in `renderer.js`.
+- Names of things that are behind a world's disc are hidden in the Scenic look (a planet's name floating over
+  the Moon's face read as a mark on the Moon).
+- Asteroid and comet names are off by default in the Scenic look (they are too faint to see); a selected or
+  followed one is always shown.
+- Venus has a View-menu option in the full edition: the radar surface instead of the cloud tops, marked in the
+  inspector as not what the eye would see.
+- The screenshot of Jupiter for the gate shows a double shadow transit the model predicts for 2026-12-22 near
+  12:30 UT (Io at 12:43, Europa at 12:14). I did not check that against a published table of Jovian phenomena.

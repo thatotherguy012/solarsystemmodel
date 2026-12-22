@@ -452,3 +452,11 @@ details.advanced.flat > summary { display: none; }
 .menu-pop .menu-label { padding: 6px 12px 2px; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3, #7f8896); }
 .menu-pop [role='menuitemradio'][aria-checked='true']::before { content: '● '; color: var(--accent); }
 .menu-pop [role='menuitemradio'][aria-checked='false']::before { content: '○ '; opacity: 0.5; }
+/* ---- inspector: what in the Scenic look is real and what is illustrative */
+.provenance { flex-basis: 100%; margin-top: 4px; font-size: 12px; line-height: 1.4; }
+.prov-line { padding: 2px 0 2px 14px; position: relative; color: var(--text-2); }
+.prov-line::before { position: absolute; left: 0; top: 2px; }
+.prov-made::before { content: '◇'; color: var(--warn); }
+.prov-real::before { content: '◆'; color: #6fbf8f; }
+.prov-credit { color: var(--text-3, #7f8896); padding-left: 0; }
+#app:not([data-edition='full']) .full-only { display: none; }

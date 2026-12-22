@@ -14,7 +14,10 @@
 //   `levels` are sorted smallest first (2K, 4K, 8K; a layer may have fewer). `bytes` is the size of the .js file.
 //   Layers used by the app:  color (sRGB), night (sRGB, Earth's city lights), clouds (grey = cloud cover),
 //   spec (grey = water mask), height (grey = elevation; extra fields heightMinKm / heightMaxKm),
-//   rings (RGBA strip along radius; extra innerKm / outerKm), milkyway (body id "sky", sRGB, equatorial frame).
+//   rings (RGBA strip along radius; extra innerKm / outerKm / colorGain), milkyway (body id "sky", sRGB, equatorial
+//   frame; extra linearGain), radar (Venus's surface as radar sees it, sRGB).
+//   Other fields a layer may carry: note (what in it is not real), coverage (how much was never imaged), meanSrgb
+//   (the map's mean colour, used to give the disc its true brightness), heightReferenceRadiusKm.
 //   All body maps are equirectangular, longitude 0 at the centre, east to the right, north up.
 //
 // With no manifest (the light edition) every request returns null and nothing is ever loaded: callers must then draw
@@ -23,7 +26,9 @@ import * as THREE from 'three';
 import { MAP_MANIFEST, MAPS_BASE } from '../../edition.js';
 
 /** Layers stored in sRGB (colour); the rest are data and stay linear. */
-const SRGB_LAYERS = new Set(['color', 'night', 'milkyway']);
+const SRGB_LAYERS = new Set(['color', 'night', 'milkyway', 'radar']);
+/** Layers that are strips along a radius, not globes: they must not wrap round. */
+const STRIP_LAYERS = new Set(['rings']);
 /** A map at least this wide counts against the "three 8K maps in graphics memory" limit (a test manifest may lower it). */
 const DEFAULT_BIG_WIDTH = 7000;
 
@@ -71,7 +76,7 @@ export function createMapManager(opts = {}) {
       const bmp = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
       const tex = new THREE.Texture(bmp);
       tex.colorSpace = SRGB_LAYERS.has(e.layer) ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapS = STRIP_LAYERS.has(e.layer) ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;

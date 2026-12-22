@@ -35,9 +35,13 @@ export const VIEWS = {
     { name: '02-earth-night', body: 'earth', date: '2026-12-22 20:00', sunward: 150, north: 25, radii: 3.2, caption: 'Earth: city lights on the night side, a thin sunlit crescent' },
     { name: '03-moon', body: 'moon', date: '2026-12-17 12:00', at: [0, 0], radii: 4.4, caption: 'The Moon near first quarter, near side' },
     { name: '04-mars', body: 'mars', date: '2026-12-22 03:00', at: [250, 10], radii: 4.0, caption: 'Mars: Tharsis and Olympus Mons' },
-    { name: '05-jupiter', body: 'jupiter', date: '2026-12-22 00:00', sunward: 20, north: 3, radii: 5.0, caption: 'Jupiter with its moons' },
-    { name: '06-saturn', body: 'saturn', date: '2026-12-22 00:00', sunward: 35, north: 22, radii: 9.0, caption: 'Saturn: sunlit rings, the planet\'s shadow on them and their shadow on the planet' },
-    { name: '07-saturn-backlit', body: 'saturn', date: '2026-12-22 00:00', sunward: 172, north: 12, radii: 11.0, caption: 'Saturn backlit: the rings seen with the Sun behind the planet' },
+    // 2026-12-22 12:30 UT: Io and Europa both cast their shadows on Jupiter (a double shadow transit, found with .cache-free search: the
+    // moons' fitted orbits put Io at inferior conjunction at 12:43 and Europa at 12:14)
+    { name: '05-jupiter', body: 'jupiter', date: '2026-12-22 12:30', sunward: 14, north: 3, radii: 4.2, caption: 'Jupiter with the shadows of Io and Europa on its cloud tops' },
+    // in 2026 the Sun is 10.8 degrees SOUTH of the ring plane: the south face of the rings is the sunlit one
+    { name: '06-saturn', body: 'saturn', date: '2026-12-22 00:00', sunward: 32, north: -20, radii: 8.5, caption: 'Saturn: the sunlit face of the rings, the planet\'s shadow on them and their shadow on the planet' },
+    // inside Saturn's shadow: the Sun is 10.8 degrees south of the ring plane, so the anti-solar direction is 10.8 north
+    { name: '07-saturn-backlit', body: 'saturn', date: '2026-12-22 00:00', sunward: 179.2, north: 11.3, radii: 10.0, caption: 'In Saturn\'s shadow: the rings backlit, the Sun hidden behind the planet' },
     { name: '08-titan', body: 'titan', date: '2026-12-22 00:00', sunward: 70, north: 10, radii: 4.0, caption: 'Titan: orange haze' },
     { name: '09-io', body: 'io', date: '2026-12-22 06:00', sunward: 25, north: 5, radii: 4.0, caption: 'Io' },
     { name: '10-pluto', body: 'pluto', date: '2026-12-22 00:00', at: [175, 20], radii: 4.2, caption: 'Pluto: Sputnik Planitia' },
@@ -80,7 +84,9 @@ async function main() {
     const km = v.radii * getBody(v.body).radiusKm;
     const png = join(outDir, `${v.name}.png`);
     // `look` and the other options are set through the store where the build has them; the v0.3.0 build ignores them
-    const evalJs = `try { window.__ssm.store.set({ look: ${JSON.stringify(look)}, quality: 'high' }); } catch (e) {} ${v.eval ?? ''}`;
+    // gate pictures are taken clean: no names and none of the user's markers or paths (--labels keeps them)
+    const clean = flag('labels') ? '' : "const st = window.__ssm.store; st.set({ scenicToggles: { ...st.get().scenicToggles, labels: false, custom: false } });";
+    const evalJs = `try { window.__ssm.store.set({ look: ${JSON.stringify(look)}, quality: 'high' }); ${clean} } catch (e) {} ${v.eval ?? ''}`;
     const args = [join(ROOT, 'scripts/dev/screenshot.mjs'), '--target', target, '--out', png, '--gpu', '--size', arg('size', '1600x900'),
       '--date', v.date, '--focus', v.body, '--no-select', '--distance-km', String(km), '--dir', dir.map((x) => x.toFixed(6)).join(','),
       '--eval', evalJs, '--wait', arg('wait', '7000')];
