@@ -23,6 +23,8 @@
             <div id="scenario-menu" class="menu-pop right" hidden role="menu">
               <button role="menuitem" data-act="import">Import…</button>
               <button role="menuitem" data-act="export">Export (download .json)</button>
+              <button role="menuitem" data-act="old-copy" hidden title="Your scenario exactly as it was before the moons were moved to their true places">Download the copy from before the moon correction</button>
+              <button role="menuitem" data-act="old-copy-first" hidden title="An older copy of the tool saved your scenario again after the first correction. This is the copy from before the very first one.">…and the first such copy</button>
               <hr />
               <button role="menuitem" data-act="new">New empty scenario…</button>
               <button role="menuitem" data-act="example">Load the example scenario…</button>
@@ -94,7 +96,7 @@
               <button class="scenic-only full-only" role="menuitemcheckbox" data-venus-radar aria-checked="false" title="Off: Venus's cloud tops, which is what the eye sees. On: the surface as the Magellan radar mapped it through the clouds (not visible light; the orange colour is a convention).">Venus: radar surface (not what the eye sees)</button>
               <div class="menu-label scenic-only">Scenic quality</div>
               <button class="scenic-only" role="menuitemradio" data-quality="auto" aria-checked="true" title="Chosen from your graphics card, and lowered if the view becomes slow">Automatic</button>
-              <button class="scenic-only" role="menuitemradio" data-quality="low" aria-checked="false" title="2K maps, fewest samples: for integrated graphics">Low</button>
+              <button class="scenic-only" role="menuitemradio" data-quality="low" aria-checked="false" title="Smallest maps and the least work: for a laptop without a separate graphics card">Low</button>
               <button class="scenic-only" role="menuitemradio" data-quality="medium" aria-checked="false" title="Maps up to 4K">Medium</button>
               <button class="scenic-only" role="menuitemradio" data-quality="high" aria-checked="false" title="Maps up to 8K, full pixel density">High</button>
             </div>
@@ -107,6 +109,13 @@
           <div id="tip-strip" class="tip-strip" hidden>
             <span><b>Tip:</b> click a body to select · drag to rotate · right-drag to pan · scroll to zoom · select a ship and press <kbd>G</kbd> to send it somewhere</span>
             <button class="icon-btn small" data-f="dismiss" title="Dismiss this tip" aria-label="Dismiss this tip">✕</button>
+          </div>
+          <div id="lines-strip" class="tip-strip lines-strip" role="status" hidden>
+            <span>The <b>Scenic</b> look shows space as the eye would see it, so orbit lines and ships' routes are hidden.</span>
+            <span class="tip-actions">
+              <button class="pill-btn" data-f="show" title="Switch on the Orbits chip above: orbit lines and ships' routes come back">Show the lines</button>
+              <button class="icon-btn small" data-f="dismiss" title="Dismiss this note" aria-label="Dismiss this note">✕</button>
+            </span>
           </div>
         </div>
         <div id="camera-info" class="overlay-info mono"></div>

@@ -109,7 +109,7 @@ export function initGlobePicker(app) {
     appEl?.classList.toggle('globe-picking', !!pick);
     if (!pick) { el.hidden = true; return; }
     el.hidden = false;
-    el.innerHTML = '<span>Click the place on <b></b>. Press Esc to cancel.</span><button class="btn small" data-a="cancel" title="Stop picking a place">Cancel</button>';
+    el.innerHTML = '<span>Click the place on <b></b>. Drag to turn the globe; it is shown evenly lit, like a map, so no side is in the dark. Esc cancels.</span><button class="btn small" data-a="cancel" title="Stop picking a place">Cancel</button>';
     el.querySelector('b').textContent = worldName(pick.body, store.get().ctx);
   }
   el.addEventListener('click', (ev) => { if (ev.target.closest('[data-a=cancel]')) cancelGlobePick(app); });

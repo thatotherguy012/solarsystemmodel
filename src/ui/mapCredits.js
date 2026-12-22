@@ -39,9 +39,14 @@ export function mapCreditsHtml(nameOf = (id) => id) {
   }
   const label = (e) => `${esc(e.body === 'sky' ? 'Sky' : nameOf(e.body))}${e.layer === 'color' ? '' : ` (${LAYER_NAMES[e.layer] ?? e.layer})`}${e.illustrative ? ' <span class="badge badge-warn" title="' + esc(e.note || 'Partly or wholly not from observation') + '">illustrative</span>' : ''}`;
   const rows = mapCreditGroups().map((g) => `<li><b>${esc(g.credit)}</b><br><span class="muted">${g.entries.map(label).join(' · ')}</span></li>`).join('');
-  const notes = mapCreditGroups().flatMap((g) => g.entries).filter((e) => e.note)
+  // Help lists what is not real in the PICTURES. Notes about how heights or water masks are stored, and the
+  // pipeline's own cross-references, stay in MAP-CREDITS.md.
+  const PICTURE_LAYERS = new Set(['color', 'radar', 'clouds', 'night', 'rings', 'milkyway']);
+  const plain = (note) => note.replace(/\s*\(see the ring check\)/, '').replace(/\s*Brightness is compressed to fit 8 bits:[^.]*\./, ' Its brightness is compressed to fit the picture format.').trim();
+  const notes = mapCreditGroups().flatMap((g) => g.entries).filter((e) => e.note && PICTURE_LAYERS.has(e.layer)).map((e) => ({ ...e, note: plain(e.note) }))
     .map((e) => `<li><b>${esc(e.body === 'sky' ? 'Sky' : nameOf(e.body))}${e.layer === 'color' ? '' : `, ${LAYER_NAMES[e.layer] ?? e.layer}`}</b>: ${esc(e.note)}</li>`).join('');
-  return `<p>The maps in this edition, with their makers. Full titles, addresses, licence terms, retrieval dates and what was changed are in <code>docs/MAP-CREDITS.md</code>.</p>
+  return `<p>The maps in this edition, with their makers. Full titles, addresses, licence terms, retrieval dates and what was changed are in the file <code>MAP-CREDITS.md</code>, in the same folder as this page.</p>
+    <p><b>If you publish a picture made here</b> (a saved view, a screenshot): one that shows Venus's clouds, Earth's clouds, Jupiter, Saturn, Uranus or Neptune must carry the credit <b>“Solar System Scope, CC BY 4.0”</b>. Those maps are from <a href="https://www.solarsystemscope.com/textures/" target="_blank" rel="noopener">solarsystemscope.com/textures</a> under the <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">Creative Commons Attribution 4.0 licence</a>, resized and in places recoloured here. The NASA and USGS maps are free to use; a credit line as listed below is the custom.</p>
     <ul class="credits">${rows}</ul>
     ${notes ? `<p><b>What is not real in these maps</b> (also marked “illustrative” in the inspector):</p><ul class="credits">${notes}</ul>` : ''}`;
 }

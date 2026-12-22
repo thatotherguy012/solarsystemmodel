@@ -68,7 +68,7 @@ export function openImport(app) {
       if (!res.ok) { prev.innerHTML = res.errors.map((e) => `<div class="msg err">✕ ${esc(e)}</div>`).join(''); return; }
       const mig = migrateScenario(res.scenario);
       parsed = mig.scenario;
-      moonReport = mig.migrated ? { changes: mig.changes, touched: mig.touched, backedUp: false, source: 'import' } : null;
+      moonReport = mig.migrated ? { changes: mig.changes, kept: mig.kept, moved: mig.moved, resized: mig.resized, events: mig.events, touched: mig.touched, backedUp: false, copyStored: true, source: 'import' } : null;
       const types = {};
       for (const o of parsed.objects) types[o.type] = (types[o.type] || 0) + 1;
       prev.innerHTML = `<dl class="kv">

@@ -78,7 +78,8 @@ function readPlace(c) {
   if (!latS || !lonS) errors.push(altS && !latS && !lonS ? 'An altitude needs a latitude and a longitude too.' : 'Give both a latitude and a longitude, or leave both empty.');
   if (latS && !(lat >= -90 && lat <= 90)) errors.push('Latitude must be a number from -90 to 90 (north is positive).');
   if (lonS && !(lon >= -360 && lon <= 360)) errors.push('Longitude must be a number of degrees east, from 0 to 360.');
-  if (altS && !(Math.abs(altM) <= 1e6)) errors.push('Altitude must be a number of metres above the surface.');
+  // the height of the ground there, not of something flying: from the deepest basin to the tallest mountain known
+  if (altS && !(altM >= -12000 && altM <= 30000)) errors.push('Height of the ground must be a number of metres from -12000 to 30000 (Olympus Mons is 21,229). For something high above a world, make it a station in orbit instead.');
   if (errors.length) return { errors, place: null };
   return { errors, place: { lat, lon: normLon(lon), ...(altS ? { altM } : {}) } };
 }
@@ -416,12 +417,12 @@ export function openObjectEditor(app, id = null, prefill = null) {
       const world = worldName(c.parent, store.get().ctx);
       placeHost.innerHTML = `<div class="section-title">Place on ${esc(world)} <span class="muted">(optional)</span></div>
         <div class="form-grid">
-          <label>Latitude <span class="muted">(degrees, north positive)</span><input data-p="latStr" class="mono" inputmode="decimal" placeholder="e.g. 18.65" value="${esc(c.latStr)}"></label>
+          <label title="Measured from the centre of the world, as on maps of Mars and the moons. On Earth this is up to 0.19 degrees (about 20 km) away from the latitude an atlas or a phone gives.">Latitude <span class="muted">(degrees, north positive)</span><input data-p="latStr" class="mono" inputmode="decimal" placeholder="e.g. 18.65" value="${esc(c.latStr)}"></label>
           <label>Longitude <span class="muted">(degrees east, 0 to 360)</span><input data-p="lonStr" class="mono" inputmode="decimal" placeholder="e.g. 226.2" value="${esc(c.lonStr)}"></label>
-          <label>Altitude above the surface (m)<input data-p="altStr" class="mono" inputmode="decimal" placeholder="0" value="${esc(c.altStr)}"></label>
+          <label title="How high the ground is at this place, above the world's mean surface. It thins the air there; the ground is still drawn level.">Height of the ground (m)<input data-p="altStr" class="mono" inputmode="decimal" placeholder="0" value="${esc(c.altStr)}"></label>
           <div class="field place-pick"><button type="button" class="btn small" data-f="pickglobe" title="Close this form, click the place on the globe, and come back">Pick on globe</button></div>
         </div>
-        <p class="muted small">The place is used for drawing and for the view from it only. Trips still aim at ${esc(world)} itself, as before.</p>`;
+        <p class="muted small">The place is used for drawing and for the view from it only. Trips still aim at ${esc(world)} itself, as before. Latitude is measured from the centre of the world; on Earth that is within 0.2° of an atlas latitude.</p>`;
       for (const inp of placeHost.querySelectorAll('[data-p]')) {
         inp.addEventListener('input', () => { c[inp.dataset.p] = inp.value; renderLocation(); validate(); });
       }

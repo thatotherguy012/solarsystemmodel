@@ -19,6 +19,7 @@ import { nameOf } from '../sim/custom.js';
 import { modalOpen } from './modal.js';
 import { esc, fmtG, fmtKm, fmtDist } from './format.js';
 import { pickPlace, cancelGlobePick, placeText, normLon, worldName } from './globePicker.js';
+import { EDITION } from '../edition.js';
 import * as observer from '../sim/observer.js';
 import * as skyview from '../sim/skyview.js';
 
@@ -172,7 +173,7 @@ function frameNote(obs, ctx) {
     north: host ? `North is towards the north pole of ${host}.` : '',
     travel: 'Directions are given from dead ahead, which is the way this place is moving.',
     sun: 'This place is at rest, so directions are given with the Sun dead ahead.',
-    'ecliptic-north': 'The ship is thrusting along its own path, so directions are given as on a compass whose north is north of the plane of the planets.',
+    'ecliptic-north': 'The ship is under thrust along its own path. There is no horizon out here, so directions are given against the plane the planets move in, with north on the side of Earth\'s north pole.',
   }[obs.azimuthRef] ?? (obs.bearing === 'heading' ? 'Directions are given from dead ahead.' : '');
   let up;
   if (obs.kind === 'orbit' && host) up = `Up is away from ${host}, ${observer.formatKm?.(obs.altKm) ?? fmtKm(obs.altKm)} below.`;
@@ -187,6 +188,8 @@ function noEventReason(kind, obs) {
   if (kind === 'eclipse' && obs?.kind === 'flight') return 'Eclipses are not searched for from a ship under way.';
   if (kind === 'sunrise' || kind === 'sunset') return `No ${kind} was found from here in the time searched. The Sun can stay up, or stay down, for a very long time at some places.`;
   if (kind === 'noon') return 'No local noon was found from here in the time searched.';
+  const by = skyview.sunAlwaysHiddenBy?.();
+  if (by) return `From here ${by} covers the Sun all the time, so there is no next eclipse to go to.`;
   return 'No eclipse of the Sun was found from here in the time searched.';
 }
 
@@ -381,7 +384,8 @@ export function initBeTherePanel(app) {
         // to last until the Sun is 6 degrees down, as civil twilight is on Earth), an airless one goes straight to night
         const down = Math.max(1, Math.round(-sun.altDeg));
         const air = safe(() => skyview.skyKindFromGround?.(obs.host), null) === 'air';
-        if (Math.abs(sun.altDeg) < 0.75) line = 'The Sun is on the horizon.';
+        // (the same rule as the copied description: the disc cut by the true horizon, or its centre within 0.75° of level)
+        if (safe(() => skyview.sunOnHorizon(sun, obs), Math.abs(sun.altDeg) < 0.75)) line = 'The Sun is on the horizon.';
         else if (sky.sunUp) line = `It is daytime: the Sun is ${heightWords(sun.altDeg)}.`;
         else if (air && sun.altDeg > -6) line = `It is twilight: the Sun is ${down}° below the horizon.`;
         else line = `It is night: the Sun is ${down}° below the horizon.`;
@@ -462,6 +466,9 @@ export function initBeTherePanel(app) {
     setHtml(f('place'), own && label.startsWith(`${own}, `) ? `<b>${esc(own)}</b><span class="bt-place-rest">${esc(label.slice(own.length + 2))}</span>` : `<b>${esc(label)}</b>`);
     setText(f('date'), formatJd(s.jd));
     f('problem').hidden = obs.ok;
+    // no place, no picture: the view is covered with the reason while the place cannot be stood on (it used to go
+    // on showing a sky from where the place last was, for any later date)
+    appEl.classList.toggle('bt-gone', !obs.ok);
     for (const node of el.querySelectorAll('.bt-live')) node.hidden = !obs.ok;
     for (const inp of el.querySelectorAll('input[data-o]')) inp.checked = !!s.beThere[inp.dataset.o];
     if (!obs.ok) {
@@ -474,7 +481,10 @@ export function initBeTherePanel(app) {
     // What is not from data is marked, with the reason on hover (brief ground rule 2): the made-up landscape, and a
     // parking orbit the app had to assume for a ship it draws at the centre of a planet.
     const ground = info ? !!info.groundIllustrative : obs.kind === 'surface';
+    // (and the colours of a sky: they come from a model of the air, not from photographs)
+    const skyMade = ground && info?.sky && info.sky !== 'none';
     setHtml(f('badges'), `${ground ? `<span class="badge badge-warn" title="${esc(info?.note || info?.groundNote || GROUND_NOTE)}">Ground is illustrative</span>` : ''}${
+      skyMade ? '<span class="badge badge-warn" title="The colours and brightness of this sky are worked out from a simple model of how the air here scatters sunlight. They are not taken from photographs.">Sky colours are illustrative</span>' : ''}${
       obs.illustrative ? `<span class="badge badge-warn" title="${esc(obs.note || 'Part of this place is an assumption.')}">${obs.kind === 'orbit' ? 'Parking orbit is illustrative' : 'Place is partly illustrative'}</span>` : ''}`);
     renderLook(info);
     const opaque = opaquePlace(cur, info);
@@ -632,7 +642,8 @@ export function initBeTherePanel(app) {
     try {
       const blob = await app.view.savePicture({ width, height });
       if (!(blob instanceof Blob) || !blob.size) throw new Error('no picture');
-      const name = pictureName(s);
+      // the size is part of the name, so the three sizes of one view do not overwrite each other
+      const name = pictureName(s).replace(/\.png$/, ` ${width}x${height}.png`);
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -641,7 +652,7 @@ export function initBeTherePanel(app) {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
-      app.toast(`Picture saved: ${name} (${width} x ${height}).`, 'success', 5000);
+      app.toast(`Picture saved: ${name} (${width} x ${height}).${EDITION === 'full' ? ' Before publishing it, see Help: Maps & picture credits.' : ''}`, 'success', 7000);
       return true;
     } catch (err) {
       console.warn('View from here: save picture', err);
@@ -682,6 +693,7 @@ export function initBeTherePanel(app) {
     active = on;
     el.hidden = !on;
     appEl.classList.toggle('be-there', on);
+    if (!on) appEl.classList.remove('bt-gone');
     clearTimeout(timer); timer = null;
     clearTimeout(eventTimer); eventTimer = null;
     clearInterval(lookTimer); lookTimer = null;

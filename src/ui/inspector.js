@@ -2,7 +2,7 @@
 // facts (distances, signal delay, speed, trip) with the technical tabs (Overview · Distances · Orbit) behind a
 // "Details" expander; Full mode shows the tabs directly. Ships with a drive mirror the command bar's buttons. §8, v3.
 import { AU_KM, LIGHT_S_PER_AU, GM_SUN, auDay2ToMS2, G0_M_S2 } from '../astro/constants.js';
-import { scenicProvenance } from './provenance.js';
+import { scenicProvenance, shadowNow } from './provenance.js';
 import { vsub, vlen } from '../astro/vec3.js';
 import { stateToElements } from '../astro/kepler.js';
 import { formatJd } from '../astro/time.js';
@@ -102,7 +102,7 @@ export function initInspector(app) {
         <button class="btn small" data-act="plan" title="Open the travel planner from here">Plan trip</button>
         ${o ? '<button class="btn small" data-act="edit" title="Edit name, type, drive, motion and route">Edit</button>' : ''}
         ${o ? '<button class="btn small" data-act="view-here" title="Stand at this place and look around: the sky as it is from here at this moment">View from here</button>' : ''}
-        ${b && hasSolidSurface(id) ? '<button class="btn small" data-act="view-surface" title="Click a place on this world, then stand there and look at its sky">View from the surface…</button>' : ''}
+        ${b && hasSolidSurface(id) ? '<button class="btn small" data-act="view-surface" title="Click a place on this world, then stand there and look at its sky">View from the surface…</button>' : b ? '<div class="muted small no-ground">No ground to stand on here. For a view, add a station in orbit round it (+ Add) and use “View from here” on the station.</div>' : ''}
       </div>
       ${simple() ? `<div class="simple-card" data-f="simple"></div>
         ${o ? '<div class="section-title">Notes</div><textarea class="notes" data-notes rows="4" placeholder="Notes (saved automatically)"></textarea>' : ''}
@@ -194,7 +194,7 @@ export function initInspector(app) {
     const world = esc(worldName(m.parent, s.ctx));
     // only something that stands on the ground is missing a place; a station "in orbit somewhere" is not
     if (!hasPlace(m)) return o.type === 'base' || /surface/i.test(m.label ?? '') ? row(`Place on ${world}`, '<span class="muted">not chosen yet</span>') : '';
-    return row(`Place on ${world}`, `${esc(placeText(m.lat, m.lon))}${m.altM ? ` <span class="muted">${fmtNum(m.altM, 0)} m above the surface</span>` : ''}`);
+    return row(`Place on ${world}`, `${esc(placeText(m.lat, m.lon))}${m.altM ? ` <span class="muted">ground ${fmtNum(m.altM, 0)} m above the mean surface</span>` : ''}`);
   }
 
   // ------------------------------------------------------------------ dynamic content
@@ -268,7 +268,8 @@ export function initInspector(app) {
       const pb = getBody(parent);
       if (ps) {
         const d = vlen(vsub(r, ps.r)) * AU_KM;
-        html += row(`Above ${esc(nameOf(parent, s.ctx))}`, pb ? `${fmtKm(Math.max(0, d - pb.radiusKm))} <span class="muted">altitude</span>` : fmtKm(d));
+        // (something standing at a place on the world has its height in the "Place" row: no second, different one)
+        if (!(o?.motion?.kind === 'colocated' && hasPlace(o.motion))) html += row(`Above ${esc(nameOf(parent, s.ctx))}`, pb ? `${fmtKm(Math.max(0, d - pb.radiusKm))} <span class="muted">altitude</span>` : fmtKm(d));
       }
     }
     if (b) html += row('Size', `${fmtKm(b.radiusKm)} radius`);
@@ -315,6 +316,14 @@ export function initInspector(app) {
     if (s.focus === id) badges.push(['plain', 'Camera follows']);
     if (s.measure && (s.measure.a === id || s.measure.b === id)) badges.push(['measure', 'Measured']);
     let html = badges.map(([k, t, tip]) => `<span class="badge badge-${k}"${tip ? ` title="${esc(tip)}"` : ''}>${esc(t)}</span>`).join('');
+    // a world inside another's shadow is drawn dark, as it is: say so, or it looks like a fault
+    const shade = prov ? shadowNow(getBody(id), s.jd) : null;
+    if (shade) {
+      const by = shade.by === 'Moon' ? 'the Moon' : shade.by;
+      html += `<div class="prov-line prov-real" data-f="shadow">${esc(shade.cover > 0.995
+        ? `In the shadow of ${by} now: no direct sunlight reaches it, so it is dark. It comes out again as time runs on.`
+        : `Partly in the shadow of ${by} now: ${Math.round(shade.cover * 100)}% of the Sun is hidden from it.`)}</div>`;
+    }
     if (prov) {
       html += `<div class="provenance" data-f="provenance">${prov.reasons.map((r) => `<div class="prov-line prov-made">${esc(r)}</div>`).join('')}${prov.real.map((r) => `<div class="prov-line prov-real">${esc(r)}</div>`).join('')}${prov.credits.length ? `<div class="prov-line prov-credit">Maps: ${prov.credits.map(esc).join('; ')}</div>` : ''}</div>`;
     }
@@ -590,6 +599,8 @@ export function initInspector(app) {
       return;
     }
     if (changed.some((k) => k === 'jd' || k === 'measure' || k === 'focus' || k === 'ctx' || k === 'look')) refresh();
+    // what is drawn changes with the next frame (Venus by radar, a quality level): describe it once that is drawn
+    if (changed.some((k) => k === 'venusRadar' || k === 'quality')) requestAnimationFrame(() => requestAnimationFrame(() => refresh()));
   });
   // N-body legs / gravity audits finishing in the background
   onTrajectoryUpdate(() => refresh(true));

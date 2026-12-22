@@ -1,6 +1,7 @@
 // Top bar (scenario name, search, + Add, Scenario ▾, Tools ▾, Simple / Full switch, Help) and the view toolbar over
 // the canvas (visibility chips, marker size, View menu with the rarely used layers, "Following: X" pill, first-run tip).
 import { store, setDetail, setLook, setToggle, effectiveToggles, setQuality, setSunlight, setVenusRadar } from '../sim/store.js';
+import { readBackup, readFirstBackup, downloadBackup } from '../sim/migrate.js';
 import { EDITION } from '../edition.js';
 import { nameOf } from '../sim/custom.js';
 
@@ -10,6 +11,7 @@ const CHIPS = [
   ['custom', 'Custom', 'your ships, stations and bases'], ['belt', 'Belt', 'the asteroid-belt cloud (every asteroid larger than ~10 km)'],
 ];
 const TIP_KEY = 'ssm.ui.tipDismissed';
+const LINES_NOTE_KEY = 'ssm.ui.scenicLinesNote';
 
 /**
  * @param {Object} app application facade (see main.js)
@@ -95,6 +97,20 @@ export function initTopbar(app) {
     }
     return any;
   };
+  // A menu never runs off the bottom of what holds it (the 3D view clips its own): it is as tall as the room there
+  // is, and scrolls inside that. (On a 730-pixel-high window the View menu's last section could not be reached.)
+  const fitMenu = (menu) => {
+    menu.style.maxHeight = '';
+    const room = (menu.closest('#viewport') ?? document.documentElement).getBoundingClientRect().bottom;
+    const top = menu.getBoundingClientRect().top;
+    menu.style.maxHeight = `${Math.max(140, Math.floor(Math.min(room, window.innerHeight) - top - 8))}px`;
+    // nor off its right edge (with the look switch added to the toolbar, the View menu ran under the inspector)
+    menu.style.transform = '';
+    const edge = Math.min((menu.closest('#viewport') ?? document.documentElement).getBoundingClientRect().right, window.innerWidth) - 6;
+    const over = menu.getBoundingClientRect().right - edge;
+    if (over > 0) menu.style.transform = `translateX(${-Math.ceil(over)}px)`;
+  };
+  window.addEventListener('resize', () => { for (const { menu } of menus) if (!menu.hidden) fitMenu(menu); });
   for (const { btn, menu } of menus) {
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -102,6 +118,12 @@ export function initTopbar(app) {
       closeMenus();
       menu.hidden = !open;
       btn.setAttribute('aria-expanded', String(open));
+      // the kept copy of the pre-correction scenario is offered only where there is one
+      const old = menu.querySelector('[data-act=old-copy]');
+      if (open && old) old.hidden = readBackup() == null;
+      const oldFirst = menu.querySelector('[data-act=old-copy-first]');
+      if (open && oldFirst) oldFirst.hidden = readFirstBackup() == null;
+      if (open) fitMenu(menu);
     });
   }
   document.addEventListener('click', (ev) => {
@@ -131,6 +153,7 @@ export function initTopbar(app) {
     const a = ev.target.closest('button[data-act]')?.dataset.act;
     if (!a) return;
     closeMenus();
+    if (a === 'old-copy' || a === 'old-copy-first') { const f = downloadBackup(a === 'old-copy-first'); if (f) app.toast(`Saved ${f}`, 'success', 5000); return; }
     if (a === 'import') app.openImport();
     else if (a === 'export') app.exportScenario();
     else if (a === 'new') app.newScenario();
@@ -220,8 +243,32 @@ export function initTopbar(app) {
     try { localStorage.setItem(TIP_KEY, '1'); } catch { /* ignore */ }
   });
 
+  // ---- "the lines are hidden on purpose" note. The Scenic look starts with no orbit lines or routes (the brief asks
+  // for that); a sky with no lines reads as "the lines are broken" unless the screen says why and how to get them back.
+  // Shown until it is dismissed or the lines have been switched on once in this browser.
+  const linesEl = $('lines-strip');
+  let linesNoteDone = false;
+  try { linesNoteDone = localStorage.getItem(LINES_NOTE_KEY) === '1'; } catch { /* ignore */ }
+  const finishLinesNote = () => {
+    if (linesNoteDone) return;
+    linesNoteDone = true;
+    try { localStorage.setItem(LINES_NOTE_KEY, '1'); } catch { /* ignore */ }
+  };
+  const renderLinesNote = () => {
+    const st = store.get();
+    const linesOn = !!effectiveToggles(st).orbits;
+    if (st.look === 'scenic' && linesOn) finishLinesNote();
+    linesEl.hidden = linesNoteDone || st.look !== 'scenic' || linesOn;
+    const orbitsChip = chips.querySelector('[data-key=orbits]');
+    if (orbitsChip) orbitsChip.title = st.look === 'scenic' ? "Show or hide orbit lines and ships' routes" : 'Show or hide orbit lines';
+  };
+  linesEl.querySelector('[data-f=show]').addEventListener('click', () => setToggle('orbits', true));
+  linesEl.querySelector('[data-f=dismiss]').addEventListener('click', () => { finishLinesNote(); renderLinesNote(); });
+  renderLinesNote();
+
   store.subscribe((s, changed) => {
     if (changed.includes('scenarioName')) renderName();
+    if (['toggles', 'scenicToggles', 'look'].some((k) => changed.includes(k))) renderLinesNote();
     if (['toggles', 'scenicToggles', 'look', 'quality', 'sunlight', 'venusRadar'].some((k) => changed.includes(k))) renderToggles();
     if (changed.includes('look')) renderLook();
     if (changed.includes('markerPx')) renderSlider();

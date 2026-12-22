@@ -55,7 +55,7 @@ kbd { border: 1px solid var(--line-2); border-bottom-width: 2px; }
 .side-panel { background: var(--bg-2); display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
 .side-panel > .panel-head { flex: none; }
 #sidebar { grid-area: left; border-right: 1px solid var(--line); }
-#viewport { grid-area: view; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #03050a; }
+#viewport { grid-area: view; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #03050a; container-type: inline-size; container-name: view; }
 #inspector { grid-area: right; border-left: 1px solid var(--line); }
 #inspector > .panel-head { justify-content: flex-start; gap: 4px; padding-left: 4px; }
 .panel-scroll { flex: 1; min-height: 0; overflow-y: auto; }
@@ -111,7 +111,9 @@ input[type='range'] { accent-color: var(--accent); }
 /* ------------------------------------------------------------------ view overlays */
 .canvas-host { position: absolute; inset: 0; touch-action: none; }
 .gl-canvas { position: absolute; inset: 0; display: block; }
-.label-layer { position: absolute; inset: 0; pointer-events: none; }
+/* its own stacking layer, under the toolbar and menus: the names in the view carry large z-indexes of their own, and
+   without this they were drawn over the chips and took the clicks meant for them */
+.label-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; isolation: isolate; }
 .overlay-top { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; pointer-events: none; z-index: 5; }
 .overlay-top > * { pointer-events: auto; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; background: rgba(11, 14, 20, 0.78); border: 1px solid var(--line); border-radius: 999px; padding: 3px; }
@@ -123,7 +125,7 @@ input[type='range'] { accent-color: var(--accent); }
 .marker-size .mono { width: 34px; color: var(--text); }
 .menu { position: relative; }
 .menu > .btn { background: rgba(11, 14, 20, 0.85); }
-.menu-pop { position: absolute; top: calc(100% + 4px); left: 0; min-width: 210px; background: var(--bg-3); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); padding: 4px; z-index: 20; }
+.menu-pop { overflow-y: auto; overscroll-behavior: contain; position: absolute; top: calc(100% + 4px); left: 0; min-width: 210px; background: var(--bg-3); border: 1px solid var(--line-2); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); padding: 4px; z-index: 20; }
 .menu-pop button { display: block; width: 100%; text-align: left; background: transparent; border: 0; padding: 6px 10px; border-radius: 4px; cursor: pointer; }
 .menu-pop button:hover { background: var(--accent-bg); }
 .menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }
@@ -361,6 +363,9 @@ label.check { flex-direction: row !important; align-items: center; gap: 6px !imp
 .pill-btn:hover { color: var(--text); border-color: var(--accent); }
 .tip-strip { flex-basis: 100%; display: flex; align-items: center; gap: 8px; justify-content: space-between; background: rgba(20, 34, 54, 0.88); border: 1px solid rgba(90, 169, 255, 0.35); border-radius: var(--radius); padding: 3px 4px 3px 10px; font-size: 12px; color: #cfe2f8; max-width: 760px; }
 .tip-strip kbd { font-size: 11px; }
+.tip-strip .tip-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.lines-strip .pill-btn { color: #cfe2f8; border-color: rgba(90, 169, 255, 0.6); padding: 2px 10px; font-size: 12px; white-space: nowrap; }
+.lines-strip .pill-btn:hover { color: #fff; border-color: #8cc4ff; }
 .view-tip { position: absolute; z-index: 8; pointer-events: none; background: rgba(16, 20, 28, 0.94); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 9px; font-size: 12px; line-height: 1.45; color: var(--text); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); max-width: 380px; }
 .view-tip b { color: #fff; }
 .canvas-host.targeting { cursor: crosshair; }
@@ -469,7 +474,7 @@ details.advanced.flat > summary { display: none; }
 #app.be-there { --left-w: 0px; --right-w: 340px; }
 #app.be-there.bt-collapsed { --right-w: var(--strip-w); }
 #app.be-there #sidebar, #app.be-there #inspector { display: none; }
-#app.be-there .look-switch, #app.be-there .marker-size, #app.be-there #follow-pill, #app.be-there #tip-strip,
+#app.be-there .look-switch, #app.be-there .marker-size, #app.be-there #follow-pill, #app.be-there #tip-strip, #app.be-there #lines-strip,
 #app.be-there #camera-info, #app.be-there #measure-banner, #app.be-there .command-bar, #app.be-there .drive-pop,
 #app.be-there #view-menu [data-view], #app.be-there #view-menu [data-toggle], #app.be-there #view-menu hr,
 #app.be-there #toggle-chips [data-key='orbits'], #app.be-there #toggle-chips [data-key='belt'] { display: none; }
@@ -529,9 +534,32 @@ details.advanced.flat > summary { display: none; }
    strip meanwhile), and the place fields of the object form */
 .globe-pick-banner { top: 88px; padding: 4px 5px 4px 14px; background: rgba(12, 24, 40, 0.95); border-color: rgba(90, 169, 255, 0.6); color: #cfe2f8; }
 .globe-pick-banner b { color: #fff; }
-#app.globe-picking #tip-strip { display: none; }
+#app.globe-picking #tip-strip, #app.globe-picking #lines-strip { display: none; }
+/* while a place is being picked the look cannot be switched, and the lists wait: only the globe answers a click */
+#app.globe-picking .look-switch, #app.globe-picking .ll-chips { display: none; }
+#app.globe-picking #sidebar, #app.globe-picking #inspector { opacity: 0.4; pointer-events: none; }
+#app.be-there .ll-chips { display: none; }
+#app.bt-gone #viewport::after { content: "This place does not exist on this date. Move the clock to a time when it does, or leave the view."; position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; background: #03050a; color: var(--text-2); font-size: 15px; }
+.no-ground { margin-top: 6px; max-width: 34em; }
 .place-block { margin-top: 4px; }
 .place-block .section-title { margin-top: 6px; }
 .place-block .place-pick { justify-content: flex-end; }
 .place-block .place-pick .btn { align-self: flex-start; }
 .simple-place { margin-top: 4px; font-size: 12px; color: var(--text-2); }
+
+/* A narrower view (a 1920-pixel screen at 125 % with both side panels open is about 1180 wide): the toolbar closes
+   up so that it stays on one row, as it did before the Scenic / Chart switch was added to it. */
+@container view (max-width: 1260px) {
+  .overlay-top { gap: 5px; }
+  .chips { gap: 2px; }
+  .chip { padding: 2px 6px; }
+  .look-switch button { padding: 5px 8px; }
+  .marker-size { gap: 4px; padding: 2px 8px; }
+  .marker-size > span:first-child { display: none; }
+  .marker-size input { width: 60px; }
+  /* the pill keeps the name; the word "Following:" gives way to a mark (the tooltip still says it) */
+  .follow-pill { padding-left: 8px; }
+  .follow-pill > span { font-size: 0; }
+  .follow-pill > span::before { content: '\2316\00a0'; font-size: 12px; color: var(--muted); }
+  .follow-pill > span b { font-size: 12px; }
+}
