@@ -209,3 +209,68 @@ Newest entries are at the bottom of each stage.
   launch-window grid are identical to v0.3.0. No leg of the example scenario touches a repaired moon.
 - Light edition rebuilt: `standalone/SolarSystem.html`, 1,538,009 bytes (1.54 MB; limit 3 MB). The nine
   from-disk tests pass against that exact file.
+
+## Stage 1: beautiful from orbit
+
+### How the work was organised
+
+- The coordinator wrote the shared skeleton first (below), then six agents worked in parallel, each on its own
+  files and its own demo page (`dev/<name>.html`, built on `dev/harness.js`), so a half-finished shader could
+  never break the app for the others: map pipeline, sky, surfaces (with eclipses and generated worlds), Saturn's
+  rings, atmospheres, the Sun with exposure. One shared dev server; nobody but the coordinator touched
+  `renderer.js`, `bodies.js`, `scenic/index.js`, `package.json` or git.
+- `sharp` (image processing, libvips) and `parse-exr` (reads NASA's EXR star maps) were added as development
+  dependencies for the map pipeline. No runtime package was added.
+
+### 1.1 Scenic / Chart
+
+- A **Scenic | Chart** switch sits first in the view bar. Chart is the v0.3.0 look, unchanged. The choice is
+  remembered in the browser (`ssm.ui.look`); with no remembered choice the full edition starts in Scenic and the
+  light edition in Chart.
+- **Decision: Scenic keeps its own layer choices.** "Hides grids and orbit lines by default" could have been done
+  by switching the scenario's toggles off, but those are saved with the scenario and belong to the Chart look. The
+  Scenic look instead has its own overrides (`ssm.ui.scenicToggles`: orbit lines, grid, belt cloud and Kirkwood
+  gaps off until switched on). Flipping between looks never changes the other look or the saved scenario.
+- In Scenic, `bodies.js` still computes positions, labels, orbit lines and the screen items used for picking, so
+  labels, selection and every tool work in both looks; it only stops enlarging and drawing its own marker spheres.
+  `src/scene/scenic` draws each world as an ellipsoid at true size (IAU triaxial radii where the kernel has
+  them: Saturn is visibly flattened), turned by its body frame, or as a point of light when its radius is under
+  1.4 pixels. A point's brightness comes from the world's real apparent magnitude (size, albedo, distances, phase)
+  through the same function the stars use, so Jupiter among the stars looks right.
+- The marker-size slider is hidden in Scenic (it has no meaning at true size).
+
+### Editions and the map loader (part of 1.2)
+
+- `scripts/build-edition.mjs` builds either edition as one self-contained HTML file and enforces the size limits
+  (light at most 3 MB; full at most 400 MB with no file over 40 MB) by failing the build. The edition is fixed at
+  build time, so the light edition never asks for a `maps/` folder (a failed request would put an error in the
+  console). `vite.standalone.config.js` was replaced by this script; `npm run build:standalone` still works.
+- The full edition inlines `maps/manifest.json`, so the page knows which maps exist without reading a file.
+- `src/scene/scenic/maps.js` loads a map by adding a classic `<script>` tag for `maps/<key>.js`, which calls
+  `__ssmMap(key, dataUrl)`; the data URL becomes an ImageBitmap (`fetch` then `createImageBitmap`, flipped at
+  decode), the tag is removed and the string dropped. The smallest level loads first; sharper levels follow as
+  the world grows on screen (4K above a 220-pixel radius, 8K above 520). At most three maps of the largest size
+  are in graphics memory: a fourth evicts the least recently used one that is not on screen. A map that is
+  missing or fails leaves the body on its light-edition look, with nothing but the browser's own "file not found"
+  line in the console.
+- **Tests do not need the real maps.** `scripts/maps/make-test-maps.mjs` generates a few small synthetic maps in
+  the packed format, with coloured discs at real landmarks and an east/west and north/south tint. A third
+  Playwright target opens that full edition from `file://` and checks on the rendered globe that Olympus Mons,
+  Syrtis Major, Tycho, Mare Crisium, Loki Patera and Pele are under the camera when it looks straight down at
+  their coordinates, that east is east and north is north, that levels sharpen on approach, that Low quality
+  keeps to 2K, that the three-map limit holds, and that a listed-but-missing map falls back quietly.
+
+### 1.10 Speed (first part)
+
+- **Draw on demand.** A frame is drawn only while time runs, the camera is moving, a map is loading or the
+  exposure is settling, or just after a change or an interaction. Otherwise the animation frame is skipped. One
+  safety frame a second remains, in case something changes the picture without saying so. Tested: three idle
+  seconds redraw at most five times instead of 180.
+- **Quality.** Low, Medium, High (map sharpness 2K / 4K / 8K, pixel density 1 / 1.5 / 2, shader samples) and
+  Automatic, in the View menu. Automatic reads the graphics card's name (integrated and software renderers start
+  Low, discrete cards High, unknown Medium) and steps down a level if the frame time stays above 33 ms for two
+  seconds. It never steps up by itself, to avoid flipping.
+- **True sunlight** is a View-menu option beside it (one fixed exposure, set for Earth).
+- `scripts/dev/perf.mjs` measures frames per second on the real card with vertical sync off. Skeleton only
+  (plain-coloured worlds, before atmospheres, rings, maps): 757 to 954 frames a second at 2560 x 1440 on the
+  GTX 1080. Final figures are at the gate.
