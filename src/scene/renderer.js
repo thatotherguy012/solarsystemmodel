@@ -8,7 +8,8 @@ import { tick } from '../sim/clock.js';
 import { getBody, hasBody, getBodyFrame } from '../sim/ephemeris.js';
 import { bodyRadiiKm } from '../astro/rotation.js';
 import { createBeThere } from './beThere.js';
-import { positionOf, routePhase, existsAt } from '../sim/custom.js';
+import { positionOf, routePhase, existsAt, routeAnchor } from '../sim/custom.js';
+import { surfacePoint } from '../sim/observer.js';
 import { createBodies, largestMoonOrbitAu } from './bodies.js';
 import { createScenic } from './scenic/index.js';
 import { QUALITY, pickQuality, createQualityGovernor } from './scenic/quality.js';
@@ -28,26 +29,29 @@ const DRAG_PX = 5;
 const MAX_POINT_AU = 200;
 
 /**
- * Camera distance (AU) to use when focusing an object (§6): max(6 R, 2.5 × largest moon orbit, 1e-5 AU),
- * with sensible choices for the Sun and custom objects.
+ * Camera distance (AU) to use when focusing an object (§6): max(6 R, 2.5 × largest moon orbit, 1e-5 AU) in the Chart
+ * look, 6 R (7.5 R with rings) in the Scenic look, with sensible choices for the Sun and custom objects.
  */
-export function focusDistanceFor(id, jd, ctx, depth = 0) {
+export function focusDistanceFor(id, jd, ctx, depth = 0, look = 'chart') {
   if (id === 'sun') return 3.5;
   const b = getBody(id);
+  // Chart frames a world together with its moons' orbits. Scenic frames the world itself (with its rings, if any):
+  // there the point of going to Jupiter is to see Jupiter, not a 20-pixel dot inside its moons' orbits.
+  if (b && look === 'scenic') return Math.max((b.rings ? 7.5 : 6) * (b.radiusKm / AU_KM), 1e-7);
   if (b) return Math.max(6 * (b.radiusKm / AU_KM), 2.5 * largestMoonOrbitAu(id), 1e-5);
   const o = ctx.byId.get(id);
   if (!o || depth > 3) return 0.02;
   const m = o.motion || {};
   switch (m.kind) {
     case 'orbit': return Math.max(2.5 * (m.aKm / AU_KM) * (1 + (m.e || 0)), 1e-5);
-    case 'colocated': return focusDistanceFor(m.parent, jd, ctx, depth + 1);
+    case 'colocated': return focusDistanceFor(m.parent, jd, ctx, depth + 1, look);
     case 'lagrange': {
       const p = positionOf(o.id, jd, ctx), s = positionOf(m.secondary, jd, ctx);
       return p && s ? Math.max(2.5 * Math.hypot(p[0] - s[0], p[1] - s[1], p[2] - s[2]), 1e-5) : 0.02;
     }
     case 'route': {
       const ph = routePhase(m, jd);
-      if (ph.kind !== 'transit' && ph.stop != null && m.stops[ph.stop]?.ref) return focusDistanceFor(m.stops[ph.stop].ref, jd, ctx, depth + 1);
+      if (ph.kind !== 'transit' && ph.stop != null && m.stops[ph.stop]?.ref) return focusDistanceFor(m.stops[ph.stop].ref, jd, ctx, depth + 1, look);
       return 0.05;
     }
     default: return 0.05;
@@ -198,10 +202,48 @@ export function createRenderer(container, opts) {
     if (id && s.focus !== id) store.set({ focus: id });
   }
 
+  const tmpV = new THREE.Vector3();
+  /**
+   * Scenic look: the side to arrive on when the camera goes to something. A world is approached from its sunlit
+   * side (kept a little to the side the camera was on, so there is some shading to give it shape): going to Jupiter
+   * and finding a black disc or a thin crescent looks like a fault. A base with a place on its world is approached
+   * from above that place. Null: keep the direction the camera has (always, in the Chart look).
+   */
+  function arrivalDir(id, s) {
+    if (s.look !== 'scenic' || id === 'sun') return null;
+    const cur = camera.position.clone().sub(controls.target).normalize();
+    if (getBody(id)) {
+      const p = worldPos(id, s.jd, s.ctx);
+      const toSun = new THREE.Vector3(-p[0], -p[1], -p[2]);
+      if (!(toSun.lengthSq() > 0)) return null;
+      return toSun.normalize().multiplyScalar(0.75).add(cur.multiplyScalar(0.45)).normalize();
+    }
+    const m = s.ctx.byId.get(id)?.motion;
+    if (m?.kind === 'colocated' && Number.isFinite(m.lat) && Number.isFinite(m.lon) && getBody(m.parent)) {
+      const pt = surfacePoint(m.parent, m.lat, m.lon, 0, s.jd);
+      if (!pt) return null;
+      const c = worldPos(m.parent, s.jd, s.ctx);
+      return new THREE.Vector3(pt.pos[0] - c[0], pt.pos[1] - c[1], pt.pos[2] - c[2]).normalize().multiplyScalar(0.8).add(cur.multiplyScalar(0.3)).normalize();
+    }
+    return null;
+  }
+
+  /** The natural body beside or beneath a followed custom object (the world of a base, a station or a parked ship). */
+  function hostBodyOf(id, jd, ctx, depth = 0) {
+    const o = ctx.byId.get(id);
+    if (!o || depth > 3) return null;
+    const m = o.motion || {};
+    const ref = m.kind === 'colocated' || m.kind === 'orbit' ? m.parent : m.kind === 'route' ? routeAnchor(o, jd, ctx) : null;
+    if (!ref) return null;
+    return getBody(ref) ?? hostBodyOf(ref, jd, ctx, depth + 1);
+  }
+
   store.subscribe((s, changed) => {
     invalidate();
+    // "View from here" has begun while a place was still being asked for: the question is over
+    if (s.beThere && globePick) finishGlobePick(null);
     if (changed.includes('focus') && s.focus !== displayedFocus && !s.beThere) {
-      moveCamera({ id: s.focus, distance: focusDistanceFor(s.focus, s.jd, s.ctx) });
+      moveCamera({ id: s.focus, distance: focusDistanceFor(s.focus, s.jd, s.ctx, 0, s.look), dir: arrivalDir(s.focus, s) });
     }
     if (changed.includes('objects') || changed.includes('ctx')) custom.sync(s.objects, s.ctx);
     if (changed.includes('command')) setCursor();
@@ -227,7 +269,7 @@ export function createRenderer(container, opts) {
       case 'kuiper': moveCamera({ id: 'sun', distance: 110, dir: dirFor(35, cur), recentre: true }); break;
       case 'frame': {
         const id = s.selection ?? s.focus;
-        moveCamera({ id, distance: focusDistanceFor(id, s.jd, s.ctx), recentre: true });
+        moveCamera({ id, distance: focusDistanceFor(id, s.jd, s.ctx, 0, s.look), dir: arrivalDir(id, s), recentre: true });
         break;
       }
       case 'recentre': moveCamera({ recentre: true }); break;
@@ -302,7 +344,7 @@ export function createRenderer(container, opts) {
     if (moved > DRAG_PX) return;
     if (globePick) {
       const hit = globeHit(ev.clientX, ev.clientY);
-      if (hit) finishGlobePick(hit);
+      if (hit) finishGlobePick({ lat: hit.lat, lon: hit.lon });
       return;
     }
     let id = labelId ?? ev.target.closest?.('.label[data-id]')?.dataset.id ?? null;
@@ -330,7 +372,7 @@ export function createRenderer(container, opts) {
     const [x, y] = localXY(ev);
     if (globePick) {
       const hit = globeHit(ev.clientX, ev.clientY);
-      showTip(hit ? `<b>${fmtLatLon(hit)}</b><span class="muted"> · click to choose this place</span>` : '<span class="muted">Move over the world and click a place</span>', x, y);
+      showTip(hit ? `<b>${fmtLatLon(hit)}</b><span class="muted"> · click to choose this place</span><br><span class="muted">${skyThere(hit)}</span>` : '<span class="muted">Move over the world and click a place</span>', x, y);
       return;
     }
     const id = labelEl ? labelEl.dataset.id : pickAt(x, y);
@@ -367,6 +409,14 @@ export function createRenderer(container, opts) {
   /** @type {null | {body:string, resolve:(r:{lat:number, lon:number}|null)=>void, prev:Object}} */
   let globePick = null;
   const fmtLatLon = (p) => `${Math.abs(p.lat).toFixed(2)}° ${p.lat >= 0 ? 'N' : 'S'}, ${p.lon.toFixed(2)}° E`;
+  /** What stands in the sky of a place under the pointer, in words: "Jupiter 74° up · day there now". */
+  const upText = (deg) => (deg >= 0.5 ? `${Math.round(deg)}° up` : deg > -0.5 ? 'on the horizon' : 'below the horizon');
+  const skyThere = (hit) => {
+    const parts = [];
+    if (hit.parent) parts.push(`${escHtml(getBody(hit.parent).name)} ${upText(hit.parentAlt)}`);
+    parts.push(hit.sunAlt >= 0 ? 'day there now' : 'night there now');
+    return parts.join(' · ');
+  };
 
   /**
    * The place on the world being picked that lies under the pointer: { lat, lon } in degrees (planetocentric
@@ -400,7 +450,16 @@ export function createRenderer(container, opts) {
     const P = [(O[0] + Dv[0] * tHit) * radii[0], (O[1] + Dv[1] * tHit) * radii[1], (O[2] + Dv[2] * tHit) * radii[2]];
     const lat = (Math.asin(Math.max(-1, Math.min(1, P[2] / Math.hypot(P[0], P[1], P[2])))) * 180) / Math.PI;
     const lon = ((((Math.atan2(P[1], P[0]) * 180) / Math.PI) % 360) + 360) % 360;
-    return { lat, lon };
+    // which way is up there (from the centre through the place, ecliptic axes), and what stands how high in its sky
+    const pl = Math.hypot(P[0], P[1], P[2]);
+    const upDir = [0, 1, 2].map((k) => (f.x[k] * P[0] + f.y[k] * P[1] + f.z[k] * P[2]) / pl);
+    const altOf = (id) => {
+      const q = worldPos(id, s.jd, s.ctx);
+      const v = [q[0] - c[0], q[1] - c[1], q[2] - c[2]];
+      return (Math.asin(Math.max(-1, Math.min(1, dot3(upDir, v) / Math.hypot(v[0], v[1], v[2])))) * 180) / Math.PI;
+    };
+    const parent = b.type === 'moon' && b.parent && getBody(b.parent) ? b.parent : null;
+    return { lat, lon, sunAlt: altOf('sun'), parent, parentAlt: parent ? altOf(parent) : null };
   }
 
   /**
@@ -418,12 +477,22 @@ export function createRenderer(container, opts) {
     return new Promise((resolve) => {
       globePick = {
         body: bodyId, resolve,
-        prev: { look: s.look, focus: s.focus, selection: s.selection, multiSelection: s.multiSelection, displayedFocus, camPos: camera.position.clone(), target: controls.target.clone() },
+        // (if the camera is still flying somewhere, "as it was" is where that flight ends, not a point on the way)
+        prev: {
+          look: s.look, focus: s.focus, selection: s.selection, multiSelection: s.multiSelection, displayedFocus, cameraDistance: s.cameraDistance,
+          camPos: transition ? transition.T1.clone().add(transition.dir1.clone().multiplyScalar(transition.d1)) : camera.position.clone(),
+          target: transition ? transition.T1.clone() : controls.target.clone(),
+        },
       };
       const p = worldPos(bodyId, s.jd, s.ctx);
       const cur = camera.position.clone().sub(controls.target).normalize();
-      // towards the sunlit side, kept a little to the side the camera was on
-      const dir = new THREE.Vector3(-p[0], -p[1], -p[2]).normalize().multiplyScalar(0.85).add(cur.multiplyScalar(0.15)).normalize();
+      // The globe is shown evenly lit while a place is picked (scenic/index.js), so any side can be shown. A moon is
+      // shown from the side that faces its planet, because whether the planet hangs in the sky is the first thing
+      // that matters about a place on a moon; any other world from its sunlit side. Either way the view is kept a
+      // little to the side the camera was on.
+      const parent = b.type === 'moon' && b.parent && getBody(b.parent) ? worldPos(b.parent, s.jd, s.ctx) : null;
+      const toward = parent ? new THREE.Vector3(parent[0] - p[0], parent[1] - p[1], parent[2] - p[2]) : new THREE.Vector3(-p[0], -p[1], -p[2]);
+      const dir = toward.normalize().multiplyScalar(0.85).add(cur.multiplyScalar(0.15)).normalize();
       store.set({ globePick: { body: bodyId }, look: 'scenic', selection: null, multiSelection: [], command: null });
       moveCamera({ id: bodyId, distance: (b.radiusKm / AU_KM) * 3.2, dir, recentre: true });
     });
@@ -438,7 +507,8 @@ export function createRenderer(container, opts) {
     displayedFocus = g.prev.displayedFocus;
     camera.position.copy(g.prev.camPos);
     controls.target.copy(g.prev.target);
-    store.set({ globePick: null, look: g.prev.look, focus: g.prev.focus, selection: g.prev.selection, multiSelection: g.prev.multiSelection });
+    // (also the zoom remembered for next time: the picker's own close-up must not become it)
+    store.set({ globePick: null, look: g.prev.look, focus: g.prev.focus, selection: g.prev.selection, multiSelection: g.prev.multiSelection, cameraDistance: g.prev.cameraDistance });
     invalidate(3);
     g.resolve(result);
   }
@@ -452,21 +522,30 @@ export function createRenderer(container, opts) {
     // planet that is really behind it reads as a mark on the Moon: hide the names of things behind a disc.
     const discs = scenicLook ? items.filter((d) => d.kind === 'body' && d.visible && !d.behind && d.r >= 6 && d.camDist > 0) : [];
     for (const it of cands) {
-      let show = it.wantLabel && !it.behind && it.x > -200 && it.x < width + 50 && it.y > -20 && it.y < height + 20;
-      if (show && discs.length && it.camDist > 0) {
+      // where the name's text begins and its middle (it is written to the right of its mark)
+      const x0 = it.kind === 'grid' ? it.x : it.x + Math.min(it.r, 400) + 4;
+      const xm = x0 + 0.5 * (it.labelW || 0);
+      // on screen: the text itself must begin inside the view (a mark just off the left edge used to leave the tail
+      // of its name, a stray letter or two, at the edge)
+      let show = it.wantLabel && !it.behind && x0 > -2 && it.x < width + 50 && it.y > -20 && it.y < height + 20;
+      if (show && scenicLook) {
+        // a world so large in the view that its own name would be written across its face needs no name
+        if (it.kind === 'body' && it.r > 400) show = false;
+        // the name of something behind a nearer world: hidden when its mark, or the middle of its text, lies on
+        // that world's disc (the mark of a far thing can sit just off the limb with its name across the face)
         for (const d of discs) {
-          if (d !== it && d.id !== it.anchorId && d.camDist < it.camDist && Math.hypot(it.x - d.x, it.y - d.y) < d.r - 1) { show = false; break; }
+          if (!show || d === it || !(it.camDist > 0) || !(d.camDist < it.camDist)) continue;
+          if (Math.hypot(it.x - d.x, it.y - d.y) < d.r - 1 || Math.hypot(xm - d.x, it.y - d.y) < d.r - 1) show = false;
         }
       }
       if (show) {
-        const x0 = it.kind === 'grid' ? it.x : it.x + Math.min(it.r, 400) + 4;
         const rect = [x0, it.y - 8, x0 + it.labelW, it.y + 8];
         for (const p of placed) {
           if (rect[0] < p[2] && rect[2] > p[0] && rect[1] < p[3] && rect[3] > p[1]) { show = false; break; }
         }
         if (show) placed.push(rect);
       }
-      it.label.visible = show;
+      it.label.visible = !!show; // never undefined: the label layer hides only what is exactly false
     }
   }
 
@@ -494,7 +573,17 @@ export function createRenderer(container, opts) {
     const s = store.get();
     // keep the camera outside the focused body
     const fb = getBody(displayedFocus);
-    controls.minDistance = Math.max(2e-7, fb ? (fb.radiusKm / AU_KM) * 1.15 : 2e-7);
+    // (30 km at the nearest for anything else. A followed world can be approached to just above its ground, however
+    // small it is: Itokawa is 330 m across, and from 30 km it was a 3-pixel dot that a place had to be clicked on.
+    // Small worlds are lumpy, so the camera stays a little further out in proportion.)
+    const fbR = fb ? fb.radiusKm / AU_KM : 0;
+    // (measured from the longest axis of a world that is not round: Haumea's is half as long again as its mean
+    // radius, and the camera stopped inside it)
+    const tri = fb ? (fb.semiAxesKm ?? bodyRadiiKm(displayedFocus)) : null;
+    const longR = tri && tri[0] > 0 ? Math.max(tri[0], tri[1], tri[2]) / AU_KM : fbR;
+    controls.minDistance = fb ? Math.max(longR * 1.15, fbR * (fb.radiusKm < 200 ? 1.6 : 1.15), 1e-10) : 2e-7;
+    const near = fb && fbR * 0.1 < 1e-7 ? Math.max(fbR * 0.1, 1e-11) : 1e-7;
+    if (!there.active && camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
     // drag inertia and wheel zoom are applied here; true while the camera is still moving
     const moved = transition ? true : (there.active ? false : controls.update());
     // a safety frame once a second, in case something changed the picture without telling anyone
@@ -514,6 +603,10 @@ export function createRenderer(container, opts) {
     draw(now, s, false);
     requestAnimationFrame(frame);
   }
+
+  // A graphics reset (a driver restart, the computer waking up) empties every map held on the card, and the pictures
+  // they were made from are no longer kept: forget them, so that each is read from disk again as it is needed.
+  renderer.domElement.addEventListener('webglcontextrestored', () => { scenic.maps.dispose(); invalidate(10); });
 
   /**
    * Draw one frame of the state `s`. `picture`: the frame is for a saved picture, so nothing of the interface is
@@ -545,6 +638,22 @@ export function createRenderer(container, opts) {
     } else {
       F = worldPos(displayedFocus, jd, ctx);
     }
+    if (!obs && !transition) {
+      // The camera never goes inside a world. For a followed natural body the controls' nearest distance does that;
+      // a followed base, station or parked ship has its own world beside or beneath it, and zooming in on it would
+      // carry the camera through the ground into a black screen. Hold it outside.
+      const host = hostBodyOf(displayedFocus, jd, ctx);
+      if (host) {
+        const hp = worldPos(host.id, jd, ctx);
+        const off = camera.position.clone().sub(tmpV.set(hp[0] - F[0], hp[1] - F[1], hp[2] - F[2]));
+        const minR = (host.radiusKm / AU_KM) * 1.15;
+        if (off.lengthSq() < minR * minR) {
+          if (!(off.lengthSq() > 0)) off.copy(camera.up);
+          camera.position.copy(tmpV).add(off.setLength(minR));
+          camera.lookAt(controls.target);
+        }
+      }
+    }
     if (!obs) {
       lastF = F;
       // During a camera move the tween placed the camera: aim it at the target. On the move's last frame the tween
@@ -561,18 +670,38 @@ export function createRenderer(container, opts) {
     // the thing the view is from is not drawn in its own sky; a saved picture carries none of the user's markers
     if (obs && s.beThere?.spec.kind === 'object') hidden = new Set(hidden).add(s.beThere.spec.id);
     if (picture) hidden = new Set([...hidden, ...s.objects.map((o) => o.id)]);
+    // a place cannot be clicked on a world that is not drawn: while one is asked for, that world (and the planet of a
+    // moon, which hides its moons with it) is shown whatever its eye icon says
+    if (globePick && (hidden.has(globePick.body) || hidden.has(getBody(globePick.body)?.parent))) {
+      hidden = new Set(hidden);
+      hidden.delete(globePick.body);
+      hidden.delete(getBody(globePick.body)?.parent);
+    }
     const fc = {
       jd, F, ctx, camera, camPos: camera.position, camDistance: obs ? 1e-9 : camDistance(), pxPerRad, width, height, markerPx: s.markerPx,
       // from a place there are no orbit lines, grids or belt clouds in the sky
       toggles: obs ? { ...eff, orbits: false, grid: false, belt: false, kirkwood: false, beltMean: false } : eff,
       look: s.look, sunlight: s.sunlight, quality: s.quality, venusRadar: s.venusRadar,
+      /** the world a place is being picked on (the globe picker), or null: it is drawn evenly lit meanwhile */
+      globePick: globePick?.body ?? null,
       // the Scenic look draws the Sun itself (src/scene/scenic/sun.js): bodies.js hides its marker sphere and glow
       scenicSun: true,
       /** "View from here": the observer's state (src/sim/observer.js) and the options, or null */
       beThere: obs ? { obs, onSurface: obs.kind === 'surface', clearHaze: !!s.beThere?.clearHaze, showStars: !!s.beThere?.showStars, fovDeg: camera.fov } : null,
-      selection: s.selection, focus: displayedFocus, measure: s.measure, items: [], screen: new Map(), project,
+      // (no measuring line across the sky of a place: it comes back on leaving)
+      selection: s.selection, focus: displayedFocus, measure: obs ? null : s.measure, items: [], screen: new Map(), project,
       hidden, playing: s.playing, rate: s.rate,
     };
+    // the worlds the user's own objects are at, for the Scenic look (bodies.js keeps them in view)
+    if (s.look === 'scenic' && eff.custom) {
+      fc.hostIds = new Set();
+      for (const o of s.objects) {
+        if (hidden.has(o.id) || !existsAt(o, jd)) continue;
+        const m = o.motion || {};
+        const ref = m.kind === 'colocated' || m.kind === 'orbit' ? m.parent : m.kind === 'lagrange' ? m.secondary : m.kind === 'route' ? routeAnchor(o, jd, ctx) : null;
+        if (ref && hasBody(ref)) fc.hostIds.add(ref);
+      }
+    }
     starfield.update(fc);
     grid.update(fc);
     belt.update(fc);
@@ -587,6 +716,22 @@ export function createRenderer(container, opts) {
     // under an opaque sky (Venus, Titan with the haze as it is) nothing in the sky can be seen, so nothing is named
     if (obs && fc.beThere.onSurface && !fc.beThere.clearHaze && scenic.ground.info()?.sky === 'opaque') {
       for (const it of fc.items) it.wantLabel = false;
+    }
+    // From a place, a name is for something the eye could find. A world too faint to see (Sedna, Eris and the like
+    // were named in every sky, in broad daylight too) gets no name unless it is the thing selected; by day under a
+    // bright sky only what shows a disc, or outshines Venus, keeps one. And a world that shows a disc is named
+    // before the user's markers beside it (the Moon, 60 degrees wide, went unnamed next to a station's name).
+    if (obs) {
+      const day = fc.beThere.onSurface && !fc.beThere.showStars && (scenic.ground.skyDim?.() ?? 0) > 0.5;
+      for (const it of fc.items) {
+        if (it.kind !== 'body') continue;
+        const si = scenic.items.get(it.id);
+        if (!si) continue;
+        if (si.disc && it.r >= 3) { it.priority += 700; continue; }
+        if (it.id === s.selection || si.disc) continue;
+        // (by day: brighter than magnitude -5, the limit the sky list uses for "lost in the daylight")
+        if (!(si.mag != null && si.mag <= (day ? -5 : 6.5))) it.wantLabel = false;
+      }
     }
     // from a place on or above a world, names of things below its horizon are not shown
     if (obs?.host) {
@@ -645,9 +790,13 @@ export function createRenderer(container, opts) {
     const keep = { width, height, ratio: renderer.getPixelRatio() };
     capturing = true;
     try {
-      renderer.setPixelRatio(1);
-      width = W; height = H;
-      renderer.setSize(W, H, false);
+      // The picture is the view as it is on screen, enlarged or reduced: the same height in screen pixels, drawn at
+      // more (or fewer) picture pixels for each. Stars, far worlds and the Sun's glare are sized in screen pixels,
+      // so they keep their look at any size (at one picture pixel per star a 4K sky came out nearly empty).
+      const ratio = H / keep.height;
+      renderer.setPixelRatio(ratio);
+      width = (W + 0.5) / ratio; height = (H + 0.5) / ratio; // the canvas is floor(size x ratio): exactly W x H
+      renderer.setSize(width, height, false);
       camera.aspect = W / H;
       camera.updateProjectionMatrix();
       // a larger picture may call for sharper maps: draw, and wait for them (three seconds at most)
@@ -676,7 +825,7 @@ export function createRenderer(container, opts) {
 
   // initial sync & start
   custom.sync(store.get().objects, store.get().ctx);
-  const initDist = store.get().cameraDistance ?? focusDistanceFor(displayedFocus, store.get().jd, store.get().ctx);
+  const initDist = store.get().cameraDistance ?? focusDistanceFor(displayedFocus, store.get().jd, store.get().ctx, 0, store.get().look);
   camera.position.setLength(initDist);
   requestAnimationFrame(frame);
 
@@ -700,6 +849,8 @@ export function createRenderer(container, opts) {
     isVisibleAt(id) { const it = lastItems.find((i) => i.id === id); return !!it?.visible; },
     beltCount: () => belt.count(),
     get camera() { return camera; },
+    /** The three.js scene (for the tests: which lines and bodies are actually drawn). */
+    get scene() { return scene; },
     /** "View from here" (brief stage 2): where the view is from and where it looks; see beThere.js. */
     beThere: {
       get active() { return there.active; },

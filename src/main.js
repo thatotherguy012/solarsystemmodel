@@ -101,7 +101,7 @@ const app = {
   loadExample: () => loadExample(app),
   afterScenarioLoad() {
     const s = store.get();
-    app.view.moveCamera({ id: s.focus, distance: s.cameraDistance ?? focusDistanceFor(s.focus, s.jd, s.ctx), recentre: true });
+    app.view.moveCamera({ id: s.focus, distance: s.cameraDistance ?? focusDistanceFor(s.focus, s.jd, s.ctx, 0, s.look), recentre: true });
   },
 };
 

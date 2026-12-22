@@ -165,7 +165,11 @@ export function createBodies(scene, opts = {}) {
       // Individually hidden bodies (and moons of hidden planets) stay hidden even when selected or focused;
       // a disabled category is overridden for the selection/focus so a body picked from the list is visible.
       const userHidden = bodyUserHidden(b, hidden);
-      let visible = !userHidden && (categoryVisible(b.type, toggles) || pinned);
+      // In the Scenic look a world that one of the user's own objects stands on, orbits or is parked at stays in
+      // view even when its kind is switched off (asteroids and comets start off there): otherwise the user's base
+      // on Vesta vanishes with Vesta.
+      // (a plain true or false: a name whose "visible" is anything but false gets drawn)
+      let visible = !userHidden && (categoryVisible(b.type, toggles) || pinned || (scenic && !!fc.hostIds?.has(e.id)));
       if (visible && b.type === 'moon' && !pinned && e.orbitA) {
         const p = byId.get(b.parent);
         const aPx = (e.orbitA / Math.max(p.camDist, 1e-12)) * pxPerRad;
@@ -213,16 +217,30 @@ export function createBodies(scene, opts = {}) {
           if (need && (rebuilds < 60 || pinned)) {
             const path = getOrbitPath(e.id, jd, ORBIT_SEGMENTS);
             if (path) {
-              setLinePoints(e.orbitLine, path.points);
+              // The line's points are stored relative to where the body is, not to the Sun, and the line is placed
+              // at the body. The graphics card works in single precision: with points measured from the Sun, the
+              // line of a far world (Pluto, a comet, Sedna) came out hundreds of kilometres from where it belongs,
+              // differently on each rebuild, so close up the world sat tens of pixels off its own line and the
+              // line jumped about as time ran. Measured from the body, the part of the line near it is exact.
+              // For a closed orbit the middle point of the path is the body's place on the ellipse; the line is
+              // set down so that this point lies on the body itself, which also carries Earth's line through
+              // Earth (the ellipse is that of the Earth-Moon balance point, up to 4,700 km away).
+              const pc = path.center === 'sun' ? [-F[0], -F[1], -F[2]] : byId.get(path.center).rel;
+              const at = [e.rel[0] - pc[0], e.rel[1] - pc[1], e.rel[2] - pc[2]]; // the body from its orbit's centre, now
+              const closed = path.el.e < 1 && path.el.a > 0;
+              const ref = closed ? path.points[path.points.length >> 1] : at;
+              setLinePoints(e.orbitLine, path.points.map((p) => [p[0] - ref[0], p[1] - ref[1], p[2] - ref[2]]));
               const n = path.el.n || Math.sqrt(path.mu / Math.abs(path.el.a ** 3));
-              e.orbit = { jd, center: path.center, a: Math.abs(path.el.a), e: path.el.e, n };
+              e.orbit = { jd, center: path.center, a: Math.abs(path.el.a), e: path.el.e, n, at, off0: e.baryCentred ? orbitCentreOffset(e.id, jd) : null };
               rebuilds++;
             }
           }
           if (e.orbit) {
             const c = e.orbit.center === 'sun' ? [-F[0], -F[1], -F[2]] : byId.get(e.orbit.center).rel;
-            const off = e.baryCentred ? orbitCentreOffset(e.id, jd) : null;
-            e.orbitLine.position.set(c[0] + (off ? off[0] : 0), c[1] + (off ? off[1] : 0), c[2] + (off ? off[2] : 0));
+            // a moon that goes round a balance point (Nix, Hydra): the point itself has moved since the line was built
+            const off = e.baryCentred ? orbitCentreOffset(e.id, jd) : null, off0 = e.orbit.off0;
+            const at = e.orbit.at;
+            e.orbitLine.position.set(c[0] + at[0] + (off && off0 ? off[0] - off0[0] : 0), c[1] + at[1] + (off && off0 ? off[1] - off0[1] : 0), c[2] + at[2] + (off && off0 ? off[2] - off0[2] : 0));
           }
           const sel = e.id === selection;
           const mat = e.orbitLine.material;

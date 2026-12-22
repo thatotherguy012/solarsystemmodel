@@ -122,6 +122,8 @@ export function createLightLagView(o) {
 
   function update() {
     if (!enabled) return;
+    // no sensor ghosts in the sky of "View from here": they belong to the map view and come back on leaving
+    if (o.getState().beThere) { hideAll(); return; }
     const s = o.getState();
     const observer = s.selection;
     const obsObj = observer ? s.ctx.byId.get(observer) : null;

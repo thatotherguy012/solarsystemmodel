@@ -2,13 +2,16 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { existsAt, positionOf, customPath, orbitMotionElements, referencedIds, routeAnchor, isFlybyStop, legSpec, pathSignature, TYPE_GLYPHS } from '../sim/custom.js';
-import { sampleOrbit } from '../sim/ephemeris.js';
+import { sampleOrbit, getBody } from '../sim/ephemeris.js';
+import { surfacePoint } from '../sim/observer.js';
 import { makeDynamicLine, setLinePoints, ringTexture } from './util.js';
 import { esc } from '../ui/format.js';
 
 const MARKER_PX = 5;
 const PATH_SAMPLES = 256;
 const FLYBY_RING_PX = 13;
+/** A base with a place on its world is drawn at that place once the world's true disc is at least this many pixels in radius. */
+const PLACE_MIN_PX = 14;
 
 /** Index of the last time in a sorted list that is <= jd (0 when before the start). */
 function lastIndexAtOrBefore(jds, jd) {
@@ -40,6 +43,7 @@ export function createCustomObjects(scene, opts = {}) {
   const group = new THREE.Group();
   group.name = 'custom';
   const lineGroup = new THREE.Group();
+  lineGroup.name = 'custom-lines';
   const labelGroup = new THREE.Group();
   scene.add(lineGroup, group, labelGroup);
   /** @type {Map<string, Object>} */
@@ -97,6 +101,7 @@ export function createCustomObjects(scene, opts = {}) {
         if (dist) driftLen = Math.max(driftLen, dist.array[dist.count - 1]);
       }
       past.frustumCulled = future.frustumCulled = false;
+      past.name = future.name = `route-${e.obj.id}`;
       lineGroup.add(past, future);
       const p = { geom, past, future, t0: leg.t0, t1: leg.t1, jds: leg.jds, origin: leg.origin, n: leg.points.length, pastRange: [0, 0], futureRange: [0, leg.points.length] };
       past.onBeforeRender = () => geom.setDrawRange(p.pastRange[0], p.pastRange[1]);
@@ -146,6 +151,7 @@ export function createCustomObjects(scene, opts = {}) {
     if (o.motion?.kind === 'orbit') {
       const mat = new THREE.LineBasicMaterial({ color: o.color, transparent: true, opacity: 0.6, depthWrite: false });
       e.orbitLine = makeDynamicLine(361, mat);
+      e.orbitLine.name = `ring-${o.id}`;
       lineGroup.add(e.orbitLine);
     }
     buildPaths(e, ctx);
@@ -208,17 +214,56 @@ export function createCustomObjects(scene, opts = {}) {
       let anchor = null;
       if (m.kind === 'colocated') anchor = m.parent;
       else if (m.kind === 'route') anchor = routeAnchor(o, jd, ctx);
-      if (anchor && fc.screen.has(anchor)) {
+      // A base with a place on its world (latitude, longitude: brief 2.1) is drawn AT that place once the world is
+      // drawn at its true size and shows a disc: it turns with the world and goes out of sight behind it. Until
+      // then (the world is a dot or an enlarged marker) it is stacked above the world like any co-located object.
+      let placed = false;
+      if (m.kind === 'colocated' && Number.isFinite(m.lat) && Number.isFinite(m.lon) && fc.screen.has(m.parent)) {
+        const p = fc.screen.get(m.parent);
+        const body = getBody(m.parent);
+        const truePx = body ? ((body.radiusKm / 149597870.7) / Math.max(p.camDist, 1e-12)) * pxPerRad : 0;
+        const pt = truePx >= PLACE_MIN_PX && p.r <= truePx * 1.05 ? surfacePoint(m.parent, m.lat, m.lon, m.altM ?? 0, jd) : null;
+        if (pt) {
+          placed = true;
+          const c = [W[0] - F[0], W[1] - F[1], W[2] - F[2]];           // the world's centre
+          const out = [pt.pos[0] - W[0], pt.pos[1] - W[1], pt.pos[2] - W[2]]; // centre to the place
+          const R = Math.hypot(out[0], out[1], out[2]);
+          // the marker floats a hair above the ground so the globe never swallows it
+          rel = [c[0] + out[0] * 1.004, c[1] + out[1] * 1.004, c[2] + out[2] * 1.004];
+          camDist = Math.hypot(rel[0] - camPos.x, rel[1] - camPos.y, rel[2] - camPos.z);
+          // on the far side of the world: out of sight, as the place really is
+          const toCam = (out[0] * (camPos.x - c[0]) + out[1] * (camPos.y - c[1]) + out[2] * (camPos.z - c[2])) / R;
+          if (toCam < R) visible = false;
+          if (p && !p.visible && !p.userHidden && !pinned) visible = false;
+        }
+      }
+      if (!placed && anchor && fc.screen.has(anchor)) {
         const p = fc.screen.get(anchor);
         const idx = stackCount.get(anchor) ?? 0;
         stackCount.set(anchor, idx + 1);
-        const offPx = Math.min(p.r, 300) + 14 + idx * 17;
+        // (18 px clear of a world that is only a point, so the first object's name is not hidden by the world's own)
+        const offPx = Math.max(Math.min(p.r, 300) + 14, 18) + idx * 17;
         const s = (offPx / pxPerRad) * camDist;
         rel = [rel[0] + up.x * s, rel[1] + up.y * s, rel[2] + up.z * s];
         camDist = Math.hypot(rel[0] - camPos.x, rel[1] - camPos.y, rel[2] - camPos.z);
         // follow the anchor's automatic hiding (zoom rules, categories) but not an explicit per-body hide:
         // custom objects have their own visibility toggles
         if (p && !p.visible && !p.userHidden && !pinned) visible = false;
+      }
+
+      // Scenic look: worlds are drawn at their true size, so one can stand in front of a ship or a station. A mark
+      // (and its name) drawn on the face of a world it is really behind reads as something on that world: hide it,
+      // and with it whatever is stacked beside a world that is itself behind another (ships parked at Earth, seen
+      // from behind the Moon). The world an object is parked at or stands on never counts as being in front of it.
+      if (visible && fc.look === 'scenic') {
+        const mine = m.kind === 'colocated' ? m.parent : anchor;
+        const at = placed || !mine || !fc.screen.has(mine) ? null : fc.screen.get(mine);
+        const s0 = fc.project(rel[0], rel[1], rel[2]);
+        for (const d of fc.items) {
+          if (d.kind !== 'body' || !d.visible || d.behind || !(d.r >= 6) || d.id === mine) continue;
+          if ((d.camDist < camDist && !s0.behind && Math.hypot(s0.x - d.x, s0.y - d.y) < d.r - 1)
+            || (at && d.camDist < at.camDist && Math.hypot(at.x - d.x, at.y - d.y) < d.r - 1)) { visible = false; break; }
+        }
       }
 
       e.marker.visible = visible;
@@ -231,7 +276,9 @@ export function createCustomObjects(scene, opts = {}) {
 
       // orbit ellipse
       if (e.orbitLine) {
-        const show = visible && toggles.orbits;
+        // (in the Scenic look with the lines off, a station that is selected or followed still shows its own ring,
+        // as a selected ship shows its route)
+        const show = visible && (toggles.orbits || (fc.look === 'scenic' && pinned));
         e.orbitLine.visible = show;
         if (show) {
           const { el, mu } = orbitMotionElements(m);
@@ -251,7 +298,11 @@ export function createCustomObjects(scene, opts = {}) {
 
       // route paths: dim past, bright future
       // no route lines across the sky in "View from here": a person there would not see them
-      const showPath = visible && !fc.beThere && o.showPath !== false && e.paths.length > 0;
+      // In the Scenic look the Orbits switch governs every line: with it off the sky carries no lines at all, so a
+      // route is drawn only for the ship that is selected or followed. (Planets' orbits hidden and routes left on
+      // looked like broken pieces of orbit.) The Chart look draws routes whatever the switch says, as it always has.
+      const linesOn = fc.look !== 'scenic' || toggles.orbits || pinned;
+      const showPath = visible && linesOn && !fc.beThere && o.showPath !== false && e.paths.length > 0;
       for (const p of e.paths) {
         p.past.visible = p.future.visible = showPath;
         if (!showPath) continue;

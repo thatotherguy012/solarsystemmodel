@@ -72,8 +72,10 @@ export function createBeThere({ camera, controls, container, invalidate }) {
     let az = 0, alt = obs.host ? 9 : 0;
     if (best) {
       az = best.azDeg;
-      // keep the horizon in the lower part of the picture when the thing is low enough for that
-      alt = obs.kind === 'surface' ? clamp(best.altDeg - 0.15 * FOV_START, 6, 80) : best.altDeg;
+      // Standing on a world, the first picture always has the ground and the horizon in it, turned towards the
+      // largest thing in the sky: aimed straight at something high up, it could be a rectangle of plain sky with
+      // nothing to tell which way is up. What is higher than the frame is a drag away, and the panel lists it.
+      alt = obs.kind === 'surface' ? clamp(best.altDeg - 0.15 * FOV_START, 6, 0.5 * FOV_START - 9) : best.altDeg;
     } else if (obs.kind === 'orbit') {
       // nothing large in the sky: look along the limb of the world below, a little away from the Sun
       az = wrap360((sun?.azDeg ?? 0) + 50);
@@ -155,7 +157,12 @@ export function createBeThere({ camera, controls, container, invalidate }) {
     const degPerPx = active.fov / h;
     const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
     drag = { x: ev.clientX, y: ev.clientY };
-    active.az = wrap360(active.az - (dx * degPerPx) / Math.max(0.2, Math.cos(active.alt * D)));
+    // The sky under the pointer follows the pointer: a sideways drag turns the view by more near the zenith, where
+    // the circles of equal height are small. Measured at the height the pointer is over, and held to twice the
+    // level rate, or a short drag near straight-up spun the view half way round.
+    const rc = container.getBoundingClientRect();
+    const altAtPointer = clamp(active.alt - (ev.clientY - (rc.top + 0.5 * h)) * degPerPx, -89, 89);
+    active.az = wrap360(active.az - (dx * degPerPx) / Math.max(0.5, Math.cos(altAtPointer * D)));
     active.alt = clamp(active.alt + dy * degPerPx, -89.5, 89.5);
     invalidate(2);
   });
