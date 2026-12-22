@@ -43,6 +43,19 @@ export function openHelp() {
         </ul>
       </section>
       <section>
+        <h3>View from here</h3>
+        <ul>
+          <li><b>What it is</b>: stand at a place and look at its sky as it is at the moment the story clock shows. The place can be one of your bases, stations, ships, fleets or probes, or any point on a world with solid ground.</li>
+          <li><b>Starting it</b>: select one of your objects and press <b>View from here</b> in the inspector. For a planet, moon or asteroid press <b>View from the surface…</b> and click the place on the globe. A base needs a place on its world: give it a latitude and a longitude in its form, or use <b>Pick on globe</b> there. A base that has no place yet asks you to click one the first time you view from it, and keeps it. The place is used for drawing and for the view only; trips still aim at the world itself.</li>
+          <li><b>Looking around</b>: drag to turn your head, and use the mouse wheel to zoom from a wide 100° view down to a 2° telescope view. The view starts at 60°, roughly what an eye takes in. On the ground the horizon is level and north is true north. In orbit, up is away from the world below. A ship parked at a planet is put on a parking orbit, never at the planet's centre. On a ship under thrust, up is the way the ship accelerates, because that is where the crew's floor pushes; on a coasting ship up is north of the plane of the planets, and directions are given from dead ahead.</li>
+          <li><b>The panel</b> lists what is in the sky now: for each thing its direction, its height above the horizon, how big it looks (“12.2° across, about 23 times as wide as the Moon from Earth”), how much of it is lit and how bright it is, and then what is below the horizon. Click a row to turn towards it. <b>Next sunrise</b>, <b>Next sunset</b>, <b>Local noon</b> and <b>Next eclipse</b> move the story clock to that moment. <b>Copy description</b> puts a short factual paragraph on the clipboard for your notes. <b>Save picture</b> saves the view as a PNG without the interface, up to 3840 x 2160. The panel folds away to a strip when you want all of the sky.</li>
+          <li><b>Leaving</b>: <kbd>Esc</kbd> or <b>Leave</b> puts the camera, the selection and the clock back exactly where they were. <b>Leave and keep this time</b> goes back but leaves the clock where you moved it.</li>
+          <li><b>What is real</b>: the directions, the apparent sizes, the phases and the brightness of everything in the sky, and the times of sunrise, sunset, noon and eclipses. They come from the same positions and rotations as the rest of the app. Light is not bent by the air, so on Earth a real sunrise comes about two minutes before the one shown.</li>
+          <li><b>What is illustrative</b>: the ground. The landscape is made up; its colour follows the real colour of the world at that spot (the real map there in the full edition), and the horizon is at the right distance for the size of the world. The panel says <span class="badge badge-warn">Ground is illustrative</span>. The colours of the sky come from a simple model of the air: a blue day and a red sunset on Earth, a butterscotch day with a blue glow round the setting Sun on Mars, a black sky at noon on airless worlds. By day the stars fade, as they do for eyes and cameras; <b>Show stars anyway</b> brings them back. Where a ship waiting at a planet has to be put on an assumed parking orbit, the panel marks that too.</li>
+          <li><b>Venus and Titan</b>: from the ground their skies are opaque. Nothing in the sky can be seen through the cloud and haze, so the panel says so instead of listing what is up there. <b>Clear the haze (not real)</b> takes the haze away to show where things would be. That is not what a person standing there would see, and the panel says so while it is on.</li>
+        </ul>
+      </section>
+      <section>
         <h3>Commanding ships</h3>
         <ul>
           <li>Select a ship, fleet or probe: a command bar appears at the bottom of the view (and in the inspector). <b>Go to</b> (<kbd>G</kbd>) flies there and matches its speed (rendezvous); <b>Intercept</b> (<kbd>T</kbd>) reaches it as fast as possible and flies through at the closing speed.</li>
@@ -78,7 +91,7 @@ export function openHelp() {
           <tr><td><kbd>O</kbd> / <kbd>I</kbd></td><td>Collapse / expand the object list / the inspector</td></tr>
           <tr><td><kbd>G</kbd> / <kbd>T</kbd></td><td>Selected ship: Go to / Intercept (then click a destination)</td></tr>
           <tr><td><kbd>C</kbd></td><td>Re-centre the view on the followed object</td></tr>
-          <tr><td><kbd>Esc</kbd></td><td>Close dialogs and menus, cancel targeting or measuring, then clear the selection</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Close dialogs and menus, cancel picking a place on a globe, cancel targeting or measuring, leave the view from a place, then clear the selection</td></tr>
           <tr><td><kbd>Enter</kbd> in search</td><td>Focus the first match</td></tr>
         </tbody></table>
       </section>

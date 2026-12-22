@@ -2,7 +2,7 @@
 import './styles.css';
 import { buildCatalog } from './data/catalog.js';
 import { initEphemeris, hasBody } from './sim/ephemeris.js';
-import { store, selectAndFocus, deselect, toggleMultiSelect } from './sim/store.js';
+import { store, selectAndFocus, deselect, toggleMultiSelect, enterBeThere, exitBeThere, setBeThereOptions } from './sim/store.js';
 import { nameOf } from './sim/custom.js';
 import { loadFromStorage, applyScenario, exampleScenario, startAutosave, saveNow } from './sim/scenario.js';
 import { createRenderer, focusDistanceFor } from './scene/renderer.js';
@@ -30,6 +30,8 @@ import { getBodyFrame, getPosition, getBody } from './sim/ephemeris.js';
 import { lonLatToDirection, directionToLonLat } from './astro/rotation.js';
 import { EDITION } from './edition.js';
 import { parseDateToJd } from './astro/time.js';
+import { initBeTherePanel, viewProblemText } from './ui/beThere.js';
+import { initGlobePicker } from './ui/globePicker.js';
 
 initEphemeris(buildCatalog());
 
@@ -60,6 +62,10 @@ const app = {
    */
   pick(id, ev = null) {
     const s = store.get();
+    // While a place is being picked on a globe, clicks belong to the picker. In "View from here" a click on something
+    // in the sky turns the view to it: the selection and the followed object stay as they are, to be put back on leaving.
+    if (s.globePick) return;
+    if (s.beThere) { app.view.beThere?.lookAtBody?.(id); return; }
     if (s.command && app.commands?.onPick(id)) return;
     if (s.measureArmed) {
       const a = s.measure?.a ?? s.selection;
@@ -73,6 +79,7 @@ const app = {
   },
   /** Click on empty space: a point target while targeting, otherwise clear the selection. */
   emptyClick(ev) {
+    if (store.get().globePick || store.get().beThere) return;
     if (store.get().command && app.commands?.onEmptyClick(ev)) return;
     if (store.get().measureArmed) return;
     if (!ev.shiftKey) deselect();
@@ -102,6 +109,8 @@ app.view = createRenderer(document.getElementById('canvas-host'), {
   onPick: (id, ev) => app.pick(id, ev),
   onEmptyClick: (ev) => app.emptyClick(ev),
   onHover: (id, ev) => app.commands?.onHover(id, ev) ?? false,
+  // "View from here" could not stand at the place after all (the view has already gone back): say why
+  onBeThereFailed: (st) => toast(viewProblemText(st), 'error', 7000),
 });
 // N-body trajectories arrive in the background: drop memoized custom-object positions (they were evaluated on the
 // two-body arc) and redraw affected route paths. Registered before the UI so it runs before the inspector refresh.
@@ -118,6 +127,9 @@ initTimebar(app);
 app.timeline = initTimeline(app);
 // Story tools (auto milestones, situation report, light-lag view): see src/ui/storyTools.js
 initStoryTools(app);
+// "View from here" (brief stage 2): the banner of the globe picker, and the writer's panel with the keys of the mode
+initGlobePicker(app);
+app.beTherePanel = initBeTherePanel(app);
 
 // ---- overlays: camera info + measurement banner
 const camInfo = document.getElementById('camera-info');
@@ -152,7 +164,11 @@ renderBanner();
 // Handle for debugging (development builds) and for the automated tests (any build opened with ?test=1).
 const urlParams = new URLSearchParams(location.search);
 if (import.meta.env.DEV || urlParams.has('test')) {
-  window.__ssm = { store, app, applyScenario, exampleScenario, edition: EDITION, api: { getBodyFrame, getPosition, getBody, lonLatToDirection, directionToLonLat } };
+  window.__ssm = {
+    store, app, applyScenario, exampleScenario, edition: EDITION, api: { getBodyFrame, getPosition, getBody, lonLatToDirection, directionToLonLat },
+    // "View from here": start it from an exact place, leave it, set its options (the tests stand on chosen spots)
+    beThere: { enter: enterBeThere, exit: exitBeThere, setOptions: setBeThereOptions },
+  };
   // View presets for checks in browsers that cannot be scripted (a headless screenshot of the installed Firefox):
   //   ?test=1&look=scenic&quality=high&date=2026-12-22T12:00&focus=mars&km=14000&lon=226&lat=18
   // look, quality: as in the app; date: UTC; focus: a body id; km: camera distance from its centre; lon, lat: the

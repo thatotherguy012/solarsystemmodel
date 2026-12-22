@@ -253,12 +253,16 @@ export function exampleScenario(now = nowJd()) {
         { ref: 'mars', arriveJd: t + 30 + 240, departJd: null },
       ] } },
     { ...base, id: 'ex-olympus', name: 'Olympus Base', type: 'base', color: '#ff6b6b', tags: ['Colony'],
-      notes: 'Surface settlement on the flank of Olympus Mons.', motion: { kind: 'colocated', parent: 'mars', label: 'Surface' } },
+      // its place on Mars: Olympus Mons, 18.65° N, 226.2° E (IAU/USGS gazetteer; brief 2.1). Used for drawing and
+      // for "View from here" only; trips still aim at the planet.
+      notes: 'Surface settlement on the flank of Olympus Mons.', motion: { kind: 'colocated', parent: 'mars', label: 'Surface', lat: 18.65, lon: 226.2 } },
     { ...base, id: 'ex-perimeter', name: 'Perimeter Watch', type: 'fleet', color: '#4fd18b', tags: ['Navy'], drive: { kind: 'torch', accelG: 0.5 },
       notes: 'Picket squadron just outside Callisto’s orbit.',
       motion: { kind: 'orbit', parent: 'jupiter', aKm: 1.9e6, e: 0, iDeg: 2, omDeg: 0, wDeg: 0, m0Deg: 0, epochJd: t } },
     { ...base, id: 'ex-farhorizon', name: 'Far Horizon', type: 'probe', color: '#7fe3ff', tags: ['Science'], drive: { kind: 'torch', accelG: 0.01 },
       notes: 'Uncrewed 0.01 g fusion probe to Neptune.', motion: { kind: 'route', profile: 'brachistochrone', accelG: 0.01, stops: farStops } },
+    // left without a place on purpose: the first "View from here" asks for one on the globe, as it does for any
+    // base saved before places existed
     { ...base, id: 'ex-vesta', name: 'Vesta Mining Camp', type: 'base', color: '#d6a35c', tags: ['Industry'],
       notes: 'Regolith processing outpost.', motion: { kind: 'colocated', parent: 'vesta', label: 'Surface' } },
   ];

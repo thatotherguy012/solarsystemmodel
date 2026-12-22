@@ -16,6 +16,7 @@ import { onTrajectoryUpdate } from '../../sim/trajectory.js';
 import { ballisticSummary, auditSummary, thrustSummary, stopGravity } from '../../sim/legPhysics.js';
 import { openModal, confirmModal, h } from '../modal.js';
 import { refPicker, FIXED_REF } from '../components.js';
+import { pickPlace, hasSolidSurface, placeText, normLon, worldName } from '../globePicker.js';
 import { fmtKm, fmtDist, fmtKmS, fmtG, fmtDuration, fmtSpeedKmS, fmtAu, fmtMkm, esc } from '../format.js';
 import { ballisticHtml, auditHtml, thrustHtml, flybysHtml, routeDeltaVHtml, fmtPct } from '../legInfo.js';
 
@@ -55,6 +56,33 @@ const num = (v, d = 0) => { const x = parseFloat(v); return Number.isFinite(x) ?
 /** Default low-orbit altitude (km) about a body. */
 const defaultAltKm = (id) => (id === 'earth' ? 400 : Math.round((getBody(id)?.radiusKm ?? 6371) * 0.1));
 
+/**
+ * Draft of a co-located motion. The place on the parent world (brief 2.1) is optional: latitude, longitude and
+ * altitude are kept as the text of their fields, empty when not given. A place belongs to one world, so it is kept
+ * only while the parent stays the same.
+ */
+function colocatedDraft(parent, label, prev = null) {
+  const keep = prev && prev.parent === parent;
+  return { parent, label, latStr: keep ? prev.latStr ?? '' : '', lonStr: keep ? prev.lonStr ?? '' : '', altStr: keep ? prev.altStr ?? '' : '' };
+}
+
+/**
+ * Read the place fields of a co-located draft.
+ * @returns {{errors:string[], place:{lat:number, lon:number, altM?:number}|null}} place is null when none is given
+ */
+function readPlace(c) {
+  const errors = [];
+  const latS = String(c.latStr ?? '').trim(), lonS = String(c.lonStr ?? '').trim(), altS = String(c.altStr ?? '').trim();
+  if (!latS && !lonS && !altS) return { errors, place: null };
+  const lat = Number(latS), lon = Number(lonS), altM = Number(altS);
+  if (!latS || !lonS) errors.push(altS && !latS && !lonS ? 'An altitude needs a latitude and a longitude too.' : 'Give both a latitude and a longitude, or leave both empty.');
+  if (latS && !(lat >= -90 && lat <= 90)) errors.push('Latitude must be a number from -90 to 90 (north is positive).');
+  if (lonS && !(lon >= -360 && lon <= 360)) errors.push('Longitude must be a number of degrees east, from 0 to 360.');
+  if (altS && !(Math.abs(altM) <= 1e6)) errors.push('Altitude must be a number of metres above the surface.');
+  if (errors.length) return { errors, place: null };
+  return { errors, place: { lat, lon: normLon(lon), ...(altS ? { altM } : {}) } };
+}
+
 /** Build an editable draft from an object (or defaults). */
 function toDraft(o, s) {
   const sel = s.selection && getBody(s.selection) && s.selection !== 'sun' ? s.selection : 'earth';
@@ -69,7 +97,7 @@ function toDraft(o, s) {
     showPath: base.showPath !== false, kind: base.motion?.kind ?? 'orbit',
     driveKind: drive ? drive.kind : 'none', driveAccel: String(drive?.kind === 'torch' ? +drive.accelG.toPrecision(4) : DEFAULT_ACCEL_G),
     orbit: { parent: sel, aKm: '', altKm: '', e: '0', iDeg: '0', omDeg: '0', wDeg: '0', m0Deg: '0', epochStr: jdStr(s.jd) },
-    colocated: { parent: sel, label: 'Surface' },
+    colocated: colocatedDraft(sel, 'Surface'),
     lagrange: { primary: 'sun', secondary: 'earth', point: 'L2' },
     fixed: { x: '', y: '', z: '', unit: 'AU' },
     route: { profile: 'thrust', accelG: String(drive?.kind === 'torch' ? +drive.accelG.toPrecision(4) : DEFAULT_ACCEL_G), stops: [
@@ -85,8 +113,10 @@ function toDraft(o, s) {
     const Rp = getBody(m.parent)?.radiusKm ?? 0;
     d.orbit = { parent: m.parent, aKm: String(m.aKm), altKm: String(+(m.aKm - Rp).toFixed(3)), e: String(m.e ?? 0), iDeg: String(m.iDeg ?? 0),
       omDeg: String(m.omDeg ?? 0), wDeg: String(m.wDeg ?? 0), m0Deg: String(m.m0Deg ?? 0), epochStr: jdStr(m.epochJd) };
-  } else if (m?.kind === 'colocated') d.colocated = { parent: m.parent, label: m.label ?? '' };
-  else if (m?.kind === 'lagrange') d.lagrange = { primary: m.primary, secondary: m.secondary, point: m.point };
+  } else if (m?.kind === 'colocated') {
+    const str = (v) => (Number.isFinite(v) ? String(v) : '');
+    d.colocated = { parent: m.parent, label: m.label ?? '', latStr: str(m.lat), lonStr: str(m.lon), altStr: str(m.altM) };
+  } else if (m?.kind === 'lagrange') d.lagrange = { primary: m.primary, secondary: m.secondary, point: m.point };
   else if (m?.kind === 'fixed') d.fixed = { x: String(m.x), y: String(m.y), z: String(m.z), unit: 'AU' };
   else if (m?.kind === 'route') {
     d.route = {
@@ -116,9 +146,10 @@ function applyLocation(d, loc) {
   }
   const id = loc.ref;
   const body = getBody(id);
-  if (d.type === 'base') { d.kind = 'colocated'; d.colocated = { parent: id, label: 'Surface' }; return; }
-  if (!body) { d.kind = 'colocated'; d.colocated = { parent: id, label: 'Docked' }; return; }
-  if (body.type === 'star') { d.kind = 'colocated'; d.colocated = { parent: id, label: 'Nearby' }; return; }
+  const prev = d.kind === 'colocated' ? d.colocated : null;
+  if (d.type === 'base') { d.kind = 'colocated'; d.colocated = colocatedDraft(id, 'Surface', prev); return; }
+  if (!body) { d.kind = 'colocated'; d.colocated = colocatedDraft(id, 'Docked', prev); return; }
+  if (body.type === 'star') { d.kind = 'colocated'; d.colocated = colocatedDraft(id, 'Nearby', prev); return; }
   const alt = defaultAltKm(id);
   d.kind = 'orbit';
   d.orbit = { ...d.orbit, parent: id, altKm: String(alt), aKm: String(+(alt + body.radiusKm).toFixed(3)), e: '0', iDeg: '0', omDeg: '0', wDeg: '0', m0Deg: '0' };
@@ -165,7 +196,9 @@ export function openObjectEditor(app, id = null, prefill = null) {
     ${simpleMode ? `<div class="form-grid">
       <div class="field wide-field"><span class="field-label">Starting location</span><div class="inline"><div data-f="loc"></div>
         <button type="button" class="btn small" data-f="mapbtn" title="Close this form, click a body or a point on the ecliptic in the 3D view, and come back">Click on map</button></div>
-        <div class="muted small" data-f="locnote"></div></div>
+        <div class="muted small" data-f="locnote"></div>
+        <div class="inline simple-place" data-f="simpleplace" hidden><span data-f="placetext"></span>
+          <button type="button" class="btn small" data-f="pickglobe-simple" title="Close this form, click the place on the globe, and come back">Pick on globe</button></div></div>
     </div>` : ''}
     <label class="block">Notes<textarea data-k="notes" rows="2" placeholder="Free text"></textarea></label>
     <details class="advanced" data-f="advanced" ${advancedOpen ? 'open' : ''}><summary>${simpleMode ? 'Advanced: motion, route editor, tags, existence window' : 'Motion, route, tags, existence window'}</summary>
@@ -235,7 +268,28 @@ export function openObjectEditor(app, id = null, prefill = null) {
     } else if (loc.ref && locPicker.value !== loc.ref) locPicker.value = loc.ref;
     else if (!loc.ref) locPicker.value = null;
     q('[data-f=locnote]').textContent = loc.note ?? (d.kind === 'orbit' ? `Low orbit, ${fmtKm(num(d.orbit.altKm))} altitude (change it under Advanced)` : d.kind === 'colocated' ? `${d.colocated.label || 'At'} ${nameOf(d.colocated.parent, store.get().ctx)}` : '');
+    // a place on the ground of that world (optional): say where it is, and offer the globe
+    const onGround = d.kind === 'colocated' && hasSolidSurface(d.colocated.parent);
+    q('[data-f=simpleplace]').hidden = !onGround;
+    if (onGround) {
+      const { place, errors } = readPlace(d.colocated);
+      const world = worldName(d.colocated.parent, store.get().ctx);
+      q('[data-f=placetext]').textContent = place ? `Place on ${world}: ${placeText(place.lat, place.lon)}.`
+        : errors.length ? `The place on ${world} is not complete (see Advanced).` : `No place on ${world} chosen yet.`;
+    }
   }
+  /** "Pick on globe": hide the form, let the user click the place on the parent world, and come back with it filled in. */
+  async function pickOnGlobe() {
+    const draft = d;
+    const world = d.colocated.parent;
+    if (!hasSolidSurface(world)) return;
+    const advancedWasOpen = !!q('[data-f=advanced]')?.open;
+    modal.close();
+    const pt = await pickPlace(app, world);
+    if (pt) { draft.colocated.latStr = String(pt.lat); draft.colocated.lonStr = String(pt.lon); }
+    openObjectEditor(app, existing ? existing.id : null, { __draft: draft, __advancedOpen: advancedWasOpen });
+  }
+  q('[data-f=pickglobe-simple]')?.addEventListener('click', pickOnGlobe);
   q('[data-f=mapbtn]')?.addEventListener('click', () => {
     const draft = d;
     modal.close();
@@ -345,11 +399,35 @@ export function openObjectEditor(app, id = null, prefill = null) {
     const wrap = h(`<div><div class="form-grid">
       <div class="field"><span class="field-label">Located at</span><div data-f="parent"></div></div>
       <label>Label<select data-m="label">${['Surface', 'In orbit (unspecified)', 'Docked', 'Nearby'].map((x) => `<option ${x === c.label ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
-    </div><p class="muted small">Shares the parent's position (a surface base, colony, or “in orbit somewhere”). Drawn just above the body so labels do not collide.</p></div>`);
+    </div><p class="muted small">Shares the parent's position (a surface base, colony, or “in orbit somewhere”). Drawn just above the body so labels do not collide.</p>
+    <div class="place-block" data-f="place"></div></div>`);
     kindHost.appendChild(wrap);
-    const picker = refPicker({ value: c.parent, excludeId: d.id, ariaLabel: 'Parent', onChange: (v) => { c.parent = v; renderLocation(); validate(); } });
+    const picker = refPicker({ value: c.parent, excludeId: d.id, ariaLabel: 'Parent', onChange: (v) => {
+      // a place belongs to one world: it does not move to another parent
+      if (v !== c.parent) { c.latStr = ''; c.lonStr = ''; c.altStr = ''; }
+      c.parent = v; renderPlace(); renderLocation(); validate();
+    } });
     wrap.querySelector('[data-f=parent]').appendChild(picker.el);
     wrap.querySelector('[data-m=label]').addEventListener('change', (ev) => { c.label = ev.target.value; renderLocation(); });
+    // The place on the parent world (brief 2.1): only a natural body with solid ground has places to stand on.
+    const placeHost = wrap.querySelector('[data-f=place]');
+    function renderPlace() {
+      if (!hasSolidSurface(c.parent)) { placeHost.innerHTML = ''; return; }
+      const world = worldName(c.parent, store.get().ctx);
+      placeHost.innerHTML = `<div class="section-title">Place on ${esc(world)} <span class="muted">(optional)</span></div>
+        <div class="form-grid">
+          <label>Latitude <span class="muted">(degrees, north positive)</span><input data-p="latStr" class="mono" inputmode="decimal" placeholder="e.g. 18.65" value="${esc(c.latStr)}"></label>
+          <label>Longitude <span class="muted">(degrees east, 0 to 360)</span><input data-p="lonStr" class="mono" inputmode="decimal" placeholder="e.g. 226.2" value="${esc(c.lonStr)}"></label>
+          <label>Altitude above the surface (m)<input data-p="altStr" class="mono" inputmode="decimal" placeholder="0" value="${esc(c.altStr)}"></label>
+          <div class="field place-pick"><button type="button" class="btn small" data-f="pickglobe" title="Close this form, click the place on the globe, and come back">Pick on globe</button></div>
+        </div>
+        <p class="muted small">The place is used for drawing and for the view from it only. Trips still aim at ${esc(world)} itself, as before.</p>`;
+      for (const inp of placeHost.querySelectorAll('[data-p]')) {
+        inp.addEventListener('input', () => { c[inp.dataset.p] = inp.value; renderLocation(); validate(); });
+      }
+      placeHost.querySelector('[data-f=pickglobe]').addEventListener('click', pickOnGlobe);
+    }
+    renderPlace();
   }
 
   function renderLagrange() {
@@ -541,6 +619,16 @@ export function openObjectEditor(app, id = null, prefill = null) {
       if (!d.colocated.parent || !idExists(d.colocated.parent, ctx)) errors.push('Choose a parent.');
       if (d.colocated.parent === d.id) errors.push('An object cannot be co-located with itself.');
       motion = { kind: 'colocated', parent: d.colocated.parent, label: d.colocated.label };
+      // The optional place on a world with solid ground (brief 2.1). When none is given the fields are left out
+      // altogether, so a base without a place is saved exactly as it always was.
+      if (hasSolidSurface(d.colocated.parent)) {
+        const p = readPlace(d.colocated);
+        errors.push(...p.errors);
+        if (p.place) {
+          Object.assign(motion, p.place);
+          info.push(`Place: ${placeText(p.place.lat, p.place.lon)} on ${worldName(d.colocated.parent, ctx)}${p.place.altM ? `, ${p.place.altM} m above the surface` : ''}.`);
+        }
+      }
     } else if (d.kind === 'lagrange') {
       const L = d.lagrange;
       if (!getBody(L.primary) || !getBody(L.secondary)) errors.push('Primary and secondary must be natural bodies.');

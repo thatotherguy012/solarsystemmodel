@@ -20,6 +20,8 @@ import { ballisticHtml, auditHtml, flybysHtml, routeDeltaVHtml, thrustHtml } fro
 import { statusOf, tripFacts, whenText } from './status.js';
 import { commandableIds } from './commandBar.js';
 import { confirmModal } from './modal.js';
+import { viewFromObject, viewFromSurface } from './beThere.js';
+import { hasSolidSurface, hasPlace, placeText, worldName } from './globePicker.js';
 
 const TABS = [['overview', 'Overview'], ['distances', 'Distances'], ['orbit', 'Orbit']];
 /** Throttle for live refreshes (fast enough to follow timeline scrubbing). */
@@ -99,6 +101,8 @@ export function initInspector(app) {
         <button class="btn small" data-act="measure" title="Measure from this object to the next one you click">Measure to…</button>
         <button class="btn small" data-act="plan" title="Open the travel planner from here">Plan trip</button>
         ${o ? '<button class="btn small" data-act="edit" title="Edit name, type, drive, motion and route">Edit</button>' : ''}
+        ${o ? '<button class="btn small" data-act="view-here" title="Stand at this place and look around: the sky as it is from here at this moment">View from here</button>' : ''}
+        ${b && hasSolidSurface(id) ? '<button class="btn small" data-act="view-surface" title="Click a place on this world, then stand there and look at its sky">View from the surface…</button>' : ''}
       </div>
       ${simple() ? `<div class="simple-card" data-f="simple"></div>
         ${o ? '<div class="section-title">Notes</div><textarea class="notes" data-notes rows="4" placeholder="Notes (saved automatically)"></textarea>' : ''}
@@ -159,6 +163,7 @@ export function initInspector(app) {
       if (b.fit) staticRows += row('Orbit model', `Horizons fit ${b.fit.spanYears[0]}–${b.fit.spanYears[1]}${b.locked ? ' <span class="muted">(tidally locked)</span>' : ''}`);
     } else {
       staticRows += row('Motion', esc(motionSummary(o, s.ctx)));
+      staticRows += placeRow(o, s);
       const d = driveOf(o);
       if (d) staticRows += row('Drive', d.kind === 'torch' ? `torch, ${fmtG(d.accelG)} <span class="muted">(${(d.accelG * G0_M_S2).toFixed(2)} m/s²)</span>` : 'coast (ballistic transfers, impulsive burns)');
       if (o.tags?.length) staticRows += row('Tags', o.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join(' '));
@@ -177,6 +182,19 @@ export function initInspector(app) {
 
   function row(k, v, cls = '') {
     return `<dt>${k}</dt><dd class="${cls}">${v}</dd>`;
+  }
+
+  /**
+   * The place of a co-located object on a world with solid ground (brief 2.1): its latitude and longitude, or a note
+   * that none has been chosen yet. Empty for everything else.
+   */
+  function placeRow(o, s) {
+    const m = o?.motion;
+    if (m?.kind !== 'colocated' || !hasSolidSurface(m.parent)) return '';
+    const world = esc(worldName(m.parent, s.ctx));
+    // only something that stands on the ground is missing a place; a station "in orbit somewhere" is not
+    if (!hasPlace(m)) return o.type === 'base' || /surface/i.test(m.label ?? '') ? row(`Place on ${world}`, '<span class="muted">not chosen yet</span>') : '';
+    return row(`Place on ${world}`, `${esc(placeText(m.lat, m.lon))}${m.altM ? ` <span class="muted">${fmtNum(m.altM, 0)} m above the surface</span>` : ''}`);
   }
 
   // ------------------------------------------------------------------ dynamic content
@@ -254,6 +272,7 @@ export function initInspector(app) {
       }
     }
     if (b) html += row('Size', `${fmtKm(b.radiusKm)} radius`);
+    if (o) html += placeRow(o, s);
     html += '</dl>';
     if (o) {
       const t = tripFacts(o, s.jd, s.ctx);
@@ -552,6 +571,8 @@ export function initInspector(app) {
     else if (act === 'clear-measure') store.set({ measure: null, measureArmed: false });
     else if (act === 'plan') app.openPlanner({ from: s.selection });
     else if (act === 'edit') app.openEditor(s.selection);
+    else if (act === 'view-here') viewFromObject(app, s.selection);
+    else if (act === 'view-surface') viewFromSurface(app, s.selection);
     else if (act === 'delete') {
       const o = s.ctx.byId.get(s.selection);
       if (o && await confirmModal('Delete object', `Delete “${o.name}”? This cannot be undone (export first if unsure).`, 'Delete')) {

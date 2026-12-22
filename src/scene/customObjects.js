@@ -250,7 +250,8 @@ export function createCustomObjects(scene, opts = {}) {
       }
 
       // route paths: dim past, bright future
-      const showPath = visible && o.showPath !== false && e.paths.length > 0;
+      // no route lines across the sky in "View from here": a person there would not see them
+      const showPath = visible && !fc.beThere && o.showPath !== false && e.paths.length > 0;
       for (const p of e.paths) {
         p.past.visible = p.future.visible = showPath;
         if (!showPath) continue;

@@ -460,3 +460,78 @@ details.advanced.flat > summary { display: none; }
 .prov-real::before { content: '◆'; color: #6fbf8f; }
 .prov-credit { color: var(--text-3, #7f8896); padding-left: 0; }
 #app:not([data-edition='full']) .full-only { display: none; }
+
+/* ------------------------------------------------------------------ "View from here" (brief stage 2)
+   While the view is from a place (#app.be-there) the writer's panel takes the inspector's place, and the object list
+   and the tools of the map view step aside so the sky has the room (orbit lines, grids and the belt cloud are never
+   drawn in a sky, so their switches go too). The time bar stays. Nothing saved is touched: taking the class away puts
+   everything back as it was. */
+#app.be-there { --left-w: 0px; --right-w: 340px; }
+#app.be-there.bt-collapsed { --right-w: var(--strip-w); }
+#app.be-there #sidebar, #app.be-there #inspector { display: none; }
+#app.be-there .look-switch, #app.be-there .marker-size, #app.be-there #follow-pill, #app.be-there #tip-strip,
+#app.be-there #camera-info, #app.be-there #measure-banner, #app.be-there .command-bar, #app.be-there .drive-pop,
+#app.be-there #view-menu [data-view], #app.be-there #view-menu [data-toggle], #app.be-there #view-menu hr,
+#app.be-there #toggle-chips [data-key='orbits'], #app.be-there #toggle-chips [data-key='belt'] { display: none; }
+/* parts of the top bar that wait until the view is left (they are also made inert) */
+.bt-dim { opacity: 0.35; }
+#be-there-panel { grid-area: right; border-left: 1px solid var(--line); }
+#be-there-panel > .panel-head { justify-content: flex-start; gap: 4px; padding-left: 4px; }
+#app.bt-collapsed #be-there-panel > :not(.panel-strip) { display: none; }
+@media (max-width: 1250px) {
+  #app.be-there { --right-w: 310px; }
+  #app.be-there.bt-collapsed { --right-w: var(--strip-w); }
+}
+/* The place, the look, the clock buttons and the notes stay in sight; the list of the sky takes the rest of the
+   height and scrolls on its own. In a short window the whole panel scrolls instead. */
+.bt-body { display: flex; flex-direction: column; }
+.bt-top { flex: none; padding: 10px 12px 0; }
+.bt-top .section-title { margin: 12px 0 5px; }
+.bt-sky-wrap { flex: 1 1 0; min-height: 190px; overflow-y: auto; padding: 0 12px 10px; }
+.bt-place b { display: block; font-size: 15px; font-weight: 650; line-height: 1.3; }
+.bt-place-rest { display: block; color: var(--text-2); font-size: 12.5px; line-height: 1.35; margin-top: 1px; }
+.bt-date { color: var(--text-2); margin-top: 3px; }
+.bt-frame { margin-top: 5px; }
+.bt-frame:empty, .bt-badges:empty, .bt-looking:empty, .bt-event-text:empty { display: none; }
+.bt-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.bt-badges .badge { cursor: help; }
+.bt-problem { margin: 10px 0; }
+.bt-look { margin-top: 10px; padding: 7px 9px; background: var(--bg-3); border: 1px solid var(--line); border-radius: var(--radius); }
+.bt-looking { font-size: 12.5px; }
+.bt-fov { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 5px; }
+.bt-fov .btn { padding: 1px 7px; }
+.bt-opt { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 12.5px; cursor: pointer; }
+.bt-look .bt-opt { margin-top: 4px; }
+.bt-events { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+.bt-events .btn[aria-disabled='true'] { opacity: 0.45; cursor: not-allowed; }
+.bt-event-text { margin-top: 6px; padding: 5px 8px; border-left: 3px solid var(--accent); border-radius: 4px; background: rgba(90, 169, 255, 0.08); color: #c7dcf5; font-size: 12px; line-height: 1.4; }
+.bt-notes { margin-top: 10px; }
+.bt-actions { display: flex; flex-wrap: wrap; gap: 5px; }
+.bt-actions .btn { flex: 1; }
+.bt-pic { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 6px; padding: 6px 8px; background: var(--bg-3); border: 1px solid var(--line); border-radius: var(--radius); }
+.bt-pic-label { flex-basis: 100%; font-size: 12px; color: var(--text-2); }
+.bt-copybox { margin-top: 6px; }
+.bt-copybox textarea { min-height: 84px; font-size: 12px; line-height: 1.4; }
+.bt-haze-note { margin: 2px 0 6px; }
+.bt-sun-line { margin: 2px 0 6px; color: var(--text-2); }
+.bt-opaque { margin: 2px 0 4px; line-height: 1.45; }
+.bt-row { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-top: 1px solid rgba(35, 43, 56, 0.7); padding: 5px 4px; cursor: pointer; }
+.bt-row:hover { background: var(--bg-3); }
+.bt-row-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.bt-row-dir { color: var(--text-2); font-size: 12px; text-align: right; }
+.bt-row-sub { display: block; margin-top: 1px; color: var(--muted); font-size: 11.5px; line-height: 1.35; }
+.bt-more > summary { cursor: pointer; padding: 5px 4px; border-top: 1px solid rgba(35, 43, 56, 0.7); color: var(--text-2); font-size: 12px; }
+.bt-hidden-line { margin: 7px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.bt-foot { flex: none; display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 10px; border-top: 1px solid var(--line); }
+.bt-quiet { background: transparent; border: 0; padding: 2px; color: var(--text-2); font-size: 12px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.bt-quiet:hover { color: var(--text); }
+/* ---- "Pick on globe": the banner over the view while a place is being clicked (it takes the place of the tip
+   strip meanwhile), and the place fields of the object form */
+.globe-pick-banner { top: 88px; padding: 4px 5px 4px 14px; background: rgba(12, 24, 40, 0.95); border-color: rgba(90, 169, 255, 0.6); color: #cfe2f8; }
+.globe-pick-banner b { color: #fff; }
+#app.globe-picking #tip-strip { display: none; }
+.place-block { margin-top: 4px; }
+.place-block .section-title { margin-top: 6px; }
+.place-block .place-pick { justify-content: flex-end; }
+.place-block .place-pick .btn { align-self: flex-start; }
+.simple-place { margin-top: 4px; font-size: 12px; color: var(--text-2); }

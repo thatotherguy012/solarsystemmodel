@@ -15,7 +15,7 @@ No installation, no Node.js, no server:
 - **any system:** double-click **`standalone/SolarSystem.html`**.
 
 Either one opens the app in your default browser straight from disk. `standalone/SolarSystem.html` is a single
-self-contained file (about 1.5 MB, a third of it the asteroid-belt data) with all code, styles and data inside it, so it works offline and you can copy
+self-contained file (about 1.9 MB, a quarter of it the asteroid-belt data) with all code, styles and data inside it, so it works offline and you can copy
 it anywhere.
 
 You don't need to clone the repository to get it. On the GitHub repository page, either use **Code → Download ZIP**
@@ -38,8 +38,9 @@ After changing the code, regenerate the file with `npm run build:standalone`.
 | Surfaces | generated from each world's measured colour | real maps of the planets and larger moons, city lights, clouds, Saturn's rings, the Milky Way |
 | In this repository | yes | **no**: the maps are large and not ours to redistribute here, so the folder is built on your own computer |
 
-Both run from disk with no server and no internet, both keep the same saved scenarios (in the same browser), and
-everything except the pictures is identical. To build the full edition once (needs Node.js, about 5.3 GB of downloads
+Both run from disk with no server and no internet, and everything except the pictures is identical. In Chrome and
+Edge the two share your saved scenarios; a browser that keeps a separate store for every file opened from disk
+(Firefox may) will not, and there **Scenario ▾ → Export / Import** carries a scenario across. To build the full edition once (needs Node.js, about 5.3 GB of downloads
 and 7 GB of free disk; the downloads are kept in `map-sources/` so a second run is quick):
 
 ```bash
@@ -199,6 +200,35 @@ ships and routes are identical in both; only the drawing changes.
 - **Honesty**: where nobody has photographed a surface, or a map has gaps, the app draws a plausible one and marks
   the world **Illustrative** in the inspector, with the reason. Sizes, positions, rotation, lighting and shadows are
   always real.
+
+### View from here
+
+Stand where your characters stand. Select a base, ship, station, fleet or probe and press **View from here** in the
+inspector; or select any solid world, press **View from the surface…** and click the place on its globe.
+
+- **Looking around**: drag to turn, mouse wheel for the field of view (100° wide angle down to a 2° telescope; it
+  starts at 60°, about what an eye takes in). Double-click something to turn towards it. **Esc** leaves and puts
+  the camera, the selection and the clock back exactly as they were.
+- **On a surface** the horizon is level and at the right distance for the size of the world, and the sky turns as
+  it really does there. Earth has a blue day and red sunsets; Mars a butterscotch day with a cooler glow round the
+  setting Sun; airless worlds a black sky at noon. Stars fade when the Sun is up, as they do for an eye (**Show
+  stars anyway** brings them back). On **Venus and Titan the sky is opaque**: from Titan's ground Saturn cannot be
+  seen, and the app shows that; **Clear the haze (not real)** is there if you want to know what is behind it.
+- **On a station or a parked ship** you are on its real orbit (a ship parked at a planet circles at its parking
+  altitude, never at the planet's centre). **On a ship under way** you are where the ship is; under thrust "up" is
+  the way the engine pushes the floor, and when coasting it is ecliptic north.
+- **The panel** lists what is above the horizon in plain terms: direction, height, size ("Jupiter: 12.2° across,
+  about 23 times as wide as the Moon from Earth"), how much is lit, how bright. **Next sunrise / sunset / Local
+  noon / Next eclipse** move the story clock to that moment. **Copy description** puts a short factual paragraph on
+  the clipboard for your notes. **Save picture** saves the view without the interface, up to 3840 × 2160.
+- **Giving a base a place**: the object form's Co-located section has optional latitude, longitude and altitude,
+  and a **Pick on globe** button. A base saved before this existed has no place; the first time you view from it
+  the app asks you to click one rather than guessing. The location is used for drawing and viewing only: trips
+  still aim at the planet as before.
+- **What is real**: directions, sizes, phases, brightness, and the times of sunrise, sunset and eclipses (checked
+  against NASA JPL Horizons). **What is illustrative**: the ground (its colour comes from the world's map at that
+  spot, its stones and shape are generated) and the exact colours of the sky, which come from a simple model of
+  each world's air.
 
 ### Time
 
@@ -523,7 +553,10 @@ the burns at that stop) and `"flyby": true` (an intermediate stop passed without
 `departJd`).
 
 Times are Julian Dates (UTC). Other motion kinds:
-`{ "kind": "colocated", "parent": "mars", "label": "Surface" }`,
+`{ "kind": "colocated", "parent": "mars", "label": "Surface" }` (optionally with a place on the surface:
+`"lat": 18.65, "lon": 226.2, "altM": 0`, in degrees, east-positive, latitude from the centre, altitude in metres above
+the reference surface; used for drawing and for *View from here* only; the format is still version 1 and files
+without these fields are unchanged),
 `{ "kind": "lagrange", "primary": "earth", "secondary": "moon", "point": "L2" }`,
 `{ "kind": "fixed", "x": 1.2, "y": -0.4, "z": 0 }` (heliocentric ecliptic J2000, AU).
 Route stops may use `"ref": null` with `x, y, z` (AU) for a fixed point. Body ids are lower-case names

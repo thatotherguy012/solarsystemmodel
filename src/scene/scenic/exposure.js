@@ -74,6 +74,8 @@ export const METER_MIN_PX = 1.4;
  * (about two and a half stops). It is what lets Saturn's rings be seen glowing from behind the planet.
  */
 export const SHADE_BOOST = 6;
+/** Standing on a world: the place's own exposure may exceed the metered one by at most this factor. */
+export const PLACE_OVER = 2;
 /** The boost is whole while less than SHADE_LIT_LO of the view is brightly sunlit, and gone at SHADE_LIT_HI. */
 export const SHADE_LIT_LO = 0.002;
 export const SHADE_LIT_HI = 0.03;
@@ -449,13 +451,23 @@ export function createExposure(opts = {}) {
     /**
      * Meter this frame's view and step the adaptation.
      * @param {Object} fc frame context
-     * @param {{items:Map<string,Object>, sunPos?:number[]}} ctx
+     * @param {{items:Map<string,Object>, sunPos?:number[], placeExposure?:number|null, placeFree?:boolean}} ctx
      * @param {number} [t] time in seconds (default: the clock given at creation)
      * @returns {typeof state}
      */
     update(fc, ctx, t = now()) {
       const m = meterView(fc, ctx);
       const target = targetExposure(m);
+      // "View from here" on a world: the place's own exposure (ctx.placeExposure, from the ground plugin) replaces
+      // the metered one, the glare keeping its proportion. Not in "true sunlight", which is one fixed exposure.
+      // It is held to PLACE_OVER times what the sunlit worlds in view call for, so that a planet in the sky is not
+      // burnt out to white by an eye opened up for ground under a low Sun; except under an opaque sky
+      // (ctx.placeFree), where there is nothing in the sky to burn out and the gloom would otherwise stay too dark.
+      if (ctx.placeExposure > 0 && m.mode !== 'true') {
+        const e = ctx.placeFree ? ctx.placeExposure : Math.min(ctx.placeExposure, target.exposure * PLACE_OVER);
+        target.glareExposure *= e / target.exposure;
+        target.exposure = e;
+      }
       const dt = fresh ? Infinity : clamp(t - last, 0, ADAPT_MAX_DT);
       fresh = false;
       last = t;

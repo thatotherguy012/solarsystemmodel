@@ -768,3 +768,41 @@ The brief is `docs/SCENIC_EDITION_BRIEF.md`; decisions and measurements are in `
 - *Development.* `dev/harness.js` + `dev/<module>.html` pages show one module at a time;
   `scripts/dev/screenshot.mjs` (add `--raw` for dev pages, `--gpu` for the real card) and `scripts/dev/perf.mjs`.
   `scripts/maps/make-test-maps.mjs` makes the synthetic maps the full-edition tests use.
+
+- *The Stage 1 feature modules* (each a plugin of `scenic/index.js`, with numbers and sources in `src/data/`):
+  `bodyMaterial.js` + `data/surfaces.js` (surfaces from maps or generated, eclipses via `glsl/eclipse.js`),
+  `atmosphere.js` + `data/atmospheres.js` (one single-scattering model; `glsl/atmoMath.js` is its JavaScript mirror
+  for tests), `rings.js` + `ringProfile.js` (Saturn's rings from a brightness and transparency profile),
+  `sun.js` (disc with measured limb darkening, generated spots, glare), `exposure.js` (what an eye would settle
+  on, with adaptation), `sky.js` + `stars.js` + `data/stars.json` (Bright Star Catalogue, Milky Way map).
+  The map pipeline is `scripts/maps/` (`sources.mjs` with licences, `recipes.mjs`, `landmark-table.mjs` for the
+  orientation checks, `pack.mjs`); `docs/MAP-CREDITS.md` is generated from it.
+
+**Stage 2: be there ("View from here").**
+
+- *State.* `store.beThere` is `null` or `{ spec, showStars, clearHaze, prev }`; `spec` is
+  `{ kind: 'object', id }` or `{ kind: 'surface', body, lat, lon, altM? }`. `enterBeThere(spec)`,
+  `exitBeThere({ keepTime })`, `setBeThereOptions()` are the only way in and out. It is never saved.
+  `motion.colocated` has optional `lat`, `lon`, `altM`; the scenario format is still version 1.
+- *The sums* (pure, tested in Node): `src/sim/observer.js` `observerState(spec, jd, ctx)` gives the observer's
+  position (heliocentric, double precision), host world, horizon dip and local axes east / north / up; on a
+  surface from the world's IAU frame, in orbit from the object's real orbit (a ship parked at a planet gets a
+  parking orbit), in flight "up" is the felt acceleration. `src/sim/skyview.js` `skyFrom()` lists the sky,
+  `nextEvent()` finds sunrise, sunset, noon and eclipses, `describeSky()` writes the paragraph.
+- *The view.* `src/scene/beThere.js` holds the look direction (azimuth, altitude in the observer's axes) and field
+  of view (2° to 100°). While the mode is on, `renderer.js` sets the scene's origin `F` to the observer's position
+  and the camera to exactly (0, 0, 0): every body is drawn at (its position − F) at true distance and size, so
+  directions are exact and the logarithmic depth buffer keeps the order (distances are NOT compressed: see the
+  build log). `frame()` is now a scheduler and `draw(now, state, picture)` draws; `savePicture()` draws once more
+  at another size with no interface. `pickOnGlobe(body)` intersects the click ray with the world's true ellipsoid.
+  Plugins receive `fc.beThere = { obs, onSurface, clearHaze, showStars, fovDeg }`.
+- *Standing on a world.* `scenic/index.js` does not draw the host world's globe or air shell; `scenic/ground.js`
+  (with `groundMath.js`, `glsl/groundChunks.js`) draws full-screen passes round the eye, in metres in the
+  observer's own axes: the sky from inside the air (the Stage 1 scattering model), an overcast for Venus and
+  Titan, and the ground as a sphere of the world's radius under the eye, coloured from the map at that spot and
+  marked illustrative. It tells the exposure code what the place calls for (`meter()`), dims the stars under a
+  bright sky (`skyDim()`), and dims and reddens the Sun through `fc.sunExtinction`.
+- *Interface.* `src/ui/beThere.js` (the writer's panel, keys), `src/ui/globePicker.js`, the "View from here" and
+  "View from the surface…" buttons in `inspector.js`, the location fields and "Pick on globe" in `objectEditor.js`.
+- *Development.* `dev/ground.html`, `scripts/dev/there-shots.mjs` (the Stage 2 pictures, taken through
+  `savePicture`), `scripts/dev/check-shadow-transit.mjs`, `scripts/dev/fetch-skyview-fixture.mjs`.

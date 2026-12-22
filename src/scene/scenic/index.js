@@ -30,9 +30,10 @@ import { createBodyMaterial, updateBodyMaterial } from './bodyMaterial.js';
 import { setExposure, sphereMagnitude, pointLook, sharedUniforms, SUN_RADIUS_AU } from './lighting.js';
 import { createSky } from './sky.js';
 import { createRings } from './rings.js';
-import { createExposure } from './exposure.js';
+import { createExposure, DIM_LO, DIM_HI } from './exposure.js';
 import { createSun } from './sun.js';
 import { createAtmospheres, atmosphereUniforms } from './atmosphere.js';
+import { createGround } from './ground.js';
 import { ATMO_UNIFORMS_GLSL, ATMO_CORE_GLSL, ATMO_SURFACE_GLSL } from './glsl/atmoChunks.js';
 import { atmosphereOf } from '../../data/atmospheres.js';
 
@@ -128,7 +129,10 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
   const sun = createSun({ maps, exposure });
   // draw order: sky (-1000), points of light (1), rings (2), atmospheres (3), the Sun's glare (1000)
   const atmospheres = createAtmospheres();
-  const plugins = [sky, createRings({ maps }), sun, atmospheres];
+  // the ground and sky of "View from here" (ground.js): it draws only while the view is from a world's surface, and
+  // runs before the Sun so that the Sun is dimmed and reddened by the air it is seen through
+  const ground = createGround({ maps, invalidate });
+  const plugins = [sky, createRings({ maps }), ground, sun, atmospheres];
   let quality = { name: 'high', maxLevel: 2 };
   let lastVenusRadar = false;
 
@@ -200,9 +204,21 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
     // Meter the view and step the adaptation: "auto" follows the sunlight where the camera looks (so Neptune is as
     // well exposed as Earth), "true sunlight" keeps the one exposure that is right at Earth. Stars and the Milky Way
     // fade (uGlareDim) when a bright surface or the Sun fills the view.
-    const ex = exposure.update(fc, { items, sunPos: [-F[0], -F[1], -F[2]] });
+    // standing on a world, the exposure is the one the ground plugin worked out for the place last frame (lit
+    // ground, overcast, eclipse, night), never so high that the sky in view burns out
+    const placeMeter = fc.beThere?.onSurface ? ground.meter() : null;
+    // (under an opaque sky nothing in the sky can be burnt out, so the eye may open as far as the gloom asks)
+    const ex = exposure.update(fc, { items, sunPos: [-F[0], -F[1], -F[2]], placeExposure: placeMeter?.exposure ?? null, placeFree: placeMeter?.kind === 'opaque' });
     setExposure(ex.exposure);
-    shared.uGlareDim.value = ex.glareDim;
+    // "View from here" on a world with air: the sky's own brightness hides the stars too (the ground plugin says by
+    // how much, from the frame before), unless the user asked to see them anyway
+    const there = fc.beThere ?? null;
+    const skyDim = there?.onSurface ? ground.skyDim() : 0;
+    shared.uGlareDim.value = there?.showStars ? 0 : Math.max(ex.glareDim, skyDim);
+    // the world stood on is not drawn as a far-away globe: the ground plugin draws its ground and sky round the eye
+    const hostId = there?.onSurface ? there.obs.host : null;
+    // worlds seen as points of light fade in a bright day sky as the stars do
+    const pointDay = there?.showStars ? 1 : 1 - 0.97 * skyDim;
     // a point of light is brightened by the glare's exposure, not the full one, so the Sun, worlds seen as points
     // and the stars keep their order of brightness wherever the camera is
     const pointGain = -2.5 * Math.log10(Math.max(ex.glareExposure, 1e-12));
@@ -218,7 +234,7 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
       const dSun = Math.hypot(hx, hy, hz) || 1e-9;
       it.sunDist = dSun;
       it.sunDir = [-hx / dSun, -hy / dSun, -hz / dSun];
-      it.disc = e.visible && px >= DISC_MIN_PX;
+      it.disc = e.visible && px >= DISC_MIN_PX && it.body.id !== hostId;
       if (it.disc) {
         ensureMesh(it);
         const f = getBodyFrame(it.body.id, jd);
@@ -250,7 +266,7 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
       } else if (it.mesh) it.mesh.visible = false;
       // point of light: every visible world too small for a disc; it fades out quickly once the disc takes over, so
       // the glow does not sit round a small crescent
-      if (e.visible && px < POINT_MAX_PX) {
+      if (e.visible && px < POINT_MAX_PX && it.body.id !== hostId) {
         const toCam = [camPos.x - rel[0], camPos.y - rel[1], camPos.z - rel[2]];
         const dc = Math.hypot(toCam[0], toCam[1], toCam[2]) || 1e-12;
         const phase = Math.acos(Math.max(-1, Math.min(1, dot(it.sunDir, toCam) / dc)));
@@ -258,7 +274,7 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
         const look = pointLook(mag);
         const fade = px < DISC_MIN_PX ? 1 : Math.max(0, 1 - (px - DISC_MIN_PX) / (POINT_MAX_PX - DISC_MIN_PX));
         col.set(it.body.color).lerp(WHITE, 0.55);
-        const k = look.intensity * fade;
+        const k = look.intensity * fade * pointDay;
         pPos[3 * n] = rel[0]; pPos[3 * n + 1] = rel[1]; pPos[3 * n + 2] = rel[2];
         pCol[3 * n] = col.r * k; pCol[3 * n + 1] = col.g * k; pCol[3 * n + 2] = col.b * k;
         // never smaller than the disc it stands in for, so it grows smoothly into the disc
@@ -273,6 +289,18 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
     pGeom.attributes.aSize.needsUpdate = true;
     const ctx = { items, maps, quality, group, sunPos: [-F[0], -F[1], -F[2]] };
     for (const p of plugins) p.update(fc, ctx);
+    // Standing on a world: sunlit ground in view hides the stars as a bright sky does (this is what blanks them by
+    // day on the Moon), and with the Sun below the horizon only the sky and the ground count. The uniforms are read
+    // when the frame is drawn, so setting them here still takes effect this frame.
+    const gm = there?.onSurface ? ground.meter() : null;
+    if (gm) {
+      // (an eye on sunlit ground is adapted to the ground all round it, not only to the part in the picture: count
+      // at least a third of the surroundings as ground, so that looking up at a black day sky shows no stars)
+      const bright = Math.max(gm.groundFraction ?? 0, 0.35) * Math.min(1, 4 * (gm.ground ?? 0) * shared.uExposure.value);
+      const t = Math.min(1, Math.max(0, (bright - DIM_LO) / (DIM_HI - DIM_LO)));
+      const groundDim = t * t * (3 - 2 * t);
+      shared.uGlareDim.value = there.showStars ? 0 : Math.max(gm.sunUp > 0 ? shared.uGlareDim.value : 0, ground.skyDim(), groundDim);
+    }
     maps.endFrame();
   }
 
@@ -300,6 +328,8 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
     }),
     sun,
     atmospheres,
+    /** The ground-and-sky plugin of "View from here". */
+    ground,
     /** Whether Venus is being shown by radar (for the inspector's provenance note). */
     venusRadar: () => lastVenusRadar,
     positionOf: (id, jd) => getPosition(id, jd),

@@ -119,3 +119,95 @@ export const objectByName = (page, name) => page.evaluate((n) => {
 
 /** Wait for a toast containing `text`. */
 export const toast = (page, text) => page.locator('.toast', { hasText: text }).first();
+
+// ------------------------------------------------------------------ "View from here" (tests/e2e/be-there.spec.js)
+
+/** Select one of the user's objects by name, with a click on its row in the object list. Returns its id. */
+export async function selectObject(page, name) {
+  const o = await objectByName(page, name);
+  await page.locator(`#object-list .row.custom[data-id="${o.id}"]`).click();
+  await expect.poll(() => state(page, 'selection')).toBe(o.id);
+  return o.id;
+}
+
+/** Select a natural body (planet, moon, asteroid) as a click on it does, wherever its row is in the object list. */
+export async function selectBody(page, id) {
+  await page.evaluate((b) => window.__ssm.app.pick(b), id);
+  await expect.poll(() => state(page, 'selection')).toBe(id);
+}
+
+/**
+ * The camera, as plain numbers: where it is, how it is turned and what it turns about, in the scene's own
+ * coordinates (relative to the followed object).
+ */
+export const cameraState = (page) => page.evaluate(() => {
+  const v = window.__ssm.app.view;
+  return {
+    position: v.camera.position.toArray(), quaternion: v.camera.quaternion.toArray(), up: v.camera.up.toArray(),
+    fov: v.camera.fov, target: v.controls.target.toArray(), controlsEnabled: v.controls.enabled,
+  };
+});
+
+/**
+ * How far two camera states are apart: the largest difference of any of their numbers, positions being measured
+ * against the camera's own distance from what it turns about (so the figure means the same near a moon and far out).
+ */
+export function cameraDifference(a, b) {
+  const dist = Math.hypot(a.position[0] - a.target[0], a.position[1] - a.target[1], a.position[2] - a.target[2]) || 1;
+  const gap = (x, y, scale) => Math.max(...x.map((v, i) => Math.abs(v - y[i]))) / scale;
+  return Math.max(
+    gap(a.position, b.position, dist), gap(a.target, b.target, dist), gap(a.quaternion, b.quaternion, 1), gap(a.up, b.up, 1),
+    Math.abs(a.fov - b.fov), a.controlsEnabled === b.controlsEnabled ? 0 : 1,
+  );
+}
+
+/**
+ * The most a camera at rest may differ between two looks at it. The orbit controls rewrite the camera's position
+ * from its angles on every frame, which at most positions creeps by about one part in 10^14 of its distance per
+ * frame (it always has); anything a person could see is a million times larger than this.
+ */
+export const CAMERA_SAME = 1e-9;
+
+/** Wait until the camera has come to rest (it glides for about half a second to a newly followed object). */
+export async function cameraAtRest(page) {
+  let last = null;
+  await expect.poll(async () => {
+    // Ask for frames, and count them: a camera that has not moved because nothing was drawn in between (a busy
+    // page just after loading) is not yet known to be at rest.
+    const now = { camera: await cameraState(page), drawn: await page.evaluate(() => { const v = window.__ssm.app.view; v.invalidate(3); return v.perf().rendered; }) };
+    const still = !!last && now.drawn >= last.drawn + 2 && cameraDifference(now.camera, last.camera) < CAMERA_SAME;
+    last = now;
+    return still;
+  }, { intervals: [400], timeout: 30000 }).toBe(true);
+}
+
+/** What the 3D view says about "View from here" (app.view.beThere.info()) as plain data, or null when it is off. */
+export const beThereInfo = (page) => page.evaluate(() => {
+  const i = window.__ssm.app.view.beThere?.info?.();
+  return i ? JSON.parse(JSON.stringify(i)) : null;
+});
+
+/**
+ * The observer and the sky that the writer's panel works from, worked out afresh for the current place and time:
+ * { obs, sky } as plain data, or null when the view is off.
+ */
+export const beThereSky = (page) => page.evaluate(() => {
+  const c = window.__ssm.app.beTherePanel.current();
+  return c ? JSON.parse(JSON.stringify(c)) : null;
+});
+
+/**
+ * While the globe picker is open: wait for the view to arrive at the world, then click the middle of its disc.
+ * The world is the one the camera follows meanwhile, so its centre is where the view's item for it is drawn.
+ */
+export async function clickGlobe(page, bodyId) {
+  await expect.poll(() => state(page, 'globePick').then((g) => g?.body ?? null)).toBe(bodyId);
+  await cameraAtRest(page);
+  const at = await page.evaluate((id) => {
+    const rect = document.querySelector('canvas.gl-canvas').getBoundingClientRect();
+    const it = window.__ssm.app.view.items.find((i) => i.id === id);
+    const inView = it && Number.isFinite(it.x) && Number.isFinite(it.y) && it.x > 0 && it.y > 0 && it.x < rect.width && it.y < rect.height;
+    return inView ? { x: rect.left + it.x, y: rect.top + it.y } : { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  }, bodyId);
+  await page.mouse.click(at.x, at.y);
+}

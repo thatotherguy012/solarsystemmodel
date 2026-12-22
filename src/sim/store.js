@@ -68,6 +68,25 @@ function loadDetail() {
  * @property {'auto'|'low'|'medium'|'high'} quality  rendering quality of the Scenic look (localStorage)
  * @property {'auto'|'true'} sunlight       'auto': exposure follows the sunlight where you look; 'true': as dim as it really is
  * @property {boolean} venusRadar           Scenic look, full edition: show Venus's radar surface instead of its cloud tops
+ * @property {BeThere|null} beThere         "View from here" (brief stage 2): set while the view is from a place, else null.
+ *                                          Not saved: it is a way of looking, not part of the story.
+ * @property {{body:string}|null} globePick  set while the user is asked to click a place on a world (the globe picker)
+ */
+
+/**
+ * Where a view is from.
+ *   { kind: 'object', id }                        one of the user's objects (base, ship, station, fleet, probe ...)
+ *   { kind: 'surface', body, lat, lon, altM? }    a point on a solid world: degrees, east positive, planetocentric
+ *                                                 latitude; altM = metres above the reference surface (default 0)
+ * @typedef {{kind:'object', id:string} | {kind:'surface', body:string, lat:number, lon:number, altM?:number}} ObserverSpec
+ */
+/**
+ * @typedef {Object} BeThere
+ * @property {ObserverSpec} spec
+ * @property {boolean} showStars   show the stars even when the sky's glare would hide them
+ * @property {boolean} clearHaze   Venus and Titan: draw the sky as if the haze were not there (not real)
+ * @property {{jd:number, selection:string|null, multiSelection:string[], focus:string, look:string, playing:boolean}} prev
+ *           what to put back on leaving (the renderer keeps the camera itself)
  */
 
 function createStore(initial) {
@@ -129,7 +148,48 @@ export const store = createStore({
   quality: QUALITY_LEVELS.includes(readLocal(QUALITY_KEY)) ? readLocal(QUALITY_KEY) : 'auto',
   sunlight: readLocal(SUNLIGHT_KEY) === 'true' ? 'true' : 'auto',
   venusRadar: readLocal(VENUS_RADAR_KEY) === '1',
+  beThere: null,
+  globePick: null,
 });
+
+/**
+ * Start viewing from a place ("View from here"). The Scenic look is used while it lasts, whatever look was on.
+ * Calling it again while already there moves to the new place and keeps what leaving will restore.
+ * @param {ObserverSpec} spec
+ */
+export function enterBeThere(spec) {
+  const s = store.get();
+  if (!spec || (spec.kind !== 'object' && spec.kind !== 'surface')) return;
+  const prev = s.beThere?.prev ?? { jd: s.jd, selection: s.selection, multiSelection: s.multiSelection, focus: s.focus, look: s.look, playing: s.playing };
+  store.set({
+    beThere: { spec, showStars: s.beThere?.showStars ?? false, clearHaze: s.beThere?.clearHaze ?? false, prev },
+    look: 'scenic', command: null, measureArmed: false, globePick: null,
+  });
+}
+
+/**
+ * Leave "View from here": the camera, the selection and (unless keepTime) the story clock go back to where they were.
+ * @param {{keepTime?:boolean}} [opts]
+ */
+export function exitBeThere({ keepTime = false } = {}) {
+  const s = store.get();
+  if (!s.beThere) return;
+  const p = s.beThere.prev;
+  store.set({
+    beThere: null, look: p.look, selection: p.selection, multiSelection: p.multiSelection, focus: p.focus,
+    ...(keepTime ? {} : { jd: p.jd, playing: p.playing }),
+  });
+}
+
+/** Change the options of the current "View from here" ({ showStars, clearHaze }). */
+export function setBeThereOptions(patch) {
+  const b = store.get().beThere;
+  if (!b) return;
+  const next = { ...b };
+  if ('showStars' in patch) next.showStars = !!patch.showStars;
+  if ('clearHaze' in patch) next.clearHaze = !!patch.clearHaze;
+  store.set({ beThere: next });
+}
 
 /** Switch the Simple / Full detail level (remembered in this browser). */
 export function setDetail(detail) {

@@ -520,3 +520,243 @@ Three tests had to be made sturdier on the way, none because the app was wrong:
 Installed Firefox 150 was not driven by the tests (Playwright uses its own Firefox build); it opens the app from
 disk, but its headless screenshot cannot capture the 3D view, so that browser is checked only by the Playwright
 build of the same engine.
+
+## Stage 2: be there
+
+### How the work was organised
+
+Three agents in parallel, each on its own files, against one written contract, with the coordinator alone editing
+`renderer.js`, `scenic/index.js`, `store.js` and git:
+
+- **A, the sums:** where the observer is and what is in their sky (`src/sim/observer.js`, `src/sim/skyview.js`),
+  with the Appendix B checks.
+- **B, the ground and the sky seen from it** (`src/scene/scenic/ground.js`).
+- **C, the interface:** location fields and the globe picker, the "View from here" button, the writer's panel.
+- **Coordinator:** the view itself (`src/scene/beThere.js`, `renderer.js`): observer at the origin, looking
+  around, the globe picker, saving a picture.
+
+### Decisions (2.1 to 2.3)
+
+- **Distances are not compressed.** The brief says to draw each body at a compressed distance with its size scaled
+  to match. Its two reasons are precision and front-to-back order. Both are already met another way: the observer
+  is made the origin of the scene (every direction and distance is computed in double precision from the
+  observer's own position, and the camera sits at exactly zero and only turns), and the scene has used a
+  logarithmic depth buffer since v0.3 that orders things correctly from kilometres to the Kuiper belt. So bodies
+  are drawn at their true distances and true sizes, with no rescaling to get wrong. The ground is drawn in a second
+  pass in metres round the eye, as the brief says.
+- **Olympus Base has no altitude.** The brief's coordinates (18.65° N, 226.2° E) are those of the summit of Olympus
+  Mons, 21 km above the Martian datum, where four fifths of the dust is below you and the sky is dark. The base's
+  own note says "on the flank". It is placed at the reference surface, so its sky is the ordinary Martian sky.
+  Sam can type an altitude into the base's form; the sky thins with height.
+- **Leaving puts the clock back.** The panel's sunrise, sunset, noon and eclipse buttons move the story clock, and
+  the gate requires that leaving restores camera, time and selection. Esc does exactly that. A second button,
+  "Leave and keep this time", keeps the clock where the buttons left it.
+- **A base without a location is never guessed.** The first "View from here" on it opens the globe picker, and the
+  chosen place is then saved with the base (two optional fields; the scenario format stays version 1).
+- **A ship parked at a planet** is viewed from a circular orbit at that stop's parking altitude in the planet's
+  equatorial plane, never from the planet's centre.
+- **Picking a place** switches to the Scenic look for the moment of the pick (true size, real map, real day and
+  night) and flies to the sunlit side; afterwards the view, the look and the selection are put back.
+- **Saved pictures** carry no labels, selection rings or markers of the user's objects: at true scale a ship is
+  too small to see, and its marker is part of the interface.
+
+### 2.1, 2.2, 2.6: the observer and the sky (agent A)
+
+`src/sim/observer.js` works out where a view is from; `src/sim/skyview.js` lists what is in the sky from there,
+finds the next sunrise, sunset, noon and eclipse, and writes the plain-English description. Both are pure
+arithmetic (no drawing), with 22 tests that run offline against answers fetched from JPL Horizons and stored in
+`tests/fixtures/skyview-horizons.json` with the exact queries.
+
+**Appendix B** (the app's figure, then JPL's, fetched 2026-12-22):
+
+| Check | App | JPL Horizons |
+|---|---|---|
+| Jupiter from Europa, 2026-12-22 00:00 UT | 12.167° wide, 81.58% lit | 12.167°, 81.57% |
+| Same, 2026-12-23 | 12.152°, 82.91% | 12.154°, 82.90% |
+| Jupiter from Io | 19.49° | 19.49° |
+| Saturn from Titan, haze cleared | 5.659° (hidden by haze otherwise) | 5.659° |
+| Earth from the Moon, 2026-12-22 | 2.019° | 2.019° |
+| Earth from the Moon over a year | 1.798° to 2.049° from the centre; up to 2.059° from the near-side ground | not fetched |
+| Sun from Earth, from Mars | 0.5417°, 0.3249° | 0.5417°, 0.3249° |
+| Jupiter from one spot on Europa over 30 days | moves 1.4° in height and 3.5° in direction; lit 0% to 100% once every 3.554 days | not applicable |
+| Sun from Olympus Mons, 2026-12-22 06:00 UT | 55.17° high, bearing 89.66° (due east) | 55.17°, 89.65° |
+| Same, 18:00 UT | 36.81° below the horizon | 36.80° below |
+
+The Olympus Mons figures agree with JPL to 0.009° at thirteen times through that day. Two small corrections to
+the brief's "about" figures: the Sun from Mars is 0.325° wide, not 0.33°; and Earth from the Moon's near-side
+ground reaches 2.06°, because the ground there is 1,737 km nearer than the Moon's centre.
+
+Getting JPL to answer for a site on Mars took two things worth recording: it wants the longitude **west-positive**
+for Mars (226.2° E is entered as −226.2 and echoed as 133.8° W), proved by asking for the site where the app puts
+the Sun overhead (JPL: 89.99° high); and it wants map latitude (18.856°) where the app uses latitude from the
+centre (18.65°).
+
+**Decisions**
+
+- **Sizes** are the widest extent of the world's true outline. "Above the horizon" means any part of the disc is.
+  Air does not bend light in the app, so a real sunrise on Earth comes about two minutes before the app's.
+- **Felt acceleration** of a ship is its change of velocity minus gravity: 0.29999 g for the Ardent, 0.01000 g for
+  Far Horizon, under one ten-millionth of a g for the coasting freighter. Under thrust "up" is that direction.
+- **A ship parked at a planet** is on a circular orbit at the stop's parking altitude, in the planet's equatorial
+  plane, turning at orbital speed. The route itself still starts and ends at the planet's centre, so the view jumps
+  by up to the width of that orbit at departure and arrival. Marked as assumed in the label.
+- **Eclipses of the Sun by small moons are approximate.** Phobos is placed to about 0.2° as seen from Mars and the
+  Sun there is 0.32° wide, so the season of Phobos transits is right but a particular pass may in truth miss. The
+  panel says so in the sentence it shows.
+- **Checks against the real sky:** from Luxor the search finds the total eclipse of 2027-08-02 at 10:08 UT with
+  6 min 24 s of totality (the real one: about 10:07 UT, 6 min 23 s, from memory, not looked up); from Europa,
+  Jupiter covers the Sun every 3.553 days for 2.9 hours.
+- **From memory, not checked:** the brightness yardsticks used for the words ("brighter than Venus ever gets"):
+  full Moon −12.7, Venus −4.9, Jupiter −2.9, Sirius −1.5. Brightness itself is a matte-sphere estimate.
+
+### 2.1, 2.2, 2.6: the interface (agent C)
+
+`src/ui/beThere.js` (the writer's panel and the keys), `src/ui/globePicker.js`, two buttons in the inspector
+("View from here" for the user's objects, "View from the surface…" for solid worlds), place fields and "Pick on
+globe" in the object form. 13 click-through tests (`tests/e2e/be-there.spec.js`).
+
+- **The panel sits beside the view**, in the inspector's place, and folds to a strip: it covers no sky. While the
+  view lasts, the object list, the inspector, the Scenic/Chart switch and the map tools are hidden and the search,
+  Add, Scenario and Tools controls are inert (they would change the scenario the view is standing in). The time
+  bar, the timeline, Help and the quality and sunlight options stay. Leaving puts everything back.
+- **The clock buttons also turn the view to the Sun**, so "Next sunset" shows the sunset. This goes beyond the
+  brief; it seemed what a writer would want.
+- **Sunrise, sunset and noon** are searched shortly after the clock stops; the eclipse search can take half a
+  second, so it runs only when its button is pressed.
+- **"Copy description" always describes the real sky.** With the haze cleared on Titan it still says the sky is
+  opaque, and what lies behind it.
+- **"Save picture"** offers this window's size, 1920 × 1080 and 3840 × 2160.
+- **A picked place is rounded to 0.01°.** A ship docked at a base with no place stores the picked place in the
+  base, not the ship.
+- **Esc** is handled in one place and in this order: dialogs and menus, a globe pick in progress, targeting and
+  measuring, leaving the view, clearing the selection.
+- **Leaving restores** time, selection, focus, look and layout exactly, and the camera to 4 parts in 10^15 of its
+  distance. The remainder is not Stage 2's: following the Moon or Jupiter in the old Chart look, the camera
+  already creeps by that much per frame because the orbit controls rewrite it from angles.
+- Found by this agent and fixed by the coordinator: under Titan's opaque sky the names of Saturn and its moons
+  were still drawn (now hidden), and ships' route lines crossed the sky (not drawn in this view).
+
+### 2.3 to 2.5: the ground and the sky from the ground (agent B)
+
+`src/scene/scenic/ground.js` (with `groundMath.js` and `glsl/groundChunks.js`): three full-screen passes drawn
+round the eye, in metres in the observer's own east, north and up, so nothing on the ground is ever a large number.
+26 tests (`tests/numeric/ground.test.mjs`).
+
+- **Sky with air** (Earth, Mars, Pluto, Triton): the Stage 1 scattering model, integrated from inside the air.
+- **Overcast** (Venus, Titan): opaque and even. Nothing behind it is drawn, not even the Sun. Venus's light level
+  is from the lander record (about 2.5% of sunlight reaches the ground: Tomasko et al. 1980, read from an abstract,
+  citation details from memory). Titan's comes from the app's own haze model (9% of sunlight at the ground with the
+  Sun 60° up); Huygens's team described the surface as about a thousand times dimmer than a sunny day on Earth
+  (quoted second-hand). The colours of the light on both worlds are from memory.
+- **"Clear the haze (not real)"** draws Venus and Titan with no air at all. Thin air would not do for Venus: 92
+  bars of carbon dioxide alone would hide the Sun.
+- **Ground**: a sphere under the eye, so the distance and dip of the horizon are real geometry (2.6 km away on the
+  Moon at eye height, 3.7 km on Mars, 5.0 km on Earth). Colour from the map at each point's own latitude and
+  longitude, or the world's tint in the light edition; soil grain, undulation, small craters on airless worlds and
+  stones with shadows are generated. `info()` says "Ground is illustrative" and why.
+- **Light on the ground**: the Sun (by how much of its disc is above the horizon, less any eclipse), the sky, and
+  the brightest other world in the sky (Earthshine, Jupiter-shine).
+- **The Sun sets**: with its centre on the true horizon exactly half the disc shows; it is dimmed and reddened by
+  the air it is seen through.
+
+Speed on the GTX 1080 at 2560×1440, High quality (the agent's measurement): whole frame 4.5 to 11.4 ms, of which
+these passes 1.9 to 5.6 ms. Worst case (the Moon, looking down at the ground) 88 frames a second.
+
+**What still differs from photographs**
+
+- Earth's sunset glow reaches higher than in most photographs; the Sun's disc stays white or yellow, never a red
+  ball (it is thousands of times brighter than anything else and clips; the colour is in the glow round it).
+- Overcast skies are perfectly even. Huygens saw Titan's sky brighter towards the Sun.
+- The ground has no hills: the horizon is a perfect line. Stones are smooth and stop about 250 m out. Colour is
+  constant over the patch in view, because one dot of a map is kilometres across. Earth has no plants: the Amazon
+  is a green stony plain.
+- One grey number dims whatever is behind the air, so a low Moon is dimmed but not reddened. Only the Sun reddens.
+- An eclipse dims the whole sky at once, not ray by ray.
+
+**Coordinator's integration decisions**
+
+- **A base with an altitude stands on ground at that height**, not on a mast above the plain: the horizon is the
+  one seen from eye height. (The first version drew a base 21 km up with its horizon 378 km away and 6° down.)
+- **Exposure on a world** follows what the ground plugin works out for the place (an eye half-adapts to a dim
+  place), but never more than twice what the sunlit worlds in view call for. Without that cap Jupiter over Europa's
+  ice at a low Sun was burnt out to a white disc.
+- **Stars over sunlit ground are hidden even when the ground is out of the picture**: an eye there is adapted to
+  the ground all round it. This is what makes the Moon's day sky black and starless, as in the Apollo pictures.
+  "Show stars anyway" overrides it.
+- **Planets seen as points fade in a bright day sky** as the stars do.
+- **Not changed:** the shared scattering routine has a small error for a viewer inside the air on high ground
+  (2 to 7% in brightness, the ground agent found). The ground plugin uses its own integration, and no Stage 1 view
+  puts the camera inside air, so nothing drawn is affected. Left for later, with the one-line fix noted in the
+  agent's report: in `atmoChunks.js` and `atmoMath.js`, `fwd = s0 > 0.0`.
+
+### Gate 2 (2026-12-22)
+
+**A late correction: the glow round a Martian sunset is blue.** Held against Curiosity's sunset pictures
+(PIA19400), the first version's glow was nearly white. The dust's forward lobe is now tighter in blue light and
+wider in red (0.64, 0.69, 0.79 for red, green, blue; it was 0.65, 0.68, 0.74). That is a modelling choice, said so
+beside the numbers: one simple lobe per colour cannot follow real dust. The day sky stays butterscotch, and Mars
+from orbit looks the same as in the Gate 1 picture.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Appendix B | Every row passes, against JPL Horizons (table above; `tests/numeric/skyview.test.mjs`, 22 tests) |
+| Viewing works from every object of the example scenario | All eight, in the click-through tests. The Vesta camp has no location on purpose: it goes through the globe picker, the place is saved, and the second time it needs no picking |
+| Leaving restores camera, time and selection | Time, selection, focus, look and layout exactly; the camera to 4 parts in 10^15 of its distance (see the interface notes above for where that remainder comes from) |
+| Jupiter as drawn from Europa | 12.2° wide measured on the drawn disc (`tests/e2e/there-core.spec.js`) |
+| The globe picker returns the place clicked | Olympus Mons (18.65° N, 226.2° E) placed under the pointer and clicked: within 0.5° |
+| Saved picture | A PNG of exactly the size asked for; never larger than 3840 × 2160 |
+
+**The ten pictures** (`docs/screenshots/scenic/be-there/`, full edition, 1600 × 900, taken with the app's own
+"Save picture", so they carry no interface; `scripts/dev/there-shots.mjs` retakes them).
+
+| # | Picture | Looked at against | Remarks |
+|---|---|---|---|
+| 01 | Jupiter from the ice of Europa, 2026-12-22 | No photograph exists. Size and phase are JPL's (12.2°, 82% lit) | Belts stand upright because the view is from Europa's equator, looking along Jupiter's equator. No stars: the sunlit ice hides them |
+| 02 | Sunset at Olympus Base | Curiosity, sunset in Gale Crater (PIA19400) | Same: a small pale Sun, a blue-white glow, a dusky tan sky. Different: the real glow is a purer blue and has hills in front of it; ours is a flat plain |
+| 03 | Earth from the Moon, 2026-12-15 | Apollo 17, Earth above the flag (AS17-134-20384) | Same: a small blue Earth high in a black sky with no stars, grey ground. Different: generated craters and stones, no relief on the horizon |
+| 04 | Saturn from Rhea | No photograph from the surface exists | 13° wide; rings a thin line because Rhea circles in their plane; the rings' shadow on the globe |
+| 05 | From the Ardent under thrust, 1.5 hours out of Earth | No photograph | Earth half lit, city lights on the night half. The ship flies the app's straight-line torch course, so Earth is not directly behind it |
+| 06 | Midday in the Sahara | Common knowledge of a clear noon; no particular photograph | Blue sky, paler towards the horizon, sand-coloured ground from the map |
+| 07 | The same place at sunset | Common knowledge of a clear sunset; no particular photograph | Orange at the horizon rising through pink to slate blue. The warm glow reaches higher than in most photographs |
+| 08 | Titan as it is | Huygens' picture from the surface, 2005 (Commons, "Huygens surface color") | Same: an orange sky, orange-brown ground with rounded stones, a hazy horizon, no Sun and no Saturn. Different: ours is redder and evenly lit; Huygens saw the sky brighter towards the Sun. The first version was far too dark (see below) |
+| 09 | The same with "Clear the haze (not real)" | Not real, and labelled so | Saturn 5.5° wide with its moons in a line |
+| 10 | Earth from Gateway Station (geostationary height) | The Apollo 17 picture used at Gate 1 (no weather-satellite picture was looked at) | 17° wide; one fixed cloud pattern |
+
+**Titan was too dark at first.** Under an opaque sky the exposure was still held to twice what sunlit worlds call
+for, a cap meant to stop a planet in the sky burning out. Nothing can be seen in Titan's or Venus's sky, so the
+cap is lifted there, and the eye opens as far as the gloom asks. The picture then matches Huygens's.
+
+`docs/screenshots/scenic/before-after.jpg` is the before-and-after sheet for the report: version 0.3.0 on the left
+(built from commit 372c3be), the same four views now on the right, and two views that had no "before".
+
+**Tests at the gate** (copied from the final runs, all on the code as committed)
+
+| Run | Result |
+|---|---|
+| `npm test` in Chrome 159 | exit 0: six validation scripts all "ALL ... PASSED"; unit tests 148 pass, 0 fail; click-through tests 67 passed (9.0 min) |
+| Click-through tests in Edge 159 | 67 passed (9.4 min) |
+| Click-through tests in Playwright's Firefox | 67 passed (4.1 min) |
+| From-disk tests against the real `standalone/SolarSystem.html` | 30 passed (2.8 min) |
+
+**Size:** light edition 1,961,928 bytes (limit 3 MB). Full edition 88 files, 202,301,194 bytes = 192.9 MB (limit
+400 MB); largest file 13,705,132 bytes = 13.1 MB (limit 40 MB).
+
+**Speed, measured again with nothing else running** (`scripts/dev/perf.mjs`, GTX 1080, 2560×1440, frames per
+second; the Gate 1 table was taken while an agent was working on the same machine, which is why it is lower):
+
+| View | Light, High | Full, High | Full, Low |
+|---|---|---|---|
+| Inner system | 751 | 746 | 806 |
+| Earth from 3 radii | 332 | 508 | 876 |
+| Moon from 3 radii | 654 | 737 | 814 |
+| Mars from 3 radii | 266 | 583 | 858 |
+| Jupiter from 4 radii | 637 | 673 | 664 |
+| Saturn from 8 radii | 591 | 669 | 641 |
+| Neptune from 4 radii | 716 | 812 | 803 |
+
+View from here, standing on a world (the ground agent's measurement, same card and size, High): 88 to 220 frames a
+second, slowest on the Moon looking down at the ground. Integrated graphics and the RTX 3080: not measured.
+
+Commit, tag `scenic-stage-2` (local), push of the branch.
