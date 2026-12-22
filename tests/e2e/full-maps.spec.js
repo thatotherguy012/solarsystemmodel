@@ -86,9 +86,10 @@ test('never more than three of the largest maps in graphics memory', async ({ ap
 });
 
 test('Low quality keeps to the smallest maps', async ({ app }) => {
-  // the software renderer of the test browser is picked as Low automatically
+  // the software renderer of the test Chrome is picked as Low automatically; elsewhere, choose Low
   const perf = await app.evaluate(() => window.__ssm.app.view.perf());
-  expect(perf.autoPick).toBe('low');
+  if (/swiftshader|llvmpipe|software/i.test(perf.gpu)) expect(perf.autoPick).toBe('low');
+  else await app.evaluate(() => window.__ssm.store.set({ quality: 'low' }));
   await lookAtSurface(app, 'mars', 0, 0, { jd: JD, radii: 1.3 });
   await app.waitForTimeout(500);
   const m = (await debug(app)).maps;

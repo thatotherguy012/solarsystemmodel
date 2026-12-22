@@ -51,6 +51,7 @@ test('Scenic draws worlds at true size: a disc when close, a point of light when
   // follow Jupiter: it becomes a disc, and its true on-screen radius is what the item reports
   await app.locator('#object-list .row[data-id="jupiter"]').click();
   await expect.poll(async () => (await debug(app)).discs.includes('jupiter')).toBe(true);
+  await app.waitForTimeout(1200); // the camera glides to its new distance
   const info = await app.evaluate(() => {
     const it = window.__ssm.app.view.items.find((i) => i.id === 'jupiter');
     const cam = window.__ssm.app.view.camera;
@@ -97,8 +98,11 @@ test('quality: an automatic pick, and the View menu to change it', async ({ app 
   await app.locator('#look-switch [data-look="scenic"]').click();
   await app.waitForTimeout(300);
   let perf = await app.evaluate(() => window.__ssm.app.view.perf());
-  expect(perf.autoPick).toBe('low'); // the test browser draws in software
-  expect(perf.quality).toBe('low');
+  // the test Chrome draws in software and is picked as Low; a browser on the real graphics card is picked higher
+  const software = /swiftshader|llvmpipe|software/i.test(perf.gpu);
+  expect(perf.autoPick).toBe(software ? 'low' : perf.autoPick);
+  expect(['low', 'medium', 'high']).toContain(perf.autoPick);
+  expect(perf.quality).toBe(perf.autoPick);
   await app.locator('#view-menu-btn').click();
   await expect(app.locator('#view-menu [data-quality="auto"]')).toHaveAttribute('aria-checked', 'true');
   await app.locator('#view-menu [data-quality="high"]').click();

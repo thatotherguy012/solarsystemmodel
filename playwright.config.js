@@ -14,6 +14,7 @@ const lightFile = resolve(process.env.SSM_FILE || '.test-build/standalone/SolarS
 const fullFile = resolve(process.env.SSM_FULL_FILE || '.test-build/full/SolarSystem.html');
 /** Specs named full-*.spec.js need maps: they run only against the full edition; the others run against dev and file. */
 const FULL_ONLY = /full-.*\.spec\.js$/;
+const FIREFOX = process.env.SSM_BROWSER === 'firefox';
 
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -24,11 +25,14 @@ export default defineConfig({
   reporter: [['list']],
   outputDir: '.test-build/playwright',
   use: {
-    channel: process.env.SSM_BROWSER || 'chrome',
+    // SSM_BROWSER: chrome (default) or msedge, both the installed browsers; firefox = Playwright's own Firefox build
+    // (install it once with: npx playwright install firefox)
+    ...(FIREFOX
+      ? { browserName: 'firefox', launchOptions: { firefoxUserPrefs: { 'webgl.force-enabled': true, 'security.fileuri.strict_origin_policy': true } } }
+      : { channel: process.env.SSM_BROWSER || 'chrome', launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] } }),
     headless: true,
     viewport: { width: 1440, height: 900 },
     acceptDownloads: true,
-    launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
   },
   projects: [
     { name: 'dev', testIgnore: FULL_ONLY, metadata: { appUrl: `http://localhost:${PORT}/`, edition: 'light' } },
