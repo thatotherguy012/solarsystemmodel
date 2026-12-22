@@ -87,6 +87,13 @@ const MID_GREY = 0.15;
 const SKY_KEY = 0.3;
 /** meter(): nor the glow beside a Sun that is in the frame (GLOW_AT from its centre, radians) brighter than this. */
 const GLOW_KEY = 0.9;
+/**
+ * meter(): by day an eye, like a camera, also adapts to what it is looking at. A frame that would come out darker
+ * than this on average (open sea under a noon sky, dark rock under a black one) is opened up for, by at most
+ * SCENE_OVER. Without it, noon over the ocean looked like dusk.
+ */
+const SCENE_KEY = 0.2;
+const SCENE_OVER = 2;
 const GLOW_AT = 5 * Math.PI / 180;
 /** meter(): in a low Sun the eye adapts to things that face it; they count for this share of a card facing the Sun. */
 const LOW_SUN_SHARE = 0.3;
@@ -457,7 +464,14 @@ export function createGround({ maps = null, orders = {} } = {}) {
       }
     }
     if (nSky) viewSky /= nSky;
-    const forPlace = exposureBoost(lit / open) / open;
+    const forPlace0 = exposureBoost(lit / open) / open;
+    // by day only (it fades out with the Sun and under an eclipse): the night's exposure is the eye's half-adaptation
+    const viewMean = viewSum / METER_POINTS.length;
+    const dayness = clamp(sunUp * (sunlight / open), 0, 1);
+    // (under a sky that is itself bright, that is, with air: on an airless world the sunlit ground is exposed as
+    // any sunlit world is from space, so that the Moon's soil is as dark underfoot as it is from orbit)
+    const forScene = kind === 'air' && viewMean > 0 ? clamp(SCENE_KEY / (viewMean * forPlace0), 1, SCENE_OVER) : 1;
+    const forPlace = forPlace0 * (1 + (forScene - 1) * dayness);
     const forSky = Math.min(viewSky > 0 ? SKY_KEY / viewSky : Infinity, viewGlow > 0 ? GLOW_KEY / viewGlow : Infinity);
 
     state = {

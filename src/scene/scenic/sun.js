@@ -400,7 +400,10 @@ export function createSun({ maps = null, exposure = null } = {}) {
     disc.quaternion.setFromRotationMatrix(basis);
     disc.position.set(s[0], s[1], s[2]);
     disc.scale.setScalar(SUN_RADIUS_AU);
-    disc.visible = shown && px >= DISC_MIN_PX;
+    // hidden with its eye icon in the object list: gone from the map view like any other world (it still lights
+    // everything, and it is never hidden in the sky of "View from here")
+    const userHid = !fc.beThere && !!fc.hidden?.has?.('sun');
+    disc.visible = shown && !userHid && px >= DISC_MIN_PX;
     const du = discMaterial.uniforms;
     const cx = (cam.x - s[0]) / SUN_RADIUS_AU, cy = (cam.y - s[1]) / SUN_RADIUS_AU, cz = (cam.z - s[2]) / SUN_RADIUS_AU;
     du.uCamPosObj.value.set(cx * f.x[0] + cy * f.x[1] + cz * f.x[2], cx * f.y[0] + cy * f.y[1] + cz * f.y[2], cx * f.z[0] + cy * f.z[1] + cz * f.z[2]);
@@ -431,7 +434,7 @@ export function createSun({ maps = null, exposure = null } = {}) {
     // reach of the quad: out to where the veil is too faint to show, and always past the disc and the point
     let angMax = Math.sqrt((strength * GLARE.C2) / GLARE_FLOOR);
     angMax = Math.min(1.2, Math.max(angMax, 1.6 * rho + 14 / pxPerRad));
-    glare.visible = shown && (strength > 1e-7 || point > 0.003);
+    glare.visible = shown && !userHid && (strength > 1e-7 || point > 0.003);
     if (glare.visible) {
       const gu = glareMaterial.uniforms;
       // A partly hidden Sun glares from the part that shows: centre the quad on that part's centre of light

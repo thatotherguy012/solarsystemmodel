@@ -31,6 +31,11 @@ const SRGB_LAYERS = new Set(['color', 'night', 'milkyway', 'radar']);
 const STRIP_LAYERS = new Set(['rings']);
 /** A map at least this wide counts against the "three 8K maps in graphics memory" limit (a test manifest may lower it). */
 const DEFAULT_BIG_WIDTH = 7000;
+/** Which big maps matter most when only a few fit in memory: the picture of the surface first, the sky last. */
+const LAYER_PRIORITY = { color: 6, radar: 6, rings: 6, clouds: 4, night: 3, spec: 2, height: 2, milkyway: 1 };
+const prio = (e) => LAYER_PRIORITY[e.layer] ?? 3;
+/** Frames before a big map that was refused for lack of room is asked for again. */
+const DENY_FRAMES = 600;
 
 /**
  * @param {{manifest?:Object|null, base?:string, maxBig?:number, anisotropy?:number, onLoad?:(body:string, layer:string)=>void}} [opts]
@@ -66,9 +71,12 @@ export function createMapManager(opts = {}) {
     });
   }
 
+  /** key -> how many times its file has been read (a map read again and again means the cache is fighting itself) */
+  const loadCount = new Map();
   async function load(key) {
     const e = entries.get(key);
     loading++;
+    loadCount.set(key, (loadCount.get(key) ?? 0) + 1);
     try {
       const dataUrl = await loadScript(key);
       const blob = await (await fetch(dataUrl)).blob();
@@ -85,7 +93,9 @@ export function createMapManager(opts = {}) {
       tex.flipY = false;
       tex.needsUpdate = true;
       tex.onUpdate = () => { bmp.close?.(); tex.onUpdate = null; };
-      Object.assign(e, { state: 'ready', texture: tex, w: bmp.width, h: bmp.height });
+      // "used now": a map that has just arrived must not look like the stalest one, or the next map waiting would
+      // push it straight out again and the two would reload each other for ever (they did, on Earth close up)
+      Object.assign(e, { state: 'ready', texture: tex, w: bmp.width, h: bmp.height, lastUsed: frame });
       bytesLoaded += e.bytes;
       opts.onLoad?.(e.body, e.layer, e.level);
     } catch (err) {
@@ -97,27 +107,57 @@ export function createMapManager(opts = {}) {
     }
   }
 
-  const bigCount = () => { let n = 0; for (const e of entries.values()) if (e.state !== 'failed' && e.wManifest >= BIG_WIDTH) n++; return n; };
+  const bigCount = () => { let n = 0; for (const e of entries.values()) if (e.state !== 'failed' && e.state !== 'denied' && e.wManifest >= BIG_WIDTH) n++; return n; };
 
-  /** Free the least recently used big map that is not in use this frame; false when none can go. */
-  function evictBig() {
+  /**
+   * Make room for a big map that is waiting: free the least recently used big map that is not in use this frame;
+   * failing that, one that is in use but matters less than the one waiting (Earth alone has four 8K layers and the
+   * Milky Way is a fifth, for three places). False when nothing may go: the waiting map is then refused for a while
+   * and its world keeps the next size down.
+   */
+  function evictBig(waiting) {
     let victim = null;
     for (const [key, e] of entries) {
       if (e.state !== 'ready' || e.wManifest < BIG_WIDTH || e.lastUsed >= frame - 1) continue;
       if (!victim || e.lastUsed < victim.e.lastUsed) victim = { key, e };
     }
+    if (!victim && waiting) {
+      // (one that is in use, or one that is itself still waiting its turn: a lesser map in the queue must not
+      // hold a place against the surface picture)
+      for (const [key, e] of entries) {
+        if ((e.state !== 'ready' && e.state !== 'queued') || e === waiting || e.wManifest < BIG_WIDTH || prio(e) >= prio(waiting)) continue;
+        if (!victim || prio(e) < prio(victim.e)) victim = { key, e };
+      }
+    }
     if (!victim) return false;
+    if (victim.e.state === 'queued') { victim.e.state = 'denied'; victim.e.retryAt = frame + DENY_FRAMES; return true; }
     victim.e.texture.dispose();
     entries.delete(victim.key);
     return true;
   }
 
+  /** The next map to read: the one that matters most, smaller sizes first, the most recently asked for among equals. */
+  function takeNext() {
+    let at = -1;
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const e = entries.get(queue[i]);
+      if (!e || e.state !== 'queued') { queue.splice(i, 1); if (at > i) at--; continue; }
+      const b = at >= 0 ? entries.get(queue[at]) : null;
+      if (!b || prio(e) > prio(b) || (prio(e) === prio(b) && e.level < b.level)) at = i;
+    }
+    return at >= 0 ? queue.splice(at, 1)[0] : null;
+  }
+
   function pump() {
     while (loading < 1 && queue.length) {
-      const key = queue.pop();
-      const e = entries.get(key);
-      if (!e || e.state !== 'queued') continue;
-      if (e.wManifest >= BIG_WIDTH && bigCount() > maxBig && !evictBig()) { entries.delete(key); continue; }
+      const key = takeNext();
+      const e = key ? entries.get(key) : null;
+      if (!e) break;
+      if (e.wManifest >= BIG_WIDTH) {
+        let room = true;
+        while (room && bigCount() > maxBig) room = evictBig(e);
+        if (!room) { e.state = 'denied'; e.retryAt = frame + DENY_FRAMES; continue; }
+      }
       e.state = 'loading';
       load(key);
     }
@@ -132,6 +172,9 @@ export function createMapManager(opts = {}) {
       entries.set(lv.key, e);
       queue.push(lv.key);
       pump();
+    } else if (e.state === 'denied') {
+      // refused for lack of room: ask again only after a while, not on every frame
+      if (frame >= e.retryAt) { e.state = 'queued'; e.lastUsed = frame; queue.push(lv.key); pump(); }
     } else if (e.state === 'queued') {
       // wanted again: move to the front of the queue
       const i = queue.indexOf(lv.key);
@@ -162,10 +205,12 @@ export function createMapManager(opts = {}) {
         if (e?.state === 'ready') { e.lastUsed = frame; if (!best) best = e.texture; haveBelow = true; if (i === want) return best; break; }
       }
       // nothing at the wanted level: fetch the smallest first, then step up one level at a time
-      let next = 0;
-      if (haveBelow) { for (let i = 0; i <= want; i++) { if (entries.get(L.levels[i].key)?.state !== 'ready') { next = i; break; } } }
-      const e = request(body, layer, next);
-      if (e.state === 'failed' && next < want) request(body, layer, next + 1);
+      // (a size whose file is missing or damaged is skipped: it must not hold back the larger ones for good)
+      void haveBelow;
+      for (let i = 0; i <= want; i++) {
+        const st = entries.get(L.levels[i].key)?.state;
+        if (st !== 'ready' && st !== 'failed') { request(body, layer, i); break; }
+      }
       return best;
     },
     /** Call once per rendered frame (least-recently-used bookkeeping; frees maps unused for a while). */
@@ -184,7 +229,10 @@ export function createMapManager(opts = {}) {
     stats() {
       let ready = 0, big = 0, failed = 0;
       for (const e of entries.values()) { if (e.state === 'ready') { ready++; if (e.wManifest >= BIG_WIDTH) big++; } else if (e.state === 'failed') failed++; }
-      return { bytesLoaded, ready, big, failed, pending: queue.length + loading, hasManifest: !!manifest };
+      let reloads = 0;
+      for (const n of loadCount.values()) reloads += Math.max(0, n - 1);
+      const readyKeys = [...entries].filter(([, e]) => e.state === 'ready').map(([key]) => key);
+      return { bytesLoaded, ready, big, failed, pending: queue.length + loading, hasManifest: !!manifest, reloads, readyKeys };
     },
     /** Free everything (tests). */
     dispose() { for (const e of entries.values()) e.texture?.dispose(); entries.clear(); queue.length = 0; },

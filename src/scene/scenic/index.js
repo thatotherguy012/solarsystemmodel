@@ -36,6 +36,7 @@ import { createAtmospheres, atmosphereUniforms } from './atmosphere.js';
 import { createGround } from './ground.js';
 import { ATMO_UNIFORMS_GLSL, ATMO_CORE_GLSL, ATMO_SURFACE_GLSL } from './glsl/atmoChunks.js';
 import { atmosphereOf } from '../../data/atmospheres.js';
+import { phaseRoughness } from '../../sim/skyview.js';
 
 /** Below this apparent radius (pixels) a world is drawn as a point of light instead of a disc. */
 export const DISC_MIN_PX = 1.4;
@@ -44,7 +45,7 @@ const POINT_MAX_PX = 2.1;
 /** At most this many shadow-casting neighbours are handed to a surface shader. */
 export const MAX_OCCLUDERS = 8;
 /** Map level by apparent radius in pixels: 2K below the first, 4K below the second, 8K above. */
-const LEVEL_PX = [220, 520];
+const LEVEL_PX = [150, 330];
 
 // A point of light is drawn exactly as sky.js draws a star: a Gaussian evaluated per pixel, whose peak is
 // pointLook().intensity and whose half-width is pointLook().sizePx. A world among the stars then looks like a star
@@ -123,6 +124,7 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
   const basis = new THREE.Matrix4(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3();
   const col = new THREE.Color();
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const unit3 = (v) => { const n = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / n, v[1] / n, v[2] / n]; };
   /** @type {{name:string, update:(fc:Object, ctx:Object)=>void, setVisible?:(v:boolean)=>void}[]} */
   // exposure: what an eye or a camera would settle on for this view (exposure.js); the Sun and its glare (sun.js)
   const exposure = createExposure();
@@ -235,6 +237,8 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
       it.sunDist = dSun;
       it.sunDir = [-hx / dSun, -hy / dSun, -hz / dSun];
       it.disc = e.visible && px >= DISC_MIN_PX && it.body.id !== hostId;
+      /** apparent magnitude while the world is a point of light (null while it shows a disc or is not drawn) */
+      it.mag = null;
       if (it.disc) {
         ensureMesh(it);
         const f = getBodyFrame(it.body.id, jd);
@@ -251,7 +255,9 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
         const colorLayer = id === 'venus' && fc.venusRadar && maps.has('venus', 'radar') ? 'radar' : 'color';
         updateBodyMaterial(it.material, {
           body: it.body, surface: it.surface, jd,
-          sunDirObj: [dot(f.x, it.sunDir), dot(f.y, it.sunDir), dot(f.z, it.sunDir)],
+          // while a place is being picked on this world it is lit from the camera, like a map: every place on the
+          // side you look at can be seen, day or night (the banner says so)
+          sunDirObj: fc.globePick === id ? unit3([dot(f.x, cam), dot(f.y, cam), dot(f.z, cam)]) : [dot(f.x, it.sunDir), dot(f.y, it.sunDir), dot(f.z, it.sunDir)],
           sunIrr: 1 / (dSun * dSun),
           // the Sun's angular radius as seen from the body (radians): sets how soft shadow edges are
           sunAngRadius: Math.asin(Math.min(1, SUN_RADIUS_AU / dSun)),
@@ -260,7 +266,8 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
           /** any other layer of this body ('night', 'clouds', 'spec', 'height', ...), or null */
           getMap: (layer) => maps.get(id, layer, lv),
           mapInfo: (layer) => layerInfo(id, layer === 'color' ? colorLayer : layer),
-          occluders: occludersOf(it, jd),
+          // (and no eclipse shadows then: its planet stands behind the camera, in the way of that pretend Sun)
+          occluders: fc.globePick === id ? [] : occludersOf(it, jd),
           level: lv, px, quality,
         });
       } else if (it.mesh) it.mesh.visible = false;
@@ -270,15 +277,30 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
         const toCam = [camPos.x - rel[0], camPos.y - rel[1], camPos.z - rel[2]];
         const dc = Math.hypot(toCam[0], toCam[1], toCam[2]) || 1e-12;
         const phase = Math.acos(Math.max(-1, Math.min(1, dot(it.sunDir, toCam) / dc)));
-        const mag = sphereMagnitude(a, it.surface.albedo, dSun, dc, phase) + pointGain;
+        // (the same brightness as the sky list gives: an airless, rough world away from full phase is much
+        // fainter than a smooth ball; the Moon at half phase is an eleventh of the full Moon, not a third)
+        if (it.rough == null) it.rough = phaseRoughness(it.body);
+        const mag = sphereMagnitude(a, it.surface.albedo, dSun, dc, phase, it.rough) + pointGain;
+        it.mag = mag - pointGain;
         const look = pointLook(mag);
         const fade = px < DISC_MIN_PX ? 1 : Math.max(0, 1 - (px - DISC_MIN_PX) / (POINT_MAX_PX - DISC_MIN_PX));
         col.set(it.body.color).lerp(WHITE, 0.55);
         const k = look.intensity * fade * pointDay;
         pPos[3 * n] = rel[0]; pPos[3 * n + 1] = rel[1]; pPos[3 * n + 2] = rel[2];
         pCol[3 * n] = col.r * k; pCol[3 * n + 1] = col.g * k; pCol[3 * n + 2] = col.b * k;
+        // Far away, a point's size stands for its brightness (a star-like glow). As the world nears the size at
+        // which its real disc is drawn, the glow shrinks to that disc's own size: otherwise the disc appears as a
+        // dark pip inside a glow several times its width, and zooming OUT made a world grow and brighten.
+        const u = Math.min(1, Math.max(0, (px - 0.25) / (DISC_MIN_PX - 0.25)));
+        let sizePx = look.sizePx + (Math.max(px, 0.9) - look.sizePx) * u * u * (3 - 2 * u);
+        // and a moon beside its planet's small disc is never a blob bigger than a third of that disc
+        if (it.body.type === 'moon') {
+          const p = items.get(it.body.parent);
+          const ppx = p ? (p.radiiAu[0] / Math.max(p.e.camDist, 1e-12)) * pxPerRad : 0;
+          if (ppx >= DISC_MIN_PX) sizePx = Math.min(sizePx, Math.max(0.9, 0.34 * ppx));
+        }
         // never smaller than the disc it stands in for, so it grows smoothly into the disc
-        pSize[n] = Math.max(look.sizePx, px);
+        pSize[n] = Math.max(sizePx, px);
         n++;
       }
     }
@@ -299,7 +321,11 @@ export function createScenic({ scene, renderer, bodies, invalidate = () => {} })
       const bright = Math.max(gm.groundFraction ?? 0, 0.35) * Math.min(1, 4 * (gm.ground ?? 0) * shared.uExposure.value);
       const t = Math.min(1, Math.max(0, (bright - DIM_LO) / (DIM_HI - DIM_LO)));
       const groundDim = t * t * (3 - 2 * t);
-      shared.uGlareDim.value = there.showStars ? 0 : Math.max(gm.sunUp > 0 ? shared.uGlareDim.value : 0, ground.skyDim(), groundDim);
+      // By day on any ground, the stars are out of sight: sunlit ground all round the eye, whatever its colour,
+      // leaves it far too bright-adapted (they were plain from dark Phobos and Ceres at midday, and gone from the
+      // Moon). "Day" is any real part of the Sun's disc above the horizon and not hidden by an eclipse.
+      const day = Math.min(1, 6 * (gm.sunUp ?? 0) * ((gm.sunlight ?? 0) / Math.max(gm.open ?? 1, 1e-12)));
+      shared.uGlareDim.value = there.showStars ? 0 : Math.max(gm.sunUp > 0 ? shared.uGlareDim.value : 0, ground.skyDim(), groundDim, day);
     }
     maps.endFrame();
   }

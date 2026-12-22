@@ -16,6 +16,8 @@ export const QUALITY = {
   high: { name: 'high', maxLevel: 2, pixelRatio: 2, anisotropy: 8, starLimitMag: 6.6 },
 };
 const ORDER = ['low', 'medium', 'high'];
+/** A frame slower than this counts towards stepping the quality down: 40 ms = 25 frames a second. */
+export const SLOW_FRAME_MS = 40;
 
 /**
  * A sensible level for a graphics card, from the name WebGL reports for it.
@@ -36,7 +38,8 @@ export function pickQuality(rendererName) {
 
 /**
  * Watches the frame time while the view is redrawing continuously and steps the level down when it is too slow
- * (below about 30 frames a second for two seconds). It never steps up by itself: a view that just became cheap
+ * (below 25 frames a second for two seconds: a steady 30, which is all a 30 Hz screen or a remote desktop shows
+ * however fast the card is, must not count as slow). It never steps up by itself: a view that just became cheap
  * (zoomed out) would otherwise flip back and forth. Only used when the user's choice is "auto".
  * @param {'low'|'medium'|'high'} initial
  */
@@ -56,7 +59,7 @@ export function createQualityGovernor(initial) {
     sample(frameMs, continuous) {
       if (!continuous || frameMs > 500) { slowMs = 0; return false; }
       emaMs += (frameMs - emaMs) * 0.1;
-      if (emaMs > 33) slowMs += frameMs; else slowMs = Math.max(0, slowMs - frameMs);
+      if (emaMs > SLOW_FRAME_MS) slowMs += frameMs; else slowMs = Math.max(0, slowMs - frameMs);
       const i = ORDER.indexOf(level);
       if (slowMs > 2000 && i > 0) { level = ORDER[i - 1]; slowMs = 0; emaMs = 20; return true; }
       return false;

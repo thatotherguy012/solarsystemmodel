@@ -76,6 +76,13 @@ export const METER_MIN_PX = 1.4;
 export const SHADE_BOOST = 6;
 /** Standing on a world: the place's own exposure may exceed the metered one by at most this factor. */
 export const PLACE_OVER = 2;
+/**
+ * Highlight protection: a sunlit world that shows a real disc in the frame is exposed at most this many times over
+ * its own correct exposure (1 / the sunlight on it), however dark the rest of the frame is. Standing on the night
+ * side of Europa, the eye opens up for the dark ground and the dark sky, and Jupiter, 12 degrees wide and in full
+ * sunlight, came out plain white.
+ */
+export const HIGHLIGHT_OVER = 1.25;
 /** The boost is whole while less than SHADE_LIT_LO of the view is brightly sunlit, and gone at SHADE_LIT_HI. */
 export const SHADE_LIT_LO = 0.002;
 export const SHADE_LIT_HI = 0.03;
@@ -344,6 +351,24 @@ export function meterView(fc, ctx) {
  * @param {Metering} m
  * @returns {{exposure:number, base:number, glareExposure:number, glare:number, glareDim:number, sunWeight:number}}
  */
+/**
+ * The most exposure the sunlit discs in view allow before one of them burns out (see HIGHLIGHT_OVER): for each, its
+ * own correct exposure times HIGHLIGHT_OVER, blended in (in stops) as the disc grows from DISC_AREA_LO to
+ * DISC_AREA_HI lit pixels, so that a far-off dot holds nothing back and a thin backlit crescent very little.
+ * @param {Metering} m
+ * @param {number} exposure the exposure otherwise called for
+ * @returns {number} `exposure`, or less
+ */
+export function highlightCap(m, exposure) {
+  let e = exposure;
+  for (const d of m.discs) {
+    const g = smoothstep(DISC_AREA_LO, DISC_AREA_HI, d.area);
+    const cap = HIGHLIGHT_OVER / d.irr;
+    if (g > 0 && e > cap) e = Math.exp((1 - g) * Math.log(e) + g * Math.log(cap));
+  }
+  return e;
+}
+
 export function targetExposure(m) {
   let base = 1;
   if (m.mode !== 'true') {
@@ -373,6 +398,7 @@ export function targetExposure(m) {
     const shade = (1 - s.visible) ** 2 * (1 - smoothstep(SHADE_LIT_LO, SHADE_LIT_HI, lit));
     exposure *= Math.exp(shade * Math.log(SHADE_BOOST));
   }
+  if (m.mode !== 'true') exposure = Math.min(exposure, highlightCap(m, exposure));
   const glarePerExposure = 1 / Math.sqrt(Math.max(base, GLARE_BASE_MIN));
   const half = Math.atan(m.viewHalf ?? REF_VIEW_HALF); // half the field of view, radians
   if (s && s.visible > 0 && s.onScreen > 0) {
@@ -392,7 +418,8 @@ export function targetExposure(m) {
   // the app's 50 degree view (in that view this is simply the glare strength), from nothing at a thousandth of it
   const refHalf = Math.atan(REF_VIEW_HALF);
   const veil = (glare * refHalf * refHalf) / (half * half);
-  const dimSun = s ? s.visible * s.onScreen * SUN_DIM_MAX * smoothstep(-3, 0, Math.log10(Math.max(veil, 1e-12))) : 0;
+  // (a little later than at first: the opening view, 3.5 AU out with the Sun in the frame, had a sky almost empty of stars)
+  const dimSun = s ? s.visible * s.onScreen * SUN_DIM_MAX * smoothstep(-2.4, 0.1, Math.log10(Math.max(veil, 1e-12))) : 0;
   // and at an exposure taken down for the Sun's disc (w) no star could register at all
   const glareDim = 1 - (1 - dimSurface) * (1 - dimSun) * (1 - w);
   return { exposure, base, glareExposure, glare, glareDim, sunWeight: w };
@@ -408,6 +435,12 @@ export function targetExposure(m) {
  * @returns {{exposure:number, glareExposure:number, glareDim:number, settled:boolean}}
  */
 export function adaptStep(cur, target, dt, tau = ADAPT_TAU) {
+  // A frame with no usable numbers (a date so far off that a world has no position) must not poison the eye for
+  // good: an unusable target is ignored, and an unusable present value jumps straight to the target. (One absurd
+  // date typed into the date box left the whole Scenic picture flat grey until the page was reloaded.)
+  const good = (v) => Number.isFinite(v.exposure) && v.exposure > 0 && Number.isFinite(v.glareExposure) && v.glareExposure > 0 && Number.isFinite(v.glareDim);
+  if (!good(target)) return { exposure: cur.exposure, glareExposure: cur.glareExposure, glareDim: cur.glareDim, settled: true };
+  if (!good(cur)) return { exposure: target.exposure, glareExposure: target.glareExposure, glareDim: target.glareDim, settled: true };
   const k = dt === Infinity ? 1 : 1 - Math.exp(-Math.max(0, dt) / tau);
   const stops = (a, b) => Math.exp(Math.log(a) + (Math.log(b) - Math.log(a)) * k);
   const next = {
@@ -464,7 +497,8 @@ export function createExposure(opts = {}) {
       // burnt out to white by an eye opened up for ground under a low Sun; except under an opaque sky
       // (ctx.placeFree), where there is nothing in the sky to burn out and the gloom would otherwise stay too dark.
       if (ctx.placeExposure > 0 && m.mode !== 'true') {
-        const e = ctx.placeFree ? ctx.placeExposure : Math.min(ctx.placeExposure, target.exposure * PLACE_OVER);
+        // (and never past what keeps a sunlit world in that sky from burning out, unless the sky is opaque)
+        const e = ctx.placeFree ? ctx.placeExposure : highlightCap(m, Math.min(ctx.placeExposure, target.exposure * PLACE_OVER));
         target.glareExposure *= e / target.exposure;
         target.exposure = e;
       }
