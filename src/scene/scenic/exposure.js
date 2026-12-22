@@ -69,6 +69,14 @@ export const DISC_AREA_LO = 30;
 export const DISC_AREA_HI = 450;
 /** Below this apparent radius (px) a world is a point of light and is not metered (index.js uses the same number). */
 export const METER_MIN_PX = 1.4;
+/**
+ * In a world's shadow, with next to nothing sunlit in view, an eye or a camera opens up: by up to this factor
+ * (about two and a half stops). It is what lets Saturn's rings be seen glowing from behind the planet.
+ */
+export const SHADE_BOOST = 6;
+/** The boost is whole while less than SHADE_LIT_LO of the view is brightly sunlit, and gone at SHADE_LIT_HI. */
+export const SHADE_LIT_LO = 0.002;
+export const SHADE_LIT_HI = 0.03;
 /** Stars are at full strength while less than DIM_LO of the view is brightly sunlit, and gone at DIM_HI. */
 export const DIM_LO = 0.015;
 export const DIM_HI = 0.22;
@@ -321,6 +329,7 @@ export function meterView(fc, ctx) {
  * exposure       base, brought down to the Sun-as-subject value as the Sun's disc takes over the view (by area,
  *                blended in stops between SUN_AREA_LO and SUN_AREA_HI), and held down so that the glare of a Sun
  *                in the frame does not flood it (VEIL_MAX; a matter for long lenses).
+ *                In a world's shadow with nothing sunlit in view it is raised by up to SHADE_BOOST ('auto' only).
  * glareExposure  exposure / sqrt(base). A lens or an eye scatters a fixed share of the Sun's light, so with a
  *                correct exposure the glare is as strong at Neptune as at Earth: the camera's gain is up 900 times
  *                and the Sun is 900 times fainter. That is true, but it hides the one thing the picture should say,
@@ -355,6 +364,13 @@ export function targetExposure(m) {
   const w = sunArea > 0 ? smoothstep(Math.log10(SUN_AREA_LO), Math.log10(SUN_AREA_HI), Math.log10(sunArea)) : 0;
   const forDisc = Math.min(base, SUN_SUBJECT_LEVEL / SUN_DISC_RADIANCE);
   let exposure = w > 0 ? Math.exp((1 - w) * Math.log(base) + w * Math.log(forDisc)) : base;
+  if (m.mode !== 'true' && s && s.visible < 1) {
+    // the camera is in a world's shadow (wholly when visible = 0): open up, unless sunlit ground fills the view
+    let lit = 0;
+    for (const d of m.discs) lit += (d.area / m.viewArea) * Math.min(1, 4 * d.albedo * d.irr * exposure);
+    const shade = (1 - s.visible) ** 2 * (1 - smoothstep(SHADE_LIT_LO, SHADE_LIT_HI, lit));
+    exposure *= Math.exp(shade * Math.log(SHADE_BOOST));
+  }
   const glarePerExposure = 1 / Math.sqrt(Math.max(base, GLARE_BASE_MIN));
   const half = Math.atan(m.viewHalf ?? REF_VIEW_HALF); // half the field of view, radians
   if (s && s.visible > 0 && s.onScreen > 0) {

@@ -116,9 +116,9 @@ test('quality: an automatic pick, and the View menu to change it', async ({ app 
   expect(await state(app, 'sunlight')).toBe('true');
   await app.keyboard.press('Escape');
   await app.locator('#object-list .row[data-id="neptune"]').click();
-  await app.waitForTimeout(1500);
   // one fixed exposure, the one that is right at Earth, although Neptune's sunlight is 900 times weaker
-  expect((await app.evaluate(() => window.__ssm.app.view.scenic.debug())).exposure).toBeCloseTo(1, 1);
+  // (the exposure adapts over about half a second of drawn frames, so wait for it rather than for the clock)
+  await expect.poll(async () => (await app.evaluate(() => window.__ssm.app.view.scenic.debug())).exposure, { timeout: 15000 }).toBeCloseTo(1, 1);
   await reloadApp(app);
   expect(await state(app, 'quality')).toBe('high');
   expect(await state(app, 'sunlight')).toBe('true');

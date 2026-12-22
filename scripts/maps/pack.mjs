@@ -37,7 +37,7 @@ const only = opt('only', null)?.split(',').map((s) => s.trim());
 
 /** Most important first: when space runs out, the 8K level is dropped from the END of this list first. */
 export const IMPORTANCE = ['earth', 'moon', 'mars', 'jupiter', 'saturn', 'sky', 'io', 'europa', 'ganymede', 'callisto', 'pluto', 'venus', 'mercury',
-  'enceladus', 'iapetus', 'triton', 'charon', 'dione', 'rhea', 'tethys', 'mimas', 'ceres', 'vesta', 'neptune', 'uranus', 'sun'];
+  'enceladus', 'iapetus', 'triton', 'charon', 'dione', 'rhea', 'tethys', 'mimas', 'ceres', 'vesta', 'neptune', 'uranus'];
 
 /** JPEG quality per level tag; data layers (height) are kept cleaner because relief shading magnifies artefacts. */
 const QUALITY = { '2k': 86, '4k': 88, '8k': 88 };

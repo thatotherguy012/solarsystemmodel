@@ -50,9 +50,9 @@ import { sunVisibleFraction, GLARE_VEIL } from './exposure.js';
  * Limb-darkening coefficients u, v of I(mu) / I(centre) = 1 - u - v + u mu + v mu^2 for the display's red, green and
  * blue (about 610, 550 and 465 nm).
  * Green is the published 550 nm row of the table in Allen's Astrophysical Quantities (Cox 2000): u = 0.93, v = -0.23.
- * RED AND BLUE ARE NOT YET CHECKED AGAINST THE BOOK: they are the neighbouring rows of the same table as remembered
- * (600 nm: 0.88, -0.23; 450 nm: 0.99, -0.17; 500 nm: 0.97, -0.22), interpolated to the display's primaries. Their
- * direction (more darkening in blue, less in red) is certain; their third digit is not.
+ * Red and blue are the neighbouring rows of the same table (600 nm: 0.88, -0.23; 450 nm: 0.99, -0.17; 500 nm: 0.97,
+ * -0.22), interpolated to the display's primaries. All rows were checked on 2026-12-22 against a transcription of
+ * the table (clv.pro, M. Sobotka 2003); the book itself was not seen.
  */
 export const LIMB_U = [0.87, 0.93, 0.98];
 export const LIMB_V = [-0.23, -0.23, -0.19];

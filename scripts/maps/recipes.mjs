@@ -77,12 +77,9 @@ const cassiniMoon = (body, keep, warm, lm) => ({
 
 export const RECIPES = [
   // ---------------------------------------------------------------- Sun
-  { body: 'sun', layer: 'color', rev: 1, sources: ['sun-sss'], system: 'No fixed features: orientation is not meaningful.',
-    async make(ctx) {
-      const r = await mosaic(ctx, 'sun-sss', { lonLeft: -180 });
-      return { ...r, meta: { credit: creditOf('sun-sss'), illustrative: true,
-        note: 'An artist\'s texture of the Sun\'s surface: the granulation and active regions are not those of any real date.' } };
-    } },
+  // No map. The only wrap-around Sun texture is an artist's impression; drawn on the disc it looked like marble,
+  // not like any photograph of the Sun in white light. sun.js draws limb darkening by the measured law and a few
+  // generated sunspots instead (marked illustrative). See docs/BUILD-LOG.md, Gate 1.
 
   // ---------------------------------------------------------------- Mercury
   { body: 'mercury', layer: 'color', rev: 1, sources: ['mercury-usgs-md3'], system: `${IAU.usgs} Mercury: 0° is defined by the crater Hun Kal at 20° W (IAU 2015).`,
@@ -289,7 +286,7 @@ export const RECIPES = [
     } },
 
   // ---------------------------------------------------------------- Pluto and Charon
-  { body: 'pluto', layer: 'color', rev: 1, sources: ['pluto-usgs', 'pluto-nasa-color'],
+  { body: 'pluto', layer: 'color', rev: 2, sources: ['pluto-usgs', 'pluto-nasa-color'],
     system: `${IAU.usgs} Pluto: the New Horizons / IAU 2015 convention (north by the right-hand rule, east-positive, 0° at the sub-Charon meridian), the same as pck00011.`,
     async make(ctx) {
       // sharp detail from the 300 m greyscale mosaic, colour from NASA's MVIC colour map (registered to it within a pixel)
@@ -316,15 +313,24 @@ export const RECIPES = [
       }
       const img = { data: out, w, h, ch: 3 };
       const fr = fillGaps(img, { minAreaDeg2: 30, grow: 2, black: 3 });
-      desaturate(img, 0.8);
+      // The colour map is made from blue, red and near-infrared filters, which turns Pluto's tan and brown into a
+      // strong red. Bring it towards the true-colour picture the New Horizons team published ("Pluto in True Color",
+      // 2018): much less saturation, and the hue turned from red towards brown. Set by eye against that picture.
+      for (let k = 0; k < out.length; k += 3) {
+        const r = out[k], g = out[k + 1], b = out[k + 2];
+        const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        out[k] = clamp8(y + 0.40 * (r - y));
+        out[k + 1] = clamp8((y + 0.40 * (g - y) + 0.12 * (r - y)) * 0.99);
+        out[k + 2] = clamp8((y + 0.55 * (b - y) - 0.05 * (r - y)) * 0.94);
+      }
       return { img, levels: pan.levels, geo: pan.geo, coverage: 1 - fr.fraction,
         changes: [`detail: the greyscale mosaic resized from ${pan.srcW} x ${pan.srcH} to ${w} x ${h}`,
           `colour: the colour map enlarged from ${col.srcW} x ${col.srcH} and combined with it (each pixel keeps the colour map's hue and takes the mosaic's brightness)`,
           'shifted in longitude so that 0° is at the centre (both sources run 0..360° east)',
-          'colour slightly muted (to 80%): the colour map uses blue, red and near-infrared filters',
+          'colour brought towards the true-colour picture published by the New Horizons team (saturation to 40%, hue turned from red towards brown, set by eye): the colour map uses blue, red and near-infrared filters, which exaggerates red',
           `gap fill: ${pct(fr.fraction)} of the globe (the far south, in polar night in 2015) was never imaged and is shown as a smooth, featureless continuation`],
         meta: { credit: 'NASA/JHUAPL/SwRI/USGS (New Horizons)', illustrative: false, coverage: +(1 - fr.fraction).toFixed(4),
-          note: `New Horizons flew past once, in 2015. The side that faced it (around 180° E) is sharp; the opposite side was only seen from far away and is blurred; ${pct(fr.fraction)} of the globe, in the far south, was in darkness and is shown as a smooth fill, not data. Colour is from blue, red and near-infrared filters: close to, not exactly, what the eye would see.` } };
+          note: `New Horizons flew past once, in 2015. The side that faced it (around 180° E) is sharp; the opposite side was only seen from far away and is blurred; ${pct(fr.fraction)} of the globe, in the far south, was in darkness and is shown as a smooth fill, not data. Colour is from blue, red and near-infrared filters, toned down by eye to resemble the published true-colour picture: close to, not exactly, what the eye would see.` } };
     } },
   { body: 'charon', layer: 'color', rev: 1, sources: ['charon-usgs'],
     system: `${IAU.usgs} Charon: the New Horizons / IAU 2015 convention, 0° at the sub-Pluto meridian.`,

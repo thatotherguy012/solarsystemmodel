@@ -406,3 +406,117 @@ Newest entries are at the bottom of each stage.
   inspector as not what the eye would see.
 - The screenshot of Jupiter for the gate shows a double shadow transit the model predicts for 2026-12-22 near
   12:30 UT (Io at 12:43, Europa at 12:14). I did not check that against a published table of Jovian phenomena.
+
+### Fact-check of the sourced numbers (independent agent, read-only, 2026-12-22)
+
+Several numbers in the Stage 1 data files had been typed from memory. A separate agent checked them against the
+sources named beside them. It confirmed about 135 values (45 albedos, 8 rotation values, 6 limb-darkening
+coefficients, about 47 ring radii, about 29 atmosphere numbers) and 62 citations, and found these to correct:
+
+- **Makemake's albedo** was 0.82; the cited paper (Ortiz et al. 2012) gives 0.77. Changed.
+- **Mars scale height** was 11.1 km; the NASA fact sheet says 11.0, and a mean molecular weight of 43.49 (was
+  43.34). Changed.
+- **Wrong attributions, values unchanged:** Titan's 0.22 and Iapetus's hemispheres are NASA fact-sheet figures, not
+  JPL's; the JPL satellite table no longer lists albedo (the archived copy is now cited); Pluto's haze depth is
+  Gladstone et al. 2016 alone; Venus's haze depth of 0.6 is a model choice, not Kawabata's measurement (they found
+  0.06 at low latitudes and 0.8 at the poles); dust and droplet sizes are radii, not widths.
+- **Saturn's D72 ringlet** had the Voyager radius under a Cassini citation. Moved to 71,560 km (Hedman et al. 2007).
+- **Left as it was, with the disagreement written down:** the inner edge of the C ring. Two authorities differ by
+  167 km (74,658 km in the NASA fact sheet, 74,491 km in the PDS table). The D ring fades into the C ring there, so
+  the edge is a matter of definition; 167 km is 0.2% of the width of the rings.
+- **Could not be checked** and now labelled "typed from memory" at the top of each file: the belt latitudes of the
+  giant planets, Mars dust and Venus haze scattering properties by colour, Triton's haze, the density-wave radii in
+  the rings, and anything attributed to Colwell et al. 2009 alone. None of these moves anything by a visible amount.
+- The Sun's limb-darkening table and the rotation periods added by hand (Himalia, Nereid, Nix, Hydra, Haumea) were
+  all confirmed.
+
+### Gate 1 (2026-12-22)
+
+**Decisions taken while closing the gate**
+
+- **The Sun has no map.** The pipeline had packed an artist's texture of the Sun. Drawn on the disc it looked like
+  marble, unlike any photograph of the Sun in ordinary light. It is removed from the pipeline and the edition; the
+  Sun is drawn with the measured limb darkening and a few generated sunspots, marked illustrative.
+- **In a world's shadow the view opens up.** Behind Saturn with the Sun hidden, the rings were correct but too dim
+  to see. In automatic exposure the view now brightens by up to six times when the camera is in a world's shadow
+  and nothing sunlit fills the view, as an eye would. "True sunlight" is unaffected.
+- **Pluto's colour toned down.** NASA's colour map is made from blue, red and near-infrared filters and came out
+  brick red. Beside the true-colour picture the New Horizons team published it was plainly wrong, so the recipe now
+  brings it to cream and brown (set by eye against that picture, and said so in the credits).
+- **Help** has a section on the Scenic look, the accuracy of rotation and of the scenic drawing, and the map and
+  star credits, generated from the edition's own manifest.
+
+**Checks**
+
+| Check | Result |
+|---|---|
+| Landmarks (maps the right way round) | 27 of 27 landmark-checked layers pass; 4 layers have no fixed features to test (clouds of Venus and Earth, Saturn's and Uranus's bands) and say so. In the running app, on the drawn picture: Mars, the Moon and Io landmarks land where they should (`full-maps.spec.js`). |
+| Stars | Sirius, Vega and Polaris within 0.05° of independently computed directions; on the drawn sky, the map's markers and the catalogue stars coincide. |
+| Rings | Ring strip: C inner edge +13 km, B inner +195 km, A inner −34 km, Encke Gap −14 km from the table. Profile: every gap and ringlet radius matches the PDS table (see the fact-check). |
+| Eclipses | Jupiter from Europa 81.6% lit, 12.17° (JPL: 81.6%, 12.17°). The double shadow on Jupiter in picture 05 is real: for 2026-12-22 12:00 to 13:00 UT, JPL Horizons puts Io and Europa between the Sun and Jupiter, 0.20 to 0.63 Jupiter radii from the centre line; the app's figures differ by at most 0.006 radii (`scripts/dev/check-shadow-transit.mjs`). |
+| Both editions open by double-click | Light: the built file passes the 14 from-disk tests. Full: all twelve pictures below were taken from `full-edition/SolarSystem.html` opened from disk. |
+| Size | Light edition 1,843,263 bytes (limit 3 MB). Full edition 88 files, 202,182,529 bytes = 192.8 MB (limit 400 MB); largest file 13.1 MB (limit 40 MB). |
+
+**Speed** (`scripts/dev/perf.mjs`, 2560×1440, vertical sync off, time running so every frame is redrawn). **This PC
+has a GTX 1080, not the RTX 3080 the brief names**; the 3080 is roughly twice as fast, so these are lower bounds.
+
+| View | Light, High | Full, High | Full, Low |
+|---|---|---|---|
+| Inner system | 458 | 448 | 463 |
+| Earth from 3 radii | 241 | 397 | 591 |
+| Moon from 3 radii | 422 | 491 | 481 |
+| Mars from 3 radii | 221 | 472 | 541 |
+| Jupiter from 4 radii | 380 | 377 | 417 |
+| Saturn from 8 radii | 380 | 403 | 419 |
+| Neptune from 4 radii | 443 | 485 | 470 |
+
+Frames per second. The target of 60 is met with room to spare (slowest view 221). The light edition is slower on
+Earth and Mars because it computes their surfaces instead of reading a map. **Not measured:** 30 frames a second on
+integrated graphics at Low; there is no such machine here. A GTX 1080 is roughly ten to fifteen times faster than
+common integrated graphics, which would put Low near 30 to 45 at this size: an estimate, not a result. When time is
+paused and nothing moves, nothing is redrawn (tested).
+
+**The twelve pictures** (`docs/screenshots/scenic/`, full edition, 1600×900, labels off) and the real photograph
+each was held against. I looked at every real picture in the browser; none was downloaded.
+
+| # | Picture | Real picture | Same | Different |
+|---|---|---|---|---|
+| 01 | Earth, day, over Africa | Apollo 17 "Blue Marble" (AS17-148-22727) | Framing, continents, thin blue limb with no halo, cloud brightness | Ours is a little greyer in the oceans; the clouds are one fixed pattern, not that day's; less of Antarctica shows |
+| 02 | Earth's night side, Sun behind | NASA's night-lights globe (SVS 5276, from VIIRS data: no single photograph of the whole night side exists) | Where the lights are, their warm colour | NASA's shows the land faintly, as by moonlight; ours is black between the lights, and adds the sunlit edge and twilight arc and the Sun's glare |
+| 03 | Moon, half lit | Full Moon from Earth (Commons, FullMoon2010) | Maria and rayed craters in the right places, grey tone | The real photo is a full Moon, so ours shows relief along the day-night line that the photo cannot |
+| 04 | Mars | Rosetta OSIRIS true colour, 2007 | Overall orange, dark markings, thin dusty edge | The real picture has white clouds at the edge and polar hazes; ours has none (no weather). Ours is slightly redder |
+| 05 | Jupiter with two moon shadows | Cassini, "A New Year for Jupiter and Io" (PIA02879) | Belt and zone colours, soft day-night line, a moon's round black shadow | Ours is brighter in the white zones; the Great Red Spot's place is not today's (marked illustrative) |
+| 06 | Saturn, rings lit | Cassini, Saturn at equinox, 2009 | Pale banded globe, the planet's shadow cutting the rings, the dark Cassini Division | The real picture is at equinox with the rings edge-on to the Sun and nearly dark; ours has them lit. Ours is paler, less golden |
+| 07 | Saturn from behind, Sun hidden | Cassini, "In Saturn's Shadow" (PIA08329) | Unlit side of the rings: dense B ring darkest, C ring and A ring glowing, thin bright F ring | The real picture has a bright thread of light round the whole edge of the planet, ring-light on the night side, and the huge faint E and G rings. None of those three is drawn. Ours is grey where the real rings are warm tan |
+| 08 | Titan | Cassini true colour | Featureless orange ball, blue haze at the edge | Ours is browner and shows more shading towards the night side |
+| 09 | Io | Galileo true colour | Yellow ground, dark volcanic spots, white patches, in the same places | The real picture is greener, with stronger orange and red rings round the volcanoes |
+| 10 | Pluto and Charon | New Horizons, "Pluto in True Color" | The heart, the dark region beside it, cream and brown colouring (after the correction above), grey Charon | The real picture is slightly yellower in the north; ours had to be set by eye |
+| 11 | Neptune | Voyager 2, recalibrated true colour (Irwin et al. 2024) | Pale blue-green, not the deep blue of the old pictures | The real picture has the Great Dark Spot of 1989 and white clouds; ours shows more banding |
+| 12 | The Sun | White-light photograph with sunspots (Commons, "Sun white") | White disc, darker towards the edge, a few small spots | Ours is slightly warmer; the spots are generated, not today's |
+
+**Known gaps carried forward** (also in the report): no bright edge of air round backlit gas giants and no faint
+outer rings; no weather on Mars; Earth's clouds are one fixed pattern; no bending of light in air.
+
+**Tests at the gate** (copied from the runs)
+
+| Run | Result |
+|---|---|
+| `npm test` in Chrome 159 | exit 0: six validation scripts all "ALL ... PASSED"; unit tests 100 pass, 0 fail; click-through tests 35 passed (4.8 min) |
+| Click-through tests in Edge 159 | 35 passed (5.0 min) |
+| Click-through tests in Playwright's Firefox | 35 passed (1.9 min) |
+| From-disk tests against the real `standalone/SolarSystem.html` | 14 passed |
+
+Three tests had to be made sturdier on the way, none because the app was wrong:
+
+- The exposure test waited a fixed second and a half for the view to adapt; on a busy machine that was too short.
+  It now waits for the exposure itself.
+- In Firefox the test server was sometimes refused by name ("localhost"); it is now addressed by number.
+- Two tests compared colours and map counts against fixed numbers that held in Chrome only; they now compare the
+  two sides of the map with each other, and start the app at Low quality before counting maps.
+- A page opened from disk hands its saved data to the browser a moment after writing it. Reloading within a second
+  or so can read the old copy (seen once in Edge): the "moons have moved" notice would then show a second time.
+  Nothing is lost, and the test now waits four seconds before that reload. Not fixed in the app.
+
+Installed Firefox 150 was not driven by the tests (Playwright uses its own Firefox build); it opens the app from
+disk, but its headless screenshot cannot capture the 3D view, so that browser is checked only by the Playwright
+build of the same engine.

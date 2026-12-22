@@ -2,6 +2,13 @@
 import { DATA_INFO } from '../../data/catalog.js';
 import { openModal } from '../modal.js';
 import { storyToolsHelpHtml } from '../storyTools.js';
+import { mapCreditsHtml } from '../mapCredits.js';
+import { getBody } from '../../sim/ephemeris.js';
+import { EDITION } from '../../edition.js';
+
+const EDITION_NOTE = EDITION === 'full'
+  ? 'This is the <b>full edition</b>: real maps of the planets and larger moons load as you approach them (at most three of the largest are kept in memory at once). <b>View ▾ → Venus: radar surface</b> swaps the clouds of Venus, which is what an eye sees, for the surface as the Magellan radar mapped it.'
+  : 'This is the <b>light edition</b>: one file with no images, where every surface is generated from the measured colour of the world. The <b>full edition</b> (the folder <code>full-edition</code>, opened with <code>Launch Solar System (Full).cmd</code> or its own <code>SolarSystem.html</code>) adds real maps of the planets and larger moons, and the Milky Way.';
 
 export function openHelp() {
   const fetched = (iso) => (iso ? iso.slice(0, 10) : 'unknown');
@@ -21,6 +28,18 @@ export function openHelp() {
           <li>The <b>eye</b> on each row of the object list hides that body (its marker, label and orbit) or custom object (with its path); hiding a planet also hides its moons. Group headers have show-all / hide-all eyes. A body is shown only if its category chip is on <i>and</i> it is not hidden individually. Hidden rows are dimmed and still searchable; the hidden set is saved with the scenario.</li>
           <li>Markers keep the bodies' size order at every zoom: the minimum on-screen radius is the marker size × (R / R<sub>Earth</sub>)<sup>0.3</sup> (between 0.45× and 3×), so the Sun is largest, Jupiter about twice Earth, and asteroids stay small dots.</li>
           <li>The chevrons at the edges of the object list and the inspector collapse them to a thin strip (keys <kbd>O</kbd> and <kbd>I</kbd>); the view widens to fill.</li>
+        </ul>
+      </section>
+      <section>
+        <h3>The Scenic look</h3>
+        <ul>
+          <li><b>Scenic / Chart</b> (top right) switches between two ways of drawing the same Solar System. <b>Chart</b> is the planning view: enlarged markers, orbit lines, grids. <b>Scenic</b> shows what is there: every world at its true size, turning on its real axis, lit only by the Sun, against the real stars. Positions, dates, ships and routes are the same in both.</li>
+          <li>In Scenic the orbit lines, grid, belt cloud, asteroids and comets start switched off; the chips above the view turn them back on (each look remembers its own settings). A world too far away to show a disc is a point of light of the right brightness and colour; its label still finds it.</li>
+          <li><b>Shadows are real</b>: moons cross their planets as dark spots at the right times, planets and moons eclipse each other, Saturn shadows its rings and the rings shadow Saturn. The rings are drawn from their measured brightness and transparency (the Cassini Division and Encke Gap are where they belong), look different from the lit and the unlit side, and glow when the Sun is behind them.</li>
+          <li><b>Brightness</b>: the view is exposed for what you are looking at, as an eye or a camera would be, so Neptune is as easy to see as Earth, and the stars fade when a sunlit world or the Sun fills the view. <b>View ▾ → True sunlight</b> fixes the exposure at the Earth value instead: Saturn is then about 90 times dimmer than Earth and Neptune about 900 times, which is true, and nearly black on a screen.</li>
+          <li><b>View ▾ → Scenic quality</b>: Automatic picks Low, Medium or High from your graphics card and steps down if the view becomes slow. The view is redrawn only when something changes, so a still picture costs nothing.</li>
+          <li><b>What is real and what is not</b>: sizes, positions, rotation, lighting, shadows, the stars and (in the full edition) the maps of photographed worlds are real. Where nobody has seen a surface, or a map has gaps, the app draws a plausible one and says so: select the world and the inspector shows an <span class="badge badge-warn">Illustrative</span> badge with the reason. Clouds are one fixed pattern, the Sun's spots are generated, and so are the parts of Pluto and Charon that no spacecraft saw and the whole surface of every world that has no map (the moons of Uranus, most asteroids and comets).</li>
+          <li>${EDITION_NOTE}</li>
         </ul>
       </section>
       <section>
@@ -84,6 +103,8 @@ export function openHelp() {
           <li><b>Moon</b>: truncated Meeus series, ~0.02° (≈150 km).</li>
           <li><b>Small bodies</b>: SBDB osculating elements at their epoch, propagated as unperturbed Kepler orbits. Accurate for a few decades around the epoch for main-belt asteroids; comets and NEOs drift quickly (planetary perturbations and outgassing ignored).</li>
           <li><b>Moons</b>: a long-term mean orbit for each moon (a slowly turning ellipse in a slowly turning plane), fitted to JPL Horizons over 1900–2300, or as far as Horizons goes (Saturn's moons to 2250; Neptune's, Pluto's and Himalia to 2199). The 22 moons that keep one face to their planet take their position along the orbit from their IAU rotation model, so they stay locked at any date. Error as seen from the planet: typically under 0.2°, at worst 0.6° for the locked moons; Himalia and Nereid about 1° (Nereid briefly up to 12° as it whips through its closest approach), Hyperion 2–4° (it is in resonance with Titan). Outside the fitted years the orbits keep turning at the fitted rates and stay locked, but nothing checks them there. The Moon keeps its own series (above).</li>
+          <li><b>Rotation and tilt</b>: every planet, the Moon and the larger moons turn on the axis and at the rate of the IAU 2015 rotation models (NASA's <code>pck00011</code> file); Earth uses precession and sidereal time. Checked against JPL Horizons: the point directly under the Sun is within 0.11° on Mars, Jupiter, Saturn, Uranus and the Moon. Longitudes are east-positive, latitudes measured from the centre. The spin of Uranus and Neptune is known only well enough that longitudes drift over decades (their cloud features move anyway). Small bodies without a rotation model spin about a guessed axis and are marked.</li>
+          <li><b>Scenic look</b>: sunlight falls off with the square of distance, and eclipses are computed from the true sizes of the Sun's disc and the shadowing body (full shadow and partial shadow). Air glow is a single-scattering model: the blue limb, red twilight and the butterscotch haze of Mars come from published gas and dust properties, but light is not bent, so a setting Sun is not flattened and an eclipsed Moon comes out too dark. Stars are the 9,096 stars of the Yale Bright Star Catalogue at their year-2000 positions (the fastest, Arcturus, has moved 0.12° by 2187).</li>
           <li><b>Ballistic legs</b>: integrated in the gravity of the Sun and the 8 planets (Earth + Moon as one body at their barycentre), targeted to reach the destination at the arrival time, with patched-conic endpoints: the departure and arrival planets' gravity is switched off inside their sphere of influence (ramping back to full strength at 2 SOI radii), and the departure / capture burns are computed from the hyperbolic excess speed for a circular parking orbit. The two-body Lambert arc is shown while the N-body solution computes (typically well under a second) and if targeting fails (a yellow note says so). Moons and small bodies do not perturb trajectories.</li>
           <li><b>Flybys</b> are patched conics: the heliocentric path is continuous in position but kinks in velocity at the flyby; the hyperbola inside the planet's sphere of influence is not modelled in detail.</li>
           <li><b>Torch legs</b> (command mode, “Torch” leg profile): constant thrust in two phases (burn, flip, burn) from the ship's real position and velocity to the moving target, solved without gravity and then refined by shooting through the gravity of the Sun and the 8 planets (the departure and arrival planets' pull is switched off near them, as for ballistic legs). Below ~0.003 g the refinement may not converge; the gravity-free solution is then shown and flagged.</li>
@@ -103,6 +124,11 @@ export function openHelp() {
         <p>Ephemeris data: NASA/JPL Solar System Dynamics — <a href="https://ssd.jpl.nasa.gov/planets/approx_pos.html" target="_blank" rel="noopener">Standish approximate planetary positions</a>,
         <a href="https://ssd.jpl.nasa.gov/tools/sbdb_lookup.html" target="_blank" rel="noopener">Small-Body Database</a> (${DATA_INFO.smallBodyCount} bodies, fetched ${fetched(DATA_INFO.smallBodiesFetchedAt)}) and
         <a href="https://ssd.jpl.nasa.gov/horizons/" target="_blank" rel="noopener">Horizons</a> (${DATA_INFO.moonCount} moons, fetched ${fetched(DATA_INFO.moonsFetchedAt)}). Lunar series after J. Meeus, <i>Astronomical Algorithms</i>. Rendering: three.js. All data is bundled; the app works offline.</p>
+        <p>Rotation models: NASA NAIF planetary constants kernel <code>pck00011.tpc</code> (IAU Working Group on Cartographic Coordinates and Rotational Elements, 2015). Stars: Hoffleit &amp; Warren, <i>The Bright Star Catalogue</i>, 5th revised edition (1991), public domain.</p>
+      </section>
+      <section>
+        <h3>Maps &amp; picture credits</h3>
+        ${mapCreditsHtml((id) => getBody(id)?.name ?? id)}
       </section>
     </div>`,
   });

@@ -35,13 +35,15 @@ export default defineConfig({
     acceptDownloads: true,
   },
   projects: [
-    { name: 'dev', testIgnore: FULL_ONLY, metadata: { appUrl: `http://localhost:${PORT}/`, edition: 'light' } },
+    { name: 'dev', testIgnore: FULL_ONLY, metadata: { appUrl: `http://127.0.0.1:${PORT}/`, edition: 'light' } },
     { name: 'file', testIgnore: FULL_ONLY, metadata: { appUrl: pathToFileURL(lightFile).href, edition: 'light' } },
     { name: 'full', testMatch: FULL_ONLY, metadata: { appUrl: pathToFileURL(fullFile).href, edition: 'full' } },
   ],
   webServer: {
-    command: `npx vite --port ${PORT} --strictPort`,
-    url: `http://localhost:${PORT}/`,
+    // bound to 127.0.0.1 by number: with the name "localhost" Firefox sometimes tried the other address family and
+    // was refused
+    command: `npx vite --port ${PORT} --strictPort --host 127.0.0.1`,
+    url: `http://127.0.0.1:${PORT}/`,
     reuseExistingServer: true,
     timeout: 60_000,
   },

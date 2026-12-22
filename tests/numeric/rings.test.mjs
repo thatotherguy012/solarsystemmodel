@@ -45,7 +45,7 @@ test('the profile covers D ring to F ring and is empty outside', () => {
 
 test('ring boundaries are at the brief\'s radii within 100 km', () => {
   // D ring 66,900 - 74,510: there, and very faint
-  assert.ok(meanTau(67000, 74400) > 0 && Math.max(...[67630, 71710, 73270].map(tau)) < 0.01, 'D ring is faint');
+  assert.ok(meanTau(67000, 74400) > 0 && Math.max(...[67630, 71560, 73270].map(tau)) < 0.01, 'D ring is faint');
   // C ring 74,658 - 92,000: its inner edge is a short ramp (published values 74,491 and 74,658)
   near(crossing(73500, 76000, 0.02), 74658, 100, 'C ring inner edge');
   // B ring 92,000 - 117,580
@@ -137,7 +137,7 @@ test('colour and scattering properties: B ring bright and reddish, C ring and Ca
   const redness = (p) => p.albedo[0] / p.albedo[2];
   assert.ok(redness(b) > 1.4 && redness(b) > redness(c) + 0.2 && redness(b) > redness(cd) + 0.2, 'B redder than C and the Cassini Division');
   // dust: the F and D rings are dust, the main rings only a few per cent
-  assert.ok(ringProfileAt(140220).dust > 0.7 && ringProfileAt(71710).dust === 1);
+  assert.ok(ringProfileAt(140220).dust > 0.7 && ringProfileAt(71560).dust === 1);
   for (const p of [a, b, c, cd]) assert.ok(p.dust > 0 && p.dust < 0.15);
   assert.equal(b.wake, 1);
   assert.equal(c.wake, 0);

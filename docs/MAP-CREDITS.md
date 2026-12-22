@@ -9,7 +9,7 @@ The full edition of the Solar System Model draws worlds with real maps. Every ma
 Maps and data courtesy of:
 
 - **NASA/JHUAPL/Carnegie Institution of Washington/USGS** (Mercury)
-- **Solar System Scope, CC BY 4.0** (Venus, Earth, Jupiter, Saturn, Uranus, Neptune, Sun)
+- **Solar System Scope, CC BY 4.0** (Venus, Earth, Jupiter, Saturn, Uranus, Neptune)
 - **NASA/JPL/USGS (Magellan radar)** (Venus)
 - **NASA Earth Observatory (Blue Marble Next Generation, R. Stöckli)** (Earth)
 - **NASA Earth Observatory (Black Marble 2016, Suomi NPP VIIRS)** (Earth)
@@ -33,7 +33,6 @@ A map marked **illustrative** is invented, frozen in time or recoloured by judge
 
 | Map | Sizes | Illustrative | What is not real |
 |---|---|---|---|
-| Sun: surface colour | 2K, 4K | **yes** | An artist's texture of the Sun's surface: the granulation and active regions are not those of any real date. |
 | Mercury: surface colour | 2K, 4K, 8K | no | Colour muted from an enhanced three-filter mosaic (1000/750/430 nm): Mercury is really a nearly uniform grey-brown. |
 | Venus: surface colour | 2K, 4K | **yes** | The cloud tops, which is what the eye sees. The pattern is one frozen, artist-tuned moment: the real clouds circle the planet in about four days. |
 | Venus: radar surface | 2K, 4K, 8K | no | The surface as radar sees it through the clouds: brightness is radar roughness, not visible light, and the orange colour is a convention taken from the Venera landers' pictures. Gaps in Magellan's coverage were filled by the USGS with older, coarser radar data. |
@@ -61,7 +60,7 @@ A map marked **illustrative** is invented, frozen in time or recoloured by judge
 | Uranus: surface colour | 2K | **yes** | Uranus's smooth blue-green haze as an artist-tuned texture: the faint banding is generic, not the weather of any date. |
 | Neptune: surface colour | 2K | **yes** | Recoloured: Neptune is really a pale blue close to Uranus, not the deep blue of the enhanced Voyager pictures, and the exact shade here is a judgement. The cloud features, including the Great Dark Spot, are Voyager 2's from 1989; that spot has since vanished. |
 | Triton: surface colour | 2K, 4K, 8K | no | Voyager 2 saw only part of Triton, in 1989: 33% of the globe (the northern lands, then in polar night) was never imaged and is shown as a smooth, featureless fill, not data. Colour is muted from an enhanced filter combination. |
-| Pluto: surface colour | 2K, 4K, 8K | no | New Horizons flew past once, in 2015. The side that faced it (around 180° E) is sharp; the opposite side was only seen from far away and is blurred; 22% of the globe, in the far south, was in darkness and is shown as a smooth fill, not data. Colour is from blue, red and near-infrared filters: close to, not exactly, what the eye would see. |
+| Pluto: surface colour | 2K, 4K, 8K | no | New Horizons flew past once, in 2015. The side that faced it (around 180° E) is sharp; the opposite side was only seen from far away and is blurred; 22% of the globe, in the far south, was in darkness and is shown as a smooth fill, not data. Colour is from blue, red and near-infrared filters, toned down by eye to resemble the published true-colour picture: close to, not exactly, what the eye would see. |
 | Charon: surface colour | 2K, 4K, 8K | no | Greyscale (Charon is nearly colourless; its reddish north polar cap is shown only as a darker area). 27% of the globe, in the far south, was in darkness in 2015 and is shown as a smooth fill, not data; the side away from Pluto is blurred. |
 | Ceres: surface colour | 2K, 4K | no | Greyscale Dawn mosaic (Ceres is a nearly colourless dark grey). The photographs' own shadows are part of the picture, so relief looks lit from one side whatever the story date. |
 | Vesta: surface colour | 2K, 4K, 8K | no | Greyscale Dawn mosaic. The far north (beyond about 60° N) was in winter darkness during mapping and is nearly black in the map: that is the photograph's own shadow, not the surface. Everywhere, the photographs' shadows are part of the picture. |
@@ -520,7 +519,7 @@ Terms were read on the publishers' own sites on 2026-12-22; the summaries under 
   - detail: the greyscale mosaic resized from 24888 x 12444 to 8192 x 4096
   - colour: the colour map enlarged from 5926 x 2963 and combined with it (each pixel keeps the colour map's hue and takes the mosaic's brightness)
   - shifted in longitude so that 0° is at the centre (both sources run 0..360° east)
-  - colour slightly muted (to 80%): the colour map uses blue, red and near-infrared filters
+  - colour brought towards the true-colour picture published by the New Horizons team (saturation to 40%, hue turned from red towards brown, set by eye): the colour map uses blue, red and near-infrared filters, which exaggerates red
   - gap fill: 22% of the globe (the far south, in polar night in 2015) was never imaged and is shown as a smooth, featureless continuation
   - saved as JPEG at 2048 x 1024, 4096 x 2048, 8192 x 4096
 - **Longitude system** (Pluto: surface colour): USGS GeoTIFF: planetocentric latitude, east-positive longitude, IAU body-fixed frame (the frame NAIF pck00011 describes); the longitude range is read from the file's own georeference. Pluto: the New Horizons / IAU 2015 convention (north by the right-hand rule, east-positive, 0° at the sub-Charon meridian), the same as pck00011. Left edge of the source: -0.002°, read from the GeoTIFF georeference (-0.00° to 360.00°).
@@ -538,7 +537,7 @@ Terms were read on the publishers' own sites on 2026-12-22; the summaries under 
   - detail: the greyscale mosaic resized from 24888 x 12444 to 8192 x 4096
   - colour: the colour map enlarged from 5926 x 2963 and combined with it (each pixel keeps the colour map's hue and takes the mosaic's brightness)
   - shifted in longitude so that 0° is at the centre (both sources run 0..360° east)
-  - colour slightly muted (to 80%): the colour map uses blue, red and near-infrared filters
+  - colour brought towards the true-colour picture published by the New Horizons team (saturation to 40%, hue turned from red towards brown, set by eye): the colour map uses blue, red and near-infrared filters, which exaggerates red
   - gap fill: 22% of the globe (the far south, in polar night in 2015) was never imaged and is shown as a smooth, featureless continuation
   - saved as JPEG at 2048 x 1024, 4096 x 2048, 8192 x 4096
 - **Longitude system** (Pluto: surface colour): USGS GeoTIFF: planetocentric latitude, east-positive longitude, IAU body-fixed frame (the frame NAIF pck00011 describes); the longitude range is read from the file's own georeference. Pluto: the New Horizons / IAU 2015 convention (north by the right-hand rule, east-positive, 0° at the sub-Charon meridian), the same as pck00011. Left edge of the source: -0.002°, read from the GeoTIFF georeference (-0.00° to 360.00°).
@@ -589,21 +588,6 @@ Terms were read on the publishers' own sites on 2026-12-22; the summaries under 
   - longitude already centred on 0°: not shifted
   - saved as JPEG at 2048 x 1024, 4096 x 2048, 8192 x 4096
 - **Longitude system** (Vesta: surface colour): USGS GeoTIFF: planetocentric latitude, east-positive longitude, IAU body-fixed frame (the frame NAIF pck00011 describes); the longitude range is read from the file's own georeference. Vesta: the "Claudia double-prime" system adopted by the IAU (W0 = 285.39° in pck00011), which is 150° east of the Dawn team's own "Claudia" system; this mosaic is in the IAU system (the Gazetteer's coordinates match it). Left edge of the source: -180°, read from the GeoTIFF georeference (-180.00° to 180.00°).
-
-### Sun (the "8K" download, which is 4096 x 2048)
-
-- **Used for:** Sun: surface colour
-- **Creator:** Solar System Scope (INOVE)
-- **Address:** https://www.solarsystemscope.com/textures/
-- **File:** https://www.solarsystemscope.com/textures/download/8k_sun.jpg (3.7 MB, 4096 x 2048 pixels)
-- **Licence or terms:** Creative Commons Attribution 4.0 International (CC BY 4.0), as stated on solarsystemscope.com/textures. https://creativecommons.org/licenses/by/4.0/
-- **Credit line:** Solar System Scope, CC BY 4.0
-- **Retrieved:** 2026-12-22
-- **What was changed** (Sun: surface colour):
-  - kept at its own size, 4096 x 2048
-  - longitude already centred on 0°: not shifted
-  - saved as JPEG at 2048 x 1024, 4096 x 2048
-- **Longitude system** (Sun: surface colour): No fixed features: orientation is not meaningful. Left edge of the source: -180°, stated by the publisher.
 
 ### Deep Star Maps 2020: Milky Way background without stars, celestial coordinates (milkyway_2020_8k.exr)
 
@@ -762,10 +746,10 @@ Measurements are differences on the processed map: brightness on a 0 to 255 scal
 | Triton: surface colour | Doro Macula is a dark spot (1583) | 27.5°S 31.7°E (r 0.8°) | 25.4 | 13 | 0.4350 | found |
 | Triton: surface colour | Namazu Macula is a dark spot (4125) | 25.5°S 14.0°E (r 0.8°) | 16.9 | 9 | 3.01 | found |
 | Triton: surface colour | **PASS** | | | | | mirrored: rejected by "Namazu Macula is a dark spot"; turned 180°: rejected by "Doro Macula is a dark spot"; mirrored and turned: rejected by "Viviane Macula is a dark spot"; upside down: rejected by "Viviane Macula is a dark spot" |
-| Pluto: surface colour | Sputnik Planitia is brighter than Belton Regio (15669) | 19.5°N 178.7°E vs 9.2°S 91.4°E | 120.5 | 45 | 98.7 | found |
-| Pluto: surface colour | Sputnik Planitia's western shore: ice to the east, dark highlands to the west (15669) | 10.0°N 172.0°E vs 5.0°N 150.0°E | 108.5 | 55 | 93.5 | found |
-| Pluto: surface colour | Oort crater rim (15961) | 7.9°N 92.1°E (r 2.97°) | 48.2 | 25 | 4.37 | found |
-| Pluto: surface colour | Elliot crater has a bright floor (15681) | 12.0°N 138.9°E (r 1.62°) | 35.6 | 18 | 2.43 | found |
+| Pluto: surface colour | Sputnik Planitia is brighter than Belton Regio (15669) | 19.5°N 178.7°E vs 9.2°S 91.4°E | 116.7 | 45 | 96.2 | found |
+| Pluto: surface colour | Sputnik Planitia's western shore: ice to the east, dark highlands to the west (15669) | 10.0°N 172.0°E vs 5.0°N 150.0°E | 104.9 | 55 | 89.5 | found |
+| Pluto: surface colour | Oort crater rim (15961) | 7.9°N 92.1°E (r 2.97°) | 47.1 | 25 | 4.46 | found |
+| Pluto: surface colour | Elliot crater has a bright floor (15681) | 12.0°N 138.9°E (r 1.62°) | 34.2 | 18 | 2.70 | found |
 | Pluto: surface colour | **PASS** | | | | | mirrored: rejected by "Sputnik Planitia's western shore: ice to the east, dark highlands to the west"; turned 180°: rejected by "Sputnik Planitia's western shore: ice to the east, dark highlands to the west"; mirrored and turned: rejected by "Sputnik Planitia's western shore: ice to the east, dark highlands to the west"; upside down: rejected by "Oort crater rim" |
 | Charon: surface colour | Kubrick Mons is a dark mountain in a moat (15736) | 3.6°N 30.8°E (r 1.32°) | 62.2 | 30 | 7.41 | found |
 | Charon: surface colour | Butler Mons is bright (15735) | 9.5°S 38.7°E (r 3°) | 24.7 | 12 | -2.60 | found |
@@ -786,7 +770,6 @@ Measurements are differences on the processed map: brightness on a 0 to 255 scal
 
 Maps with nothing fixed to test, or only part of the test:
 
-- **Sun: surface colour:** An illustrative texture with no fixed features: there is no right or wrong orientation.
 - **Venus: surface colour:** Cloud tops only: the clouds circle Venus in about four days, so nothing has a fixed longitude. Used as published.
 - **Earth: clouds:** One frozen cloud pattern, marked illustrative: clouds have no fixed place. Used as published (Greenwich at the centre, north up).
 - **Jupiter: surface colour:** Nothing on Jupiter is fixed in longitude, so "turned by 180 degrees" has no meaning. What can be checked: the Great Red Spot is in the SOUTH (near 20° S; the published map shows it at 310° E), and the turbulent wake lies WEST of it, as in every north-up picture that is not mirrored.

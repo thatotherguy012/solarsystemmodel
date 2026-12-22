@@ -37,6 +37,12 @@
 //
 // Anything drawn from `procedural` or `lumpy` is invented and must be marked "illustrative" in the inspector:
 // surfaceProvenance() says exactly what is invented for a given body and why.
+// FACT-CHECK, 2026-12-22 (docs/BUILD-LOG.md, Gate 1). Checked against the sources named in each entry: all 45 albedos
+// (four entries were corrected then: Makemake, and the attributions for Titan, Iapetus and the satellite table) and
+// every citation. NOT CHECKED, typed from memory and to be read as plausible rather than sourced: the belt latitudes
+// in `bands` for the four giant planets; the comet, trojan and centaur default albedos; every `terminator`, `lunar`,
+// `surge` and `limbDarken` value and every tint (those are set by eye against photographs).
+//
 import { bodyRadiiKm } from '../astro/rotation.js';
 
 export const DEFAULT_SURFACE = {
@@ -79,7 +85,7 @@ export const TYPE_SURFACES = {
 };
 
 const FACT = 'NASA planetary fact sheet (geometric albedo)';
-const SATS = 'JPL SSD planetary satellite physical parameters (geometric albedo)';
+const SATS = 'JPL SSD planetary satellite physical parameters, geometric albedo column as archived 2021-01-02 (web.archive.org/web/20210102123409/https://ssd.jpl.nasa.gov/?sat_phys_par); the live page no longer lists albedo';
 
 /**
  * Per-body records. Only what differs from the type default is listed.
@@ -99,7 +105,7 @@ export const SURFACES = {
     airTau: [0.08, 0.13, 0.25], twilight: [0.45, 0.55, 0.8],
     source: `${FACT}; twilight to a solar depression of 6 degrees (civil twilight); Rayleigh optical depths from Bucholtz 1995` },
   moon: { albedo: 0.12, terminator: 0.015, lunar: 1, surge: 0.5, procedural: 'rock', craters: 1, mottle: 1, tint: '#a8a49c',
-    source: `${FACT}; lunar-Lambert shading and opposition surge of about 40 percent inside 5 degrees (Buratti et al. 1996, Clementine)` },
+    source: `${FACT}; lunar-Lambert shading and opposition surge of more than 40 percent between phase angles of 4 and 0 degrees (Buratti et al. 1996, Clementine)` },
   mars: { albedo: 0.17, terminator: 0.045, lunar: 0.4, surge: 0.15, procedural: 'rock', craters: 0.45, mottle: 0.9, caps: 9, tint: '#bd6c46',
     // dust optical depth about 0.3 to 0.5 in clear seasons, a little stronger in the blue
     airTau: [0.2, 0.25, 0.32], twilight: [0.6, 0.5, 0.42],
@@ -130,8 +136,8 @@ export const SURFACES = {
     source: 'albedo 0.96 from the 2010 occultation (Sicardy et al. 2011, Nature 478); neutral, frost-covered. No image exists' },
   haumea: { albedo: 0.51, lunar: 0.4, surge: 0.25, procedural: 'ice', tint: '#e1dfda', craters: 0.2, mottle: 0.5, lineae: 0.2,
     source: 'albedo 0.51 from the 2017 occultation (Ortiz et al. 2017, Nature 550); water-ice surface. No image exists' },
-  makemake: { albedo: 0.82, lunar: 0.3, surge: 0.2, procedural: 'ice', tint: '#dcc3ae', craters: 0.1, mottle: 0.6, lineae: 0.1,
-    source: 'albedo about 0.8 from the 2011 occultation (Ortiz et al. 2012, Nature 491); reddish methane frost. No image exists' },
+  makemake: { albedo: 0.77, lunar: 0.3, surge: 0.2, procedural: 'ice', tint: '#dcc3ae', craters: 0.1, mottle: 0.6, lineae: 0.1,
+    source: 'albedo 0.77 +/- 0.03 from the 2011 occultation (Ortiz et al. 2012, Nature 491, 566; Brown 2013 derives 0.81 from the same event); reddish methane frost. No image exists' },
   gonggong: { albedo: 0.14, lunar: 0.7, procedural: 'ice', tint: '#a06a56', craters: 0.5, mottle: 0.7, lineae: 0.1,
     source: 'albedo 0.14 (Kiss et al. 2019, Icarus 334); one of the reddest large bodies. No image exists' },
   quaoar: { albedo: 0.11, lunar: 0.7, procedural: 'ice', tint: '#a58068', craters: 0.5, mottle: 0.7, lineae: 0.1,
@@ -164,11 +170,11 @@ export const SURFACES = {
   dione: { albedo: 0.998, lunar: 0.3, surge: 0.2, procedural: 'ice', tint: '#d2cfc8', craters: 0.9, mottle: 0.5, lineae: 0.35, source: `${SATS}; bright ice cliffs on the trailing side (Cassini ISS)` },
   rhea: { albedo: 0.949, lunar: 0.3, surge: 0.2, procedural: 'ice', tint: '#cdcac3', craters: 1.2, mottle: 0.3, lineae: 0.1, source: SATS },
   titan: { albedo: 0.22, terminator: 0.25, lunar: 0, surge: 0, limbDarken: 0.3, procedural: 'haze', tint: '#d79a54', detail: 0.4,
-    source: `${SATS}; a haze hundreds of kilometres deep: no surface is visible and the terminator is very soft (Voyager, Cassini ISS)` },
+    source: 'NASA Saturnian Satellite Fact Sheet (0.22; the archived JPL table gives 0.2); a haze hundreds of kilometres deep: no surface is visible and the terminator is very soft (Voyager, Cassini ISS)' },
   hyperion: { albedo: 0.3, lunar: 0.8, procedural: 'rock', tint: '#b8a58c', craters: 1.6, mottle: 0.3, source: `${SATS}; sponge-like, deeply pitted (Cassini ISS)` },
   iapetus: { albedo: 0.3, lunar: 0.6, procedural: 'ice', tint: '#cfc6b4', craters: 1.1, mottle: 0.3, lineae: 0,
     dichotomy: { lonE: 270, lat: 0, bright: 1.45, dark: 0.16 },
-    source: `${SATS}; leading hemisphere (centred near 270 E) as dark as coal, trailing hemisphere bright ice (Cassini ISS)` },
+    source: 'NASA Saturnian Satellite Fact Sheet gives 0.05 / 0.5 for the dark and bright hemispheres; 0.3 is a working mean chosen so that the two factors above reproduce them (0.048 and 0.435), not a published value. Leading hemisphere (centred near 270 E) as dark as coal, trailing hemisphere bright ice (Cassini ISS)' },
   phoebe: { albedo: 0.081, lunar: 1, procedural: 'rock', tint: '#6f6a64', craters: 1.4, mottle: 0.3, source: SATS },
 
   // ---- Uranus's moons (Voyager 2 saw only their southern halves)

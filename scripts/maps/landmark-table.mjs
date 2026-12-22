@@ -24,7 +24,6 @@
 
 export const LANDMARKS = {
   // ---------------------------------------------------------------------------------- nothing fixed to test
-  'sun.color': { explain: 'An illustrative texture with no fixed features: there is no right or wrong orientation.' },
   'venus.color': { explain: 'Cloud tops only: the clouds circle Venus in about four days, so nothing has a fixed longitude. Used as published.' },
   'earth.clouds': { explain: 'One frozen cloud pattern, marked illustrative: clouds have no fixed place. Used as published (Greenwich at the centre, north up).' },
   'saturn.color': { explain: 'Saturn\'s bands look the same at every longitude and almost the same north and south, and nothing is fixed in longitude: no landmark exists. Used as published (north up).' },

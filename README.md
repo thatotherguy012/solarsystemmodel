@@ -29,11 +29,36 @@ and **Scenario ▾ → Import** to bring a scenario into another browser or comp
 
 After changing the code, regenerate the file with `npm run build:standalone`.
 
+### Two editions
+
+| | Light edition | Full edition |
+|---|---|---|
+| What it is | one file, `standalone/SolarSystem.html`, no images (at most 3 MB) | a folder, `full-edition/`, holding `SolarSystem.html` and a `maps/` folder (at most 400 MB, no file over 40 MB) |
+| Open it with | `Launch Solar System.cmd`, or double-click the file | `Launch Solar System (Full).cmd`, or double-click `full-edition/SolarSystem.html` |
+| Surfaces | generated from each world's measured colour | real maps of the planets and larger moons, city lights, clouds, Saturn's rings, the Milky Way |
+| In this repository | yes | **no**: the maps are large and not ours to redistribute here, so the folder is built on your own computer |
+
+Both run from disk with no server and no internet, both keep the same saved scenarios (in the same browser), and
+everything except the pictures is identical. To build the full edition once (needs Node.js, about 5.3 GB of downloads
+and 7 GB of free disk; the downloads are kept in `map-sources/` so a second run is quick):
+
+```bash
+npm install
+npm run maps         # download the source maps, check each is the right way round, prepare 2K/4K/8K levels
+npm run build:full   # pack them and build full-edition/
+```
+
+Where every map comes from, its licence and what was changed is listed in [docs/MAP-CREDITS.md](docs/MAP-CREDITS.md)
+and in the app under **Help → Maps & picture credits**.
+
 ## Features
 
 - **Accurate ephemeris** in the heliocentric ecliptic J2000 frame for any date (planets valid 3000 BC – 3000 AD):
   the Sun, 8 planets, the Moon, 28 major moons, 9 dwarf planets, 30 main-belt asteroids, 4 Jupiter trojans,
   14 near-Earth objects, 4 centaurs and 12 comets.
+- **Two looks, one model**: **Chart** for planning (enlarged markers, orbit lines, grids) and **Scenic** for seeing
+  (every world at its true size, turning on its real axis and tilt, lit only by the Sun, with real shadows, eclipses,
+  Saturn's rings, air glow, the Sun's glare and the real stars). The switch is at the top right.
 - **Seamless zoom** from the Kuiper belt down to a station in low orbit. The camera centres on the selected
   object and follows it through time; bodies keep a minimum on-screen size scaled to their real size (the Sun is
   always the largest marker, Jupiter about twice Earth, asteroids small dots), adjustable or true scale.
@@ -96,9 +121,20 @@ Requires Node.js 20.19+ or 22.12+ (developed with Node 22).
 npm install          # install three.js and Vite
 npm run dev          # start the dev server (http://localhost:5173)
 npm run build        # production build into dist/ (works from any sub-path)
-npm run build:standalone  # single-file build into standalone/SolarSystem.html (runs from disk)
+npm run build:standalone  # light edition: single-file build into standalone/SolarSystem.html (runs from disk)
+npm run maps         # full edition, step 1: download and prepare the maps into map-sources/ (git-ignored)
+npm run build:full   # full edition, step 2: pack the maps and build full-edition/ (git-ignored)
+npm run dev:full     # dev server showing the full edition (serves full-edition/maps/)
 npm run preview      # serve the production build locally
-npm run validate     # numeric checks: astrodynamics core (vs JPL Horizons), N-body, torch maneuvers, launch windows
+npm test             # everything: the numeric checks, the unit tests and the click-through tests (Playwright)
+npm run test:numeric # unit tests (node --test tests/numeric/)
+npm run test:e2e     # click-through tests in a real browser, from the dev server and from disk
+npm run validate     # numeric checks: astrodynamics core (vs JPL Horizons), N-body, torch maneuvers, launch windows,
+                     # rotation (vs Horizons sub-solar points) and moons (vs Horizons positions)
+npm run validate:rotation  # only the rotation checks
+npm run validate:moons     # only the moon-position checks
+npm run fetch-rotation     # re-download the IAU rotation models (NAIF pck00011.tpc) into src/data/rotation.json
+npm run fetch-stars        # re-download the Yale Bright Star Catalogue into src/data/stars.json
 npm run validate:nbody     # only the N-body checks (integrator, targeting, flybys, parking orbits, gravity audit)
 npm run validate:maneuver  # only the constant-thrust rendezvous / intercept checks
 npm run validate:porkchop  # only the launch-window (porkchop) checks
@@ -106,7 +142,8 @@ npm run fetch-data   # re-download small-body (SBDB) and moon (Horizons) data in
 npm run fetch-belt   # re-download the asteroid-belt cloud (SBDB query: every asteroid with H < 13) into src/data/belt.json
 ```
 
-`npm run fetch-data` and `npm run fetch-belt` need network access; the app itself never does.
+The `fetch-*` scripts and `npm run maps` need network access; the app itself never does. The click-through tests
+use Chrome by default; `SSM_BROWSER=msedge` or `SSM_BROWSER=firefox` runs them in another browser.
 
 ## Using the app
 
@@ -138,6 +175,30 @@ npm run fetch-belt   # re-download the asteroid-belt cloud (SBDB query: every as
 - The chevron in the header of the object list or the inspector (or the keys **O** / **I**) collapses it to a thin
   strip; click the strip to bring it back. The 3D view widens to fill, and the layout is saved with the scenario.
 - The search box filters the object list; **Enter** focuses the first match.
+
+### The Scenic look
+
+**Scenic / Chart** at the top right switches between two ways of drawing the same Solar System. Positions, dates,
+ships and routes are identical in both; only the drawing changes.
+
+- **Chart** is the planning view the tool has always had: enlarged markers, orbit lines, grids.
+- **Scenic** shows what is there. Every world is its true size and turns on its real axis, so the right side faces
+  you on any date. The only light is the Sun's. Orbit lines, the grid, the belt cloud, asteroids and comets start
+  switched off; the chips above the view bring them back, and each look remembers its own settings. A world too far
+  away to show a disc is a point of light of the right brightness and colour.
+- **Shadows and eclipses are real**: moons cross their planets as dark spots at the right times, Saturn shadows its
+  rings and the rings shadow Saturn. The rings come from their measured brightness and transparency, with the Cassini
+  Division and Encke Gap in the right places; they look different from the lit and unlit sides and glow when backlit.
+- **Air**: Earth's blue limb and red twilight, the butterscotch haze of Mars, the orange murk of Titan, the thick
+  cloud deck of Venus and the thin haze of Pluto come from one scattering model with each world's own numbers.
+- **Brightness**: the view is exposed for whatever you look at, the way an eye adapts, so Neptune is as easy to see
+  as Earth and stars fade when something bright fills the view. **View ▾ → True sunlight** fixes the exposure at the
+  Earth value instead: Saturn is then about 90 times dimmer and Neptune about 900 times, which is true.
+- **Quality**: **View ▾ → Scenic quality** (Automatic, Low, Medium, High). Automatic picks from your graphics card
+  and steps down if the view gets slow. The view is redrawn only when something changes.
+- **Honesty**: where nobody has photographed a surface, or a map has gaps, the app draws a plausible one and marks
+  the world **Illustrative** in the inspector, with the reason. Sizes, positions, rotation, lighting and shadows are
+  always real.
 
 ### Time
 
@@ -527,10 +588,21 @@ The site is then served at `https://<user>.github.io/solarsystemmodel/`. The bui
 
 ```
 index.html                  app shell (bars, panels)
-vite.config.js              base: './'
-vite.standalone.config.js   single-file build (vite-plugin-singlefile) -> standalone/SolarSystem.html
-standalone/SolarSystem.html prebuilt self-contained app; double-click to run from disk
-Launch Solar System.cmd     Windows launcher for the standalone file
+vite.config.js              base: './'; mode "full" serves full-edition/maps/ in the dev server
+scripts/build-edition.mjs   builds either edition as one HTML file and enforces the size limits
+standalone/SolarSystem.html prebuilt light edition; double-click to run from disk
+full-edition/               the full edition (SolarSystem.html + maps/), built locally, git-ignored
+map-sources/                downloaded originals and working copies of the maps, git-ignored
+Launch Solar System.cmd     Windows launcher for the light edition
+Launch Solar System (Full).cmd  Windows launcher for the full edition
+scripts/maps/               the map pipeline: sources and licences, recipes, orientation (landmark) checks, packing
+scripts/fetch-rotation.mjs  downloads the IAU rotation models into src/data/rotation.json
+scripts/fetch-stars.mjs     downloads the Bright Star Catalogue into src/data/stars.json
+scripts/validate-rotation.mjs, validate-moons.mjs   rotation and moon positions against JPL Horizons
+scripts/dev/                screenshot, picture-set and speed-measuring tools used while building
+tests/numeric/              unit tests (node --test), including the v0.3.0 baseline that guards against regressions
+tests/e2e/                  click-through tests (Playwright): dev server, light edition from disk, full edition
+docs/                       the brief, the build log, map credits, screenshots
 scripts/fetch-data.mjs      downloads SBDB + Horizons data into src/data/*.json
 scripts/fetch-belt.mjs      downloads the asteroid-belt cloud (SBDB query, H < 13) into src/data/belt.json
 scripts/validate-astro.mjs  numeric validation of src/astro/
@@ -548,6 +620,8 @@ src/sim/                    ephemeris (+ N-body perturbers), custom-object motio
                             store, scenario persistence
 src/scene/                  three.js renderer, bodies, custom objects, asteroid-belt cloud, command preview, grid,
                             starfield, measurement line, light-lag ghosts
+src/scene/scenic/           the Scenic look: surfaces and eclipses (bodyMaterial.js), air (atmosphere.js), Saturn's
+                            rings, the Sun and its glare, exposure, the star sky, map loading, quality levels
 src/ui/                     top bar, sidebar, panels, inspector, status lines, command bar, leg info, time bar,
                             timeline (+ milestones), story tools, porkchop chart, modals (object editor, set course,
                             planner + launch windows, events, situation report, import, help), formatting

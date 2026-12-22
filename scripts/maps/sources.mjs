@@ -208,9 +208,6 @@ export const SOURCES = [
     creator: 'NASA / JPL-Caltech / UCLA / MPS / DLR / IDA; hosted by USGS Astrogeology Science Center',
     credit: 'NASA/JPL-Caltech/UCLA/MPS/DLR/IDA (Dawn)', licence: 'usgs' },
   // ---- Sun and sky
-  { id: 'sun-sss', url: `${SSS}8k_sun.jpg`, expect: { width: 4096, height: 2048 },
-    page: 'https://www.solarsystemscope.com/textures/', title: 'Sun (the "8K" download, which is 4096 x 2048)', creator: 'Solar System Scope (INOVE)',
-    credit: 'Solar System Scope, CC BY 4.0', licence: 'ccby4' },
   { id: 'sky-svs-milkyway', url: `${SVS}a004800/a004851/milkyway_2020_8k.exr`, bytes: 137307727, expect: { exr: true },
     page: 'https://svs.gsfc.nasa.gov/4851 (now https://science.nasa.gov/svs/deep-star-maps-2020)', title: 'Deep Star Maps 2020: Milky Way background without stars, celestial coordinates (milkyway_2020_8k.exr)',
     creator: 'NASA/Goddard Space Flight Center Scientific Visualization Studio (Ernie Wright); Gaia DR2: ESA/Gaia/DPAC',

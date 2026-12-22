@@ -62,7 +62,8 @@ test('an old save is backed up, its moon trip re-solved, and the change announce
   const stored = JSON.parse(await page.evaluate(() => localStorage.getItem('ssm.scenario.v1')));
   expect(stored.version).toBe(1);
   expect(stored.ephemeris).toBe(2);
-  await reloadApp(page);
+  // (a page opened from disk hands its saved data to the browser a moment later; reloading sooner can read the old copy)
+  await reloadApp(page, 4000);
   await expect(page.locator('dialog.modal')).toHaveCount(0);
   expect(await page.evaluate(() => localStorage.getItem('ssm.scenario.v1.before-scenic'))).toBe(OLD_DOC);
   expect((await objectByName(page, 'Kestrel')).motion.stops[1].arriveJd).toBe(kestrel.motion.stops[1].arriveJd);

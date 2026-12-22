@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SUN_RADIUS_AU, SUN_DISC_RADIANCE, EXPOSURE_MAX, SUN_SUBJECT_LEVEL, ADAPT_TAU, GLARE_VEIL, VEIL_MAX,
+  SUN_RADIUS_AU, SUN_DISC_RADIANCE, EXPOSURE_MAX, SUN_SUBJECT_LEVEL, ADAPT_TAU, GLARE_VEIL, VEIL_MAX, SHADE_BOOST,
   visibleFraction, coverOf, sunVisibleFraction, meterView, targetExposure, adaptStep, createExposure,
 } from '../../src/scene/scenic/exposure.js';
 
@@ -91,6 +91,20 @@ test('the Sun filling the view brings the exposure down to show its disc', () =>
   assert.equal(near(0.03, 'true', { inView: 0, onScreen: 0 }).exposure, 1);
 });
 
+test('in a world\'s shadow with nothing sunlit in view the exposure opens up', () => {
+  // behind Saturn, the Sun wholly hidden, only the dark side in view: the whole boost
+  close(targetExposure(metering(9.5, 'auto', { visible: 0 })).exposure, 9.5 ** 2 * SHADE_BOOST, 1e-12);
+  // none in the open, and it comes in smoothly as the Sun is covered
+  assert.equal(targetExposure(metering(9.5, 'auto', { visible: 1 })).exposure, 9.5 ** 2);
+  let last = 9.5 ** 2;
+  for (const v of [0.8, 0.6, 0.4, 0.2, 0]) { const e = targetExposure(metering(9.5, 'auto', { visible: v })).exposure; assert.ok(e > last, `visible ${v}`); last = e; }
+  // none when sunlit ground still fills a good part of the view (a moon in the sky of a camera in its planet's shadow)
+  const lit = [{ id: 'titan', irr: 1 / 90.25, area: W * H * 0.2, albedo: 0.3 }];
+  close(targetExposure(metering(9.5, 'auto', { visible: 0 }, lit)).exposure, 9.5 ** 2, 1e-9);
+  // and never in true sunlight, which is one fixed exposure
+  assert.equal(targetExposure(metering(9.5, 'true', { visible: 0 })).exposure, 1);
+});
+
 test('a long lens near the Sun: the exposure is held down so the glare does not flood the frame', () => {
   const half = Math.tan((0.2 * Math.PI) / 180); // a 0.4 degree view
   const lens = (d, mode, sun = {}) => targetExposure({ ...metering(d, mode, { inView: 1, onScreen: 1, px: 20, ...sun }), viewHalf: half });
@@ -105,7 +119,7 @@ test('a long lens near the Sun: the exposure is held down so the glare does not 
   close(lens(100, 'true').exposure, 1, 1e-3);
   // not when the Sun is out of the frame or behind a world
   assert.equal(lens(30, 'auto', { onScreen: 0, inView: 0 }).exposure, 900);
-  assert.equal(lens(30, 'auto', { visible: 0 }).exposure, 900);
+  close(lens(30, 'auto', { visible: 0 }).exposure, 900 * SHADE_BOOST, 1e-12, 'behind a world: no cap, and the shade boost');
   // and in the ordinary wide view it changes nothing worth the name anywhere a world is
   for (const d of [0.3, 1, 30]) {
     const t = targetExposure(metering(d, 'auto', { inView: 1, onScreen: 1 }));

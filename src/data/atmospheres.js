@@ -33,6 +33,13 @@
 // line of light when the Sun is behind the world.
 
 /** Wavelengths the three colour channels stand for, nanometres. */
+// FACT-CHECK, 2026-12-22 (docs/BUILD-LOG.md, Gate 1). Checked against the sources named: every citation, and the
+// Earth gas, ozone and aerosol numbers, Mars pressure, scale height and Pathfinder dust, Titan pressure, temperature,
+// haze depth and scale heights, Pluto haze depth and scale height. NOT CHECKED, typed from memory: the N2
+// cross-section and its wavelength scaling; Mars dust albedo and asymmetry by colour; Venus pressure and temperature
+// at 70 km and the haze albedo and asymmetry; Titan haze depths at 680 and 440 nm (extrapolated), its albedo by
+// colour and asymmetry; all Triton haze numbers. Treat those as plausible, not sourced.
+//
 export const CHANNEL_NM = [680, 550, 440];
 
 /**
@@ -53,7 +60,7 @@ export const ATMOSPHERES = {
     rayleigh: {
       scatterPerM: [5.802e-6, 13.558e-6, 33.1e-6],
       scaleHeightKm: 8,
-      source: 'Bruneton & Neyret 2008, "Precomputed Atmospheric Scattering" (Computer Graphics Forum 27); the same table in Hillaire 2020 (CGF 39). Agrees with the standard-atmosphere optical depths of Bucholtz 1995 (Applied Optics 34, 2765).',
+      source: 'Hillaire 2020, "A Scalable and Production Ready Sky and Atmosphere Rendering Technique" (Computer Graphics Forum 39, 13), whose table these four-digit values are; after Bruneton & Neyret 2008 (CGF 27, 1079). Within about 10 percent of the standard-atmosphere optical depths of Bucholtz 1995 (Applied Optics 34, 2765).',
     },
     haze: {
       // clean maritime air: most of the globe is ocean, and a continental value would grey the whole disc
@@ -83,18 +90,18 @@ export const ATMOSPHERES = {
     surfaceLevel: 'the ground at the mean radius',
     topKm: 80,
     rayleigh: {
-      // 636 Pa of carbon dioxide and a little nitrogen and argon (mean mass 43.3 u) under 3.71 m/s^2
-      opticalDepth: gasOpticalDepth('co2', 636, 43.34, 3.71),
-      scaleHeightKm: 11.1,
-      source: 'Surface pressure 6.36 mb and scale height 11.1 km: NASA Mars Fact Sheet. CO2 Rayleigh cross-section: Sneep & Ubachs 2005 (JQSRT 92, 293). The gas is a few thousandths of an optical depth: Mars\'s sky is made by its dust.',
+      // 636 Pa of carbon dioxide and a little nitrogen and argon (mean mass 43.5 u) under 3.71 m/s^2
+      opticalDepth: gasOpticalDepth('co2', 636, 43.49, 3.71),
+      scaleHeightKm: 11.0,
+      source: 'Surface pressure 6.36 mb, scale height 11.0 km and mean molecular weight 43.49: NASA Mars Fact Sheet. CO2 Rayleigh cross-section: Sneep & Ubachs 2005 (JQSRT 92, 293). The gas is a few thousandths of an optical depth: Mars\'s sky is made by its dust.',
     },
     haze: {
-      // suspended dust, particles about 1.5 micrometres across: almost grey in extinction, absorbing in the blue (so
+      // suspended dust, particles about 1.5 micrometres in radius: almost grey in extinction, absorbing in the blue (so
       // the sky is butterscotch), and scattering blue light in a tighter forward lobe (so the glow round the setting
       // Sun is blue)
       opticalDepth: [0.5, 0.5, 0.5],
       ssa: [0.95, 0.89, 0.76],
-      scaleHeightKm: 11.1,
+      scaleHeightKm: 11.0,
       g: [0.65, 0.68, 0.74],
       source: 'Dust optical depth 0.5, a typical value away from dust storms: Mars Pathfinder measured about 0.5 (Smith & Lemmon 1999, JGR 104, 8975); the Mars Exploration Rovers recorded about 0.3 to 1 outside dust storms, and more than 4 inside them (Lemmon et al. 2015, Icarus 251, 96, at 880 nm). Albedo and asymmetry by colour: after Tomasko et al. 1999 (JGR 104, 8987) and Wolff et al. 2009 (JGR 114, E00D04). Dust mixed evenly with the gas.',
     },
@@ -121,7 +128,7 @@ export const ATMOSPHERES = {
       ssa: [0.9995, 0.999, 0.99],
       scaleHeightKm: 4,
       g: [0.72, 0.73, 0.74],
-      source: 'Cloud-top height 70 to 74 km with an aerosol scale height near 4 km: Ignatiev et al. 2009 (JGR 114, E00B43). Upper haze of a few tenths of an optical depth, more near the poles: Kawabata et al. 1980 (JGR 85, 8129). Sulphuric-acid droplets about 1 micrometre across: Hansen & Hovenier 1974 (J. Atmos. Sci. 31, 1137). The slight blue absorption stands for the unidentified absorber that makes Venus pale yellow.',
+      source: 'Cloud-top height 74 +/- 1 km at low and middle latitudes, falling to 63 to 69 km near the poles: Ignatiev et al. 2009 (JGR 114, E00B43); the aerosol scale height near 4 km is from memory, not checked. Upper haze: Kawabata et al. 1980 (JGR 85, 8129) found about 0.06 of an optical depth at low latitudes and about 0.8 near the poles at 365 nm; the 0.6 used here is a model choice that also stands for the thinning top of the cloud, not their number. Sulphuric-acid droplets about 1 micrometre in radius: Hansen & Hovenier 1974 (J. Atmos. Sci. 31, 1137). The slight blue absorption stands for the unidentified absorber that makes Venus pale yellow.',
     },
     groundAlbedo: [0.85, 0.82, 0.68],
     surfaceRange: [0.5, 0.95],
@@ -173,7 +180,7 @@ export const ATMOSPHERES = {
       scaleHeightKm: 50,
       g: [0.78, 0.78, 0.78],
       back: { g: -0.3, weight: 0.03 },
-      source: 'New Horizons: haze to more than 200 km, scale height about 50 km, blue, strongly forward scattering, vertical optical depth about 0.013 in visible light, from about 0.16 along the line of sight at the limb (Gladstone et al. 2016, Science 351, aad8866; Cheng et al. 2017, Icarus 290, 112). The blue slope (wavelength^-2) and the small backward lobe are choices, not measurements. The roughly twenty fine layers are not drawn.',
+      source: 'New Horizons: haze to more than 200 km, scale height about 50 km, blue, strongly forward scattering, vertical optical depth about 0.013 in visible light, from about 0.16 along the line of sight at the limb (Gladstone et al. 2016, Science 351, aad8866). Cheng et al. 2017 (Icarus 290, 112) later found about 0.018 vertical and 0.24 along the line of sight, and about twenty fine layers. The blue slope (wavelength^-2) and the small backward lobe are choices, not measurements. The roughly twenty fine layers are not drawn.',
     },
     groundAlbedo: [0.6, 0.5, 0.4],
     surfaceRange: [0.1, 0.9],

@@ -1,7 +1,7 @@
 // The full edition opened from disk (file://), with the synthetic test maps of scripts/maps/make-test-maps.mjs:
 // maps load through script tags, sit the right way round on their world, sharpen as the camera approaches, respect
 // the memory limit, and a missing map falls back to the light-edition look without an error. (Brief task 1.2.)
-import { test, expect, state, pixelAt, lookAtSurface, settle } from './helpers.js';
+import { test, expect, state, pixelAt, lookAtSurface, settle, reloadApp } from './helpers.js';
 import { civilToJd } from '../../src/astro/time.js';
 
 const JD = civilToJd(2026, 12, 22);
@@ -33,9 +33,12 @@ test('a map sits the right way round: landmarks, east and north (Mars)', async (
   const [east, west, north, south] = [];
   const px = [];
   for (const p of v.points) px.push(await pixelAt(app, p.x, p.y));
-  const blueish = (c) => c[2] > c[0] * 1.3, yellowish = (c) => c[0] > c[2] * 1.3;
-  expect(blueish(px[0]), `25 E is blue-tinted: ${px[0].map((x) => x.toFixed(0))}`).toBe(true);
-  expect(yellowish(px[1]), `25 W is yellow-tinted: ${px[1].map((x) => x.toFixed(0))}`).toBe(true);
+  // (compared with each other, not with fixed numbers: Mars's dusty air warms every colour a little, by an amount
+  // that differs slightly between browsers)
+  const blueOverRed = (c) => c[2] / Math.max(c[0], 1);
+  expect(blueOverRed(px[0]), `25 E is bluer than red: ${px[0].map((x) => x.toFixed(0))}`).toBeGreaterThan(1.1);
+  expect(blueOverRed(px[1]), `25 W is redder than blue: ${px[1].map((x) => x.toFixed(0))}`).toBeLessThan(0.9);
+  expect(blueOverRed(px[0]), 'east is much bluer than west').toBeGreaterThan(blueOverRed(px[1]) * 1.6);
   const lum = (c) => c[0] + c[1] + c[2];
   expect(lum(px[2]), 'north is lighter than south').toBeGreaterThan(lum(px[3]) * 1.25);
   void east; void west; void north; void south;
@@ -91,7 +94,14 @@ test('Low quality keeps to the smallest maps', async ({ app }) => {
   // the software renderer of the test Chrome is picked as Low automatically; elsewhere, choose Low
   const perf = await app.evaluate(() => window.__ssm.app.view.perf());
   if (/swiftshader|llvmpipe|software/i.test(perf.gpu)) expect(perf.autoPick).toBe('low');
-  else await app.evaluate(() => window.__ssm.store.set({ quality: 'low' }));
+  else {
+    // choose Low in the View menu and start again, so that nothing loaded at a higher quality is still in memory
+    await app.locator('#look-switch [data-look="scenic"]').click();
+    await app.locator('#view-menu-btn').click();
+    await app.locator('#view-menu [data-quality="low"]').click();
+    await app.keyboard.press('Escape');
+    await reloadApp(app);
+  }
   await lookAtSurface(app, 'mars', 0, 0, { jd: JD, radii: 1.3 });
   await app.waitForTimeout(500);
   const m = (await debug(app)).maps;

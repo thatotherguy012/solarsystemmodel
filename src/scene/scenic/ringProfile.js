@@ -41,6 +41,14 @@
 //     model parameters of rings.js, tuned so that the sunlit rings have the published brightness (I/F about 0.5 for
 //     the B ring, 0.3 for the A ring, 0.05 for the C ring at 20-26 degrees tilt: Cuzzi et al. 2002, French et al.
 //     2007) and so that the backlit view resembles Cassini's PIA08329. They are not measured single-particle values.
+// FACT-CHECK, 2026-12-22 (docs/BUILD-LOG.md, Gate 1). Read against the PDS Ring-Moon Systems table that day: the
+// boundaries of the D, B, A and F rings, the Roche Division, B1 to B4, and both edges of every named gap and ringlet
+// below match it exactly, except the C-ring inner edge (see RING_EDGES). D72 was moved to the Cassini radius of
+// Hedman et al. 2007 (71,560 km; it had the Voyager value). NOT CHECKED, typed from memory: whatever is attributed
+// to Colwell et al. 2009 alone (plateau edges, B-ring flat spots, the Cassini Division bands), the density-wave
+// radii, the Atlas and Pan ringlets, and the optical-depth levels, a few of which sit slightly above the PDS ranges
+// (F core 0.25, C plateaus 0.36 to 0.42, A inner edge 1.15, Cassini ramp 0.28).
+//
 import * as THREE from 'three';
 
 export const RING_INNER_KM = 66900;
@@ -55,7 +63,7 @@ export const RING_SOURCES = [
   { id: 'hedman2007d', cite: 'Hedman, M. M. et al. (2007). Saturn\'s dynamic D ring. Icarus 188.', used: 'D-ring ringlets D68, D72, D73 and their (very small) optical depths' },
   { id: 'fring', cite: 'Bosh, A. S., Olkin, C. B., French, R. G., Nicholson, P. D. (2002). Saturn\'s F ring: kinematics and particle sizes from stellar occultation studies. Icarus 157. Cooper, N. J., Murray, C. D., Williams, G. A. (2013). Local variability in the orbit of Saturn\'s F ring. Astron. J. 145.', used: 'F-ring core radius (semi-major axis about 140,220 km; the real ring is eccentric by about +-350 km)' },
   { id: 'colour', cite: 'Estrada, P. R., Cuzzi, J. N. (1996). Voyager observations of the color of Saturn\'s rings. Icarus 122. Cuzzi, J. N., French, R. G., Dones, L. (2002). HST multicolor photometry of Saturn\'s main rings I. Icarus 158. Cuzzi, J. et al. (2009). Ring particle composition and size distribution. In: Saturn from Cassini-Huygens, chapter 15. French, R. G. et al. (2007). Saturn\'s rings at true opposition. PASP 119.', used: 'A and B rings bright and reddish-tan, C ring and Cassini Division darker and more neutral; sunlit brightness (I/F) the albedos are tuned to' },
-  { id: 'nssdc', cite: 'Williams, D. R. Saturnian Rings Fact Sheet. NASA NSSDCA. https://nssdc.gsfc.nasa.gov/planetary/factsheet/satringfact.html (the same rounded radii are tabulated in Wikipedia, "Rings of Saturn", read 2026-12-22).', used: 'the rounded radii quoted in the build brief (its A-ring inner edge, 122,170 km, is 120 km outside the Cassini-era value used here)' },
+  { id: 'nssdc', cite: 'Williams, D. R. Saturnian Rings Fact Sheet. NASA NSSDCA. https://nssdc.gsfc.nasa.gov/planetary/factsheet/satringfact.html (the same rounded radii are tabulated in Wikipedia, "Rings of Saturn", read 2026-12-22).', used: 'older, partly pre-Cassini radii, for comparison only: C-ring inner edge 74,658 km (kept here, see RING_EDGES), B-ring outer edge 117,507 km and A-ring inner edge 122,340 km there' },
 ];
 
 // ---- the table -----------------------------------------------------------------------------------------------------
@@ -66,7 +74,7 @@ export const RING_SOURCES = [
  */
 const BACKGROUND = [
   // D ring: tenuous dust, three ringlets (Hedman et al. 2007). Invisible except when backlit.
-  66900, 0, 67550, 3e-5, 67630, 3e-4, 67710, 3e-5, 71600, 5e-5, 71710, 2e-4, 71820, 5e-5,
+  66900, 0, 67550, 3e-5, 67630, 3e-4, 67710, 3e-5, 71450, 5e-5, 71560, 2e-4, 71670, 5e-5,
   73150, 1e-4, 73270, 1.5e-3, 73400, 6e-4, 74490, 1e-3,
   // C ring. Inner edge: 74,491 km (PDS) or 74,658 km (Colwell et al. 2009): a ramp between the two.
   74658, 0.045, 75000, 0.05, 76500, 0.055, 77700, 0.06, 78500, 0.07, 80000, 0.09, 81500, 0.10, 83000, 0.11,
@@ -148,8 +156,11 @@ const FEATURES = [
 
 /**
  * The main ring boundaries (km), Cassini-era values (PDS Ring-Moon Systems Node; Colwell et al. 2009).
- * The build brief quotes the older NSSDC fact-sheet radii: the same within 30 km, except the C-ring inner edge
- * (74,658 there and in Colwell et al.; the PDS table has 74,491) and the A-ring inner edge (122,170 there).
+ * The C-ring inner edge is the one that authorities disagree on: 74,658 km in the NSSDC fact sheet (and, as far as
+ * remembered, Colwell et al. 2009: not checked), 74,491 km in the PDS table and 74,490 km in Charnoz et al. 2009.
+ * The D ring fades into the C ring there, so the edge is a matter of definition; 74,658 is kept, and the 167 km
+ * between the two is 0.2 percent of the width of the rings. The rounded radii often quoted (A-ring inner edge
+ * 122,170 km, B-ring outer edge 117,580 km) are Wikipedia's, 120 km and 10 km from the values used here.
  */
 export const RING_EDGES = {
   dInner: 66900, cInner: 74658, bInner: 91975, bOuter: 117570, aInner: 122050, aOuter: 136770, fCore: 140220,
