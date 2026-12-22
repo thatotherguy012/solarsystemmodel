@@ -21,6 +21,8 @@
     "tp": 2447812.094159956
    },
    "radiusKm": 1188.3,
+   "radiusSource": "measured",
+   "radiusNote": "Nimmo et al. (2017), Icarus 287, 12 (New Horizons): mean radius 1188.3 ± 1.6 km",
    "gmKm3S2": 869.6,
    "rotationHours": 153.2935,
    "albedo": null,
@@ -45,6 +47,8 @@
     "tp": 2461599.841466614
    },
    "radiusKm": 469.7,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 62.6284,
    "rotationHours": 9.07417,
    "albedo": 0.09,
@@ -68,7 +72,9 @@
     "q": 38.16267353549761,
     "tp": 2545407.716847013
    },
-   "radiusKm": 3754,
+   "radiusKm": 1163,
+   "radiusSource": "measured",
+   "radiusNote": "Sicardy et al. (2011), Nature 478, 493: stellar occultation, radius 1163 ± 6 km",
    "gmKm3S2": null,
    "rotationHours": 25.9,
    "albedo": null,
@@ -92,7 +98,14 @@
     "q": 34.68751758088936,
     "tp": 2500416.599615283
    },
-   "radiusKm": 1970.1,
+   "radiusKm": 798,
+   "radiusSource": "measured",
+   "radiusNote": "Ortiz et al. (2017), Nature 550, 219: stellar occultation, ellipsoid semi-axes 1161 ± 30, 852 ± 4, 513 ± 16 km (volume-equivalent radius 798 km)",
+   "semiAxesKm": [
+    1161,
+    852,
+    513
+   ],
    "gmKm3S2": null,
    "rotationHours": 3.9154,
    "albedo": null,
@@ -116,7 +129,9 @@
     "q": 38.33021338173601,
     "tp": 2408158.6940986165
    },
-   "radiusKm": 2357.7,
+   "radiusKm": 715,
+   "radiusSource": "measured",
+   "radiusNote": "Ortiz et al. (2012), Nature 491, 566: stellar occultation, 1430 ± 9 by 1502 ± 45 km; Brown (2013), ApJ 767, L7: mean radius 715 ± 7 km",
    "gmKm3S2": null,
    "rotationHours": 22.8266,
    "albedo": null,
@@ -140,7 +155,9 @@
     "q": 33.14908264104688,
     "tp": 2399252.7246535327
    },
-   "radiusKm": 908.86,
+   "radiusKm": 615,
+   "radiusSource": "measured",
+   "radiusNote": "Kiss et al. (2019), Icarus 334, 3: diameter 1230 ± 50 km (thermal emission and the orbit of its moon Xiangliu)",
    "gmKm3S2": null,
    "rotationHours": 22.4,
    "albedo": null,
@@ -164,7 +181,9 @@
     "q": 41.63707051085558,
     "tp": 2480516.3763147406
    },
-   "radiusKm": 692.62,
+   "radiusKm": 555,
+   "radiusSource": "measured",
+   "radiusNote": "Braga-Ribas et al. (2013), ApJ 773, 26: stellar occultation, equivalent radius 555 ± 2.5 km",
    "gmKm3S2": null,
    "rotationHours": 8.84,
    "albedo": null,
@@ -188,7 +207,9 @@
     "q": 76.18464364627253,
     "tp": 2479264.7506871386
    },
-   "radiusKm": 1053.2,
+   "radiusKm": 498,
+   "radiusSource": "measured",
+   "radiusNote": "Pál et al. (2012), A&A 541, L6 (Herschel): diameter 995 ± 80 km",
    "gmKm3S2": null,
    "rotationHours": 10.273,
    "albedo": null,
@@ -212,7 +233,9 @@
     "q": 30.69331904442224,
     "tp": 2504046.1349624335
    },
-   "radiusKm": 787.94,
+   "radiusKm": 455,
+   "radiusSource": "measured",
+   "radiusNote": "Brown & Butler (2018), AJ 156, 164 (ALMA): diameter 910 +50/-40 km",
    "gmKm3S2": null,
    "rotationHours": 13.188,
    "albedo": null,
@@ -237,6 +260,8 @@
     "tp": 2461695.0311643826
    },
    "radiusKm": 256.5,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 13.63,
    "rotationHours": 7.8132214,
    "albedo": 0.155,
@@ -261,6 +286,8 @@
     "tp": 2461631.2972031636
    },
    "radiusKm": 123.3,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 7.21,
    "albedo": 0.214,
@@ -285,6 +312,8 @@
     "tp": 2460901.587379843
    },
    "radiusKm": 261.38,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 17.2882844,
    "rotationHours": 5.3421276322,
    "albedo": 0.4228,
@@ -309,6 +338,8 @@
     "tp": 2461949.7214364507
    },
    "radiusKm": 53.349,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 16.806,
    "albedo": 0.274,
@@ -333,6 +364,8 @@
     "tp": 2461029.0827525966
    },
    "radiusKm": 92.59,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 7.2745,
    "albedo": 0.2679,
@@ -357,6 +390,8 @@
     "tp": 2460769.447433101
    },
    "radiusKm": 99.915,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 7.139,
    "albedo": 0.2766,
@@ -381,6 +416,8 @@
     "tp": 2461534.3755782214
    },
    "radiusKm": 73.746,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 12.865,
    "albedo": 0.226,
@@ -405,6 +442,8 @@
     "tp": 2461602.191560435
    },
    "radiusKm": 95,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 5.079,
    "albedo": 0.118,
@@ -429,6 +468,8 @@
     "tp": 2461813.2008286817
    },
    "radiusKm": 203.56,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 7,
    "rotationHours": 13.828,
    "albedo": 0.0717,
@@ -453,6 +494,8 @@
     "tp": 2460504.738718886
    },
    "radiusKm": 115.84,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 6.083,
    "albedo": 0.248,
@@ -477,6 +520,8 @@
     "tp": 2460795.4753370755
    },
    "radiusKm": 111,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 1.601,
    "rotationHours": 4.196,
    "albedo": 0.1203,
@@ -501,6 +546,8 @@
     "tp": 2460626.6291647563
    },
    "radiusKm": 100,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 7.4432,
    "albedo": 0.037,
@@ -525,6 +572,8 @@
     "tp": 2461436.4595641843
    },
    "radiusKm": 49,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 0.1134,
    "rotationHours": 8.1655,
    "albedo": 0.19,
@@ -549,6 +598,8 @@
     "tp": 2460680.040279352
    },
    "radiusKm": 99,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 8.374,
    "albedo": 0.067,
@@ -573,6 +624,8 @@
     "tp": 2461890.7643282623
    },
    "radiusKm": 94.779,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 5.3921,
    "albedo": 0.216,
@@ -597,6 +650,8 @@
     "tp": 2462210.684412944
    },
    "radiusKm": 133.54,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 5.53,
    "albedo": 0.053,
@@ -621,6 +676,8 @@
     "tp": 2461261.6695284555
    },
    "radiusKm": 151.96,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 5.6304,
    "albedo": 0.057,
@@ -645,6 +702,8 @@
     "tp": 2461558.448576359
    },
    "radiusKm": 118.63,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 6.0814,
    "albedo": 0.0706,
@@ -669,6 +728,8 @@
     "tp": 2460380.433677295
    },
    "radiusKm": 126.53,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 5.184,
    "albedo": 0.046,
@@ -693,6 +754,8 @@
     "tp": 2461740.2977055977
    },
    "radiusKm": 116,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 6.042,
    "albedo": 0.0671,
@@ -717,6 +780,8 @@
     "tp": 2461177.5046353964
    },
    "radiusKm": 105.19,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 0.7475,
    "rotationHours": 4.844,
    "albedo": 0.059,
@@ -741,6 +806,8 @@
     "tp": 2461861.293631035
    },
    "radiusKm": 104.5,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 5.55128,
    "albedo": 0.0482,
@@ -765,6 +832,8 @@
     "tp": 2461675.347415156
    },
    "radiusKm": 61,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 5.385,
    "albedo": 0.1164,
@@ -789,6 +858,8 @@
     "tp": 2460956.4346156656
    },
    "radiusKm": 16,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 0.00275,
    "rotationHours": 4.634,
    "albedo": 0.262,
@@ -813,6 +884,8 @@
     "tp": 2461578.288315719
    },
    "radiusKm": 26.4,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 0.00689,
    "rotationHours": 417.7,
    "albedo": 0.0436,
@@ -837,6 +910,8 @@
     "tp": 2461406.7922668797
    },
    "radiusKm": 110.35,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 29.43,
    "albedo": 0.05,
@@ -861,6 +936,8 @@
     "tp": 2460798.717547657
    },
    "radiusKm": 135.16,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 5.1297,
    "albedo": 0.076,
@@ -885,6 +962,8 @@
     "tp": 2460362.246526133
    },
    "radiusKm": 83.895,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 9.405,
    "albedo": 0.285,
@@ -909,6 +988,8 @@
     "tp": 2461953.4410164147
    },
    "radiusKm": 153.16,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 5,
    "rotationHours": 8.727,
    "albedo": 0.078,
@@ -933,6 +1014,8 @@
     "tp": 2460823.997778847
    },
    "radiusKm": 6.1,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 7.042,
    "albedo": 0.246,
@@ -957,6 +1040,8 @@
     "tp": 2460072.687722241
    },
    "radiusKm": 65.049,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 7.306,
    "albedo": 0.043,
@@ -981,6 +1066,8 @@
     "tp": 2460894.0809562816
    },
    "radiusKm": 112.5,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 6.924,
    "albedo": 0.025,
@@ -1005,6 +1092,8 @@
     "tp": 2460493.3600751157
    },
    "radiusKm": 70.181,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 102.8,
    "albedo": 0.047,
@@ -1029,6 +1118,8 @@
     "tp": 2459434.667512006
    },
    "radiusKm": 50.547,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 6.8605,
    "albedo": 0.044,
@@ -1053,6 +1144,8 @@
     "tp": 2461088.8134940397
    },
    "radiusKm": 8.42,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 0.0004463,
    "rotationHours": 5.27,
    "albedo": 0.25,
@@ -1077,6 +1170,8 @@
     "tp": 2460569.7681529922
    },
    "radiusKm": 18.837,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 10.297,
    "albedo": 0.238,
@@ -1101,6 +1196,8 @@
     "tp": 2461235.4957808014
    },
    "radiusKm": 0.5,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 2.2726,
    "albedo": 0.51,
@@ -1125,6 +1222,8 @@
     "tp": 2461445.9547409997
    },
    "radiusKm": 0.75,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 3.065,
    "albedo": 0.25,
@@ -1149,6 +1248,8 @@
     "tp": 2460838.9412663314
    },
    "radiusKm": 0.5,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": null,
    "albedo": null,
@@ -1173,6 +1274,8 @@
     "tp": 2461285.6164381118
    },
    "radiusKm": 3.125,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 3.604,
    "albedo": 0.1066,
@@ -1197,6 +1300,8 @@
     "tp": 2461380.368895556
    },
    "radiusKm": 1.0355,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 27.3099,
    "albedo": 0.365,
@@ -1221,6 +1326,8 @@
     "tp": 2460684.0513076577
    },
    "radiusKm": 2.7,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 176,
    "albedo": 0.405,
@@ -1245,6 +1352,8 @@
     "tp": 2460936.702994477
    },
    "radiusKm": 0.165,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 2.1e-9,
    "rotationHours": 12.132,
    "albedo": null,
@@ -1269,6 +1378,8 @@
     "tp": 2461412.2777801678
    },
    "radiusKm": 0.39,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 2.2593,
    "albedo": null,
@@ -1293,6 +1404,8 @@
     "tp": 2461042.919201488
    },
    "radiusKm": 0.17,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 30.56,
    "albedo": 0.35,
@@ -1317,6 +1430,8 @@
     "tp": 2455439.1419408727
    },
    "radiusKm": 0.24222,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 4.8904e-9,
    "rotationHours": 4.296061,
    "albedo": 0.044,
@@ -1341,6 +1456,8 @@
     "tp": 2461118.2964223134
    },
    "radiusKm": 0.448,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 3e-8,
    "rotationHours": 7.63262,
    "albedo": 0.045,
@@ -1365,6 +1482,8 @@
     "tp": 2461316.3075320353
    },
    "radiusKm": 0.55,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 42.15,
    "albedo": 0.26,
@@ -1389,6 +1508,8 @@
     "tp": 2468559.4211628377
    },
    "radiusKm": 83,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 5.918,
    "albedo": 0.15,
@@ -1413,6 +1534,8 @@
     "tp": 2452962.7055114415
    },
    "radiusKm": 151,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 7.004,
    "albedo": 0.045,
@@ -1437,6 +1560,8 @@
     "tp": 2463430.79931559
    },
    "radiusKm": 19,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 10.063,
    "albedo": 0.06,
@@ -1461,6 +1586,8 @@
     "tp": 2448543.1778748212
    },
    "radiusKm": 95,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 9.98,
    "albedo": 0.044,
@@ -1485,6 +1612,8 @@
     "tp": 2446469.9736161465
    },
    "radiusKm": 5.5,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": null,
    "albedo": 0.04,
@@ -1509,6 +1638,8 @@
     "tp": 2460240.028455204
    },
    "radiusKm": 2.4,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 11.083,
    "albedo": 0.046,
@@ -1533,6 +1664,8 @@
     "tp": 2457603.0707245683
    },
    "radiusKm": 3,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 40.7,
    "albedo": 0.05,
@@ -1557,6 +1690,8 @@
     "tp": 2457247.588657812
    },
    "radiusKm": 1.7,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": 6.622e-7,
    "rotationHours": 12.76129,
    "albedo": null,
@@ -1581,6 +1716,8 @@
     "tp": 2459929.2845797744
    },
    "radiusKm": 2,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": null,
    "albedo": null,
@@ -1605,6 +1742,8 @@
     "tp": 2457863.957983132
    },
    "radiusKm": 0.8,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": 18.1,
    "albedo": null,
@@ -1629,6 +1768,8 @@
     "tp": 2448968.499784556
    },
    "radiusKm": 13,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": null,
    "albedo": null,
@@ -1653,6 +1794,8 @@
     "tp": 2450537.134907144
    },
    "radiusKm": 30,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": null,
    "albedo": 0.04,
@@ -1677,6 +1820,8 @@
     "tp": 2458465.4311691285
    },
    "radiusKm": 0.6,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": null,
    "albedo": null,
@@ -1701,6 +1846,8 @@
     "tp": 2450872.5977341123
    },
    "radiusKm": 1.8,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": null,
    "albedo": 0.06,
@@ -1725,6 +1872,8 @@
     "tp": 2458371.7659019353
    },
    "radiusKm": 1,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": null,
    "albedo": null,
@@ -1749,6 +1898,8 @@
     "tp": 2459612.267125755
    },
    "radiusKm": 2.4,
+   "radiusSource": "sbdb",
+   "radiusNote": "JPL Small-Body Database diameter",
    "gmKm3S2": null,
    "rotationHours": null,
    "albedo": 0.022,

@@ -9,6 +9,8 @@
 //
 // Options:
 //   --moons     only the moons (smallbodies.json is left alone)
+//   --sizes     no download: apply the MEASURED_SIZES table and the size-provenance fields to the existing
+//               smallbodies.json (orbits untouched)
 //   --small     only the small bodies
 //   --refresh   ignore the Horizons cache in .cache/horizons/ and download again
 //
@@ -103,7 +105,48 @@ const MOON_PHYS = {
   Charon: [606, 105.9], Nix: [25, null], Hydra: [27, null],
 };
 /** Fallback physical data for small bodies that SBDB lacks. */
-const SMALL_PHYS = { pluto: { radiusKm: 1188.3, gmKm3S2: 869.6 } };
+const SMALL_PHYS = { pluto: { radiusKm: 1188.3, gmKm3S2: 869.6, source: 'Nimmo et al. (2017), Icarus 287, 12 (New Horizons): mean radius 1188.3 ± 1.6 km' } };
+
+/**
+ * Measured sizes. SBDB has no diameter for these seven, and the fallback (size from the absolute magnitude H with an
+ * assumed 10% reflectivity) is far too large for bright, icy worlds: it drew Eris bigger than Mars.
+ * `radiusKm` is the mean (volume-equivalent) radius; `semiAxesKm` an ellipsoid, where one has been measured.
+ * Each figure was checked against its publication on 2026-12-22.
+ */
+const MEASURED_SIZES = {
+  eris: { radiusKm: 1163, source: 'Sicardy et al. (2011), Nature 478, 493: stellar occultation, radius 1163 ± 6 km' },
+  makemake: { radiusKm: 715, source: 'Ortiz et al. (2012), Nature 491, 566: stellar occultation, 1430 ± 9 by 1502 ± 45 km; Brown (2013), ApJ 767, L7: mean radius 715 ± 7 km' },
+  haumea: { radiusKm: 798, semiAxesKm: [1161, 852, 513], source: 'Ortiz et al. (2017), Nature 550, 219: stellar occultation, ellipsoid semi-axes 1161 ± 30, 852 ± 4, 513 ± 16 km (volume-equivalent radius 798 km)' },
+  gonggong: { radiusKm: 615, source: 'Kiss et al. (2019), Icarus 334, 3: diameter 1230 ± 50 km (thermal emission and the orbit of its moon Xiangliu)' },
+  quaoar: { radiusKm: 555, source: 'Braga-Ribas et al. (2013), ApJ 773, 26: stellar occultation, equivalent radius 555 ± 2.5 km' },
+  sedna: { radiusKm: 498, source: 'Pál et al. (2012), A&A 541, L6 (Herschel): diameter 995 ± 80 km' },
+  orcus: { radiusKm: 455, source: 'Brown & Butler (2018), AJ 156, 164 (ALMA): diameter 910 +50/-40 km' },
+};
+/** Reflectivity assumed when SBDB has neither a diameter nor an albedo. */
+const ASSUMED_ALBEDO = { comet: 0.04, other: 0.10 };
+
+/** Size from the absolute magnitude H and a geometric albedo p (km, radius). */
+const radiusFromH = (H, p) => (1329 / Math.sqrt(p)) * Math.pow(10, -H / 5) / 2;
+
+/**
+ * Final radius and its provenance for a small-body record.
+ * @returns {{radiusKm:number, radiusSource:'measured'|'sbdb'|'estimated', radiusNote:string, semiAxesKm?:number[]}}
+ */
+function sizeOf(id, category, { diameter, H, albedo }) {
+  const m = MEASURED_SIZES[id];
+  if (m) return { radiusKm: m.radiusKm, radiusSource: 'measured', radiusNote: m.source, ...(m.semiAxesKm ? { semiAxesKm: m.semiAxesKm } : {}) };
+  if (diameter) return { radiusKm: round(diameter / 2, 5), radiusSource: 'sbdb', radiusNote: 'JPL Small-Body Database diameter' };
+  const fb = SMALL_PHYS[id];
+  if (fb?.radiusKm) return { radiusKm: fb.radiusKm, radiusSource: 'measured', radiusNote: fb.source };
+  const assumed = ASSUMED_ALBEDO[category === 'comet' ? 'comet' : 'other'];
+  if (H !== null && H !== undefined) {
+    return {
+      radiusKm: round(radiusFromH(H, albedo ?? assumed), 5), radiusSource: 'estimated',
+      radiusNote: albedo != null ? `Estimated from brightness (H = ${H}) and its measured albedo ${albedo}` : `Estimated from brightness (H = ${H}) assuming it reflects ${assumed * 100}% of the light; the real size may differ by a factor of two`,
+    };
+  }
+  return { radiusKm: category === 'comet' ? 2 : 5, radiusSource: 'estimated', radiusNote: 'No size or brightness data: a placeholder size' };
+}
 
 /** "Tempel 1" -> "tempel-1" */
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -147,18 +190,10 @@ async function fetchSmallBody(sstr, name, category, usedIds) {
   const H = num(phys.H) ?? num(phys.M2); // comets: nuclear magnitude as a proxy
   let albedo = num(phys.albedo);
   const diameter = num(phys.diameter);
-  let radiusKm;
-  if (diameter) radiusKm = diameter / 2;
-  else if (H !== null) {
-    const p = albedo ?? (category === 'comet' ? 0.04 : 0.10);
-    radiusKm = (1329 / Math.sqrt(p)) * Math.pow(10, -H / 5) / 2;
-  } else radiusKm = category === 'comet' ? 2 : 5;
+  const size = sizeOf(id, category, { diameter, H, albedo });
   let gm = num(phys.GM);
   const fb = SMALL_PHYS[id];
-  if (fb) {
-    if (!diameter) radiusKm = fb.radiusKm;
-    if (gm === null) gm = fb.gmKm3S2;
-  }
+  if (fb && gm === null) gm = fb.gmKm3S2;
   const periodDays = el.per ?? (el.n ? 360 / el.n : null);
   return {
     id,
@@ -171,7 +206,7 @@ async function fetchSmallBody(sstr, name, category, usedIds) {
       a: el.a, e: el.e, iDeg: el.i, omDeg: el.om, wDeg: el.w, maDeg: el.ma,
       periodDays, q: el.q, tp: el.tp,
     },
-    radiusKm: round(radiusKm, 5),
+    ...size,
     gmKm3S2: gm,
     rotationHours: num(phys.rot_per),
     albedo,
@@ -245,8 +280,39 @@ async function fetchMoon([hid, name, center, parent, locked], small, refresh) {
   return { record: { id, name, parent, horizonsId: hid, radiusKm: phys.radiusKm, gmKm3S2: phys.gmKm3S2, model, fit }, reference: refRows.map((s) => s.rKm) };
 }
 
+/**
+ * --sizes: bring an existing smallbodies.json up to the current size rules without downloading anything.
+ * Whether SBDB had a diameter is not stored, so it is inferred: a radius equal to the H-magnitude formula means
+ * there was none.
+ */
+async function applySizes(path) {
+  const doc = JSON.parse(await readFile(path, 'utf8'));
+  let changed = 0;
+  for (const b of doc.bodies) {
+    const assumed = ASSUMED_ALBEDO[b.category === 'comet' ? 'comet' : 'other'];
+    const formula = b.H != null ? round(radiusFromH(b.H, b.albedo ?? assumed), 5) : null;
+    const hadDiameter = !(formula != null && Math.abs(formula - b.radiusKm) <= Math.abs(formula) * 2e-5) && !(b.H == null && (b.radiusKm === 2 || b.radiusKm === 5)) && !SMALL_PHYS[b.id] && b.radiusSource !== 'measured';
+    const before = b.radiusKm;
+    const size = sizeOf(b.id, b.category, { diameter: hadDiameter || b.radiusSource === 'sbdb' ? b.radiusKm * 2 : null, H: b.H, albedo: b.albedo });
+    delete b.semiAxesKm;
+    // keep the key order stable: size fields sit where radiusKm was
+    const out = {};
+    for (const [k, v] of Object.entries(b)) {
+      if (k === 'radiusSource' || k === 'radiusNote') continue;
+      if (k === 'radiusKm') Object.assign(out, size); else out[k] = v;
+    }
+    for (const k of Object.keys(b)) delete b[k];
+    Object.assign(b, out);
+    if (before !== b.radiusKm) { changed++; console.log(`${b.id.padEnd(12)} ${before} -> ${b.radiusKm} km  (${b.radiusNote})`); }
+  }
+  await writeFile(path, JSON.stringify(doc, null, 1) + '\n');
+  const est = doc.bodies.filter((b) => b.radiusSource === 'estimated').map((b) => b.id);
+  console.log(`Sizes applied: ${changed} changed; ${est.length} still estimated${est.length ? ' (' + est.join(', ') + ')' : ''}.`);
+}
+
 async function main() {
   const args = new Set(process.argv.slice(2));
+  if (args.has('--sizes')) { await applySizes(resolve(OUT_DIR, 'smallbodies.json')); return; }
   const doSmall = args.has('--small') || !args.has('--moons');
   const doMoons = args.has('--moons') || !args.has('--small');
   const refresh = args.has('--refresh');

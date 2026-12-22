@@ -143,7 +143,11 @@ export function initInspector(app) {
       const gm = b.gmKm3S2 > 0 ? b.gmKm3S2 : getMu(id) * AU_KM ** 3 / 86400 ** 2;
       staticRows += row('Type', esc(TYPE_LABELS[b.type] ?? b.type));
       if (b.parent) staticRows += row('Parent', `<a href="#" data-goto="${b.parent}">${esc(nameOf(b.parent))}</a>`);
-      staticRows += row('Radius', `${fmtKm(b.radiusKm)}`);
+      const sizeTip = b.radiusNote ? ` title="${esc(b.radiusNote)}"` : '';
+      const sizeMark = b.radiusSource === 'estimated' ? ` <span class="badge badge-warn"${sizeTip}>estimated</span>` : b.radiusSource === 'measured' ? ` <span class="muted"${sizeTip}>(measured)</span>` : '';
+      staticRows += row('Radius', `${fmtKm(b.radiusKm)}${b.semiAxesKm ? ' mean' : ''}${sizeMark}`);
+      if (b.semiAxesKm) staticRows += row('Shape', `ellipsoid ${b.semiAxesKm.map((x) => fmtNum(x, 0)).join(' × ')} km <span class="muted">(semi-axes)</span>`);
+      if (b.radiusSource === 'estimated' && b.radiusNote) staticRows += row('Size note', `<span class="muted small">${esc(b.radiusNote)}</span>`);
       staticRows += row('GM', `${gm >= 1000 ? fmtNum(gm, 0) : gm.toPrecision(4)} km³/s²${muNote}`);
       staticRows += row('Mass', `${(gm / 6.6743e-20).toPrecision(4)} kg`);
       if (b.radiusKm > 0 && gm > 0) staticRows += row('Surface gravity', `${fmtG((gm / (b.radiusKm ** 2)) * 1000 / G0_M_S2)} · escape ${fmtSpeedKmS(Math.sqrt(2 * gm / b.radiusKm))}`);

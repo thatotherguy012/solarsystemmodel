@@ -20,6 +20,9 @@ import { rotationSupplement } from '../astro/rotation.js';
  * @property {{ra:number, dec:number}} [pole]  IAU spin-pole RA/Dec (deg, ICRF) for equatorial orbit presets
  * @property {Object} ephem  { kind:'sun' } | { kind:'planet', key } | { kind:'earth' } | { kind:'moon-earth' } | { kind:'kepler', elements, muKey }
  *   | { kind:'satellite', model, elements: {a, e, n}, muKey } (moons: src/astro/satellites.js)
+ * @property {'measured'|'sbdb'|'estimated'} [radiusSource]  small bodies: where the size comes from
+ * @property {string|null} [radiusNote]  small bodies: the source of the size, in words
+ * @property {number[]|null} [semiAxesKm]  ellipsoid semi-axes (long equatorial, short equatorial, polar), where measured
  * @property {boolean} [locked]  moons: keeps one face to its planet
  * @property {Object} [fit]      moons: residuals of the orbit fit against JPL Horizons
  */
@@ -90,6 +93,8 @@ export function buildCatalog() {
       id: b.id, name: b.name, type: b.category, parent: 'sun', radiusKm: b.radiusKm, gmKm3S2: b.gmKm3S2 ?? null,
       color: CATEGORY_COLORS[b.category] ?? '#aaaaaa', designation: b.designation, orbitClass: b.orbitClass,
       rotationHours: b.rotationHours ?? null, albedo: b.albedo ?? null, H: b.H ?? null, epochJd: b.epochJd,
+      // where the size comes from ('measured' | 'sbdb' | 'estimated') and, for an ellipsoid, its semi-axes
+      radiusSource: b.radiusSource ?? 'sbdb', radiusNote: b.radiusNote ?? null, semiAxesKm: b.semiAxesKm ?? null,
       pole: b.id === 'pluto' ? { ra: 132.993, dec: -6.163 } : undefined,
       ephem: {
         kind: 'kepler', muKey: 'sun',

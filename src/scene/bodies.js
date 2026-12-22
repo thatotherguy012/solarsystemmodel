@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { AU_KM, DEG } from '../astro/constants.js';
 import { equatorialToEcliptic } from '../astro/planets.js';
-import { allBodies, getPosition, getOrbitPath, moonsOf, getBody, orbitCentreOffset } from '../sim/ephemeris.js';
+import { allBodies, getPosition, getOrbitPath, moonsOf, getBody, orbitCentreOffset, getBodyFrame } from '../sim/ephemeris.js';
 import { ORBIT_COLORS } from '../data/catalog.js';
 import { glowTexture, makeDynamicLine, setLinePoints, mixColor } from './util.js';
 import { esc } from '../ui/format.js';
@@ -68,6 +68,8 @@ export function createBodies(scene, opts = {}) {
   scene.add(orbitGroup, group, labelGroup);
 
   const sphere = new THREE.SphereGeometry(1, 48, 24);
+  const basis = new THREE.Matrix4();
+  const ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3();
   const entries = [];
   const byId = new Map();
 
@@ -95,6 +97,8 @@ export function createBodies(scene, opts = {}) {
       priority: (BASE_PRIORITY[b.type] ?? 100) + Math.min(60, Math.log10(Math.max(1, b.radiusKm)) * 12),
       labelW: 10 + b.name.length * 6.6, markerScale: markerScale(b.radiusKm), orbitA: orbitSemiMajor(b),
       orbitLine: null, orbit: null, glow: null, baryCentred: !!b.ephem.model?.baryOf,
+      // measured ellipsoid (Haumea): semi-axes in AU along the body's x (long), y and z (spin) axes
+      semiAxesAu: b.semiAxesKm ? b.semiAxesKm.map((x) => x / AU_KM) : null,
     };
 
     if (isSun) {
@@ -175,7 +179,13 @@ export function createBodies(scene, opts = {}) {
       e.pxRadius = pxTrue * k;
       if (visible) {
         e.mesh.position.set(rx, ry, rz);
-        e.mesh.scale.setScalar(e.radiusAu * k);
+        if (e.semiAxesAu) {
+          // an ellipsoid turns with the body: orient the mesh by the body frame (ecliptic axes = scene axes)
+          const f = getBodyFrame(e.id, jd);
+          basis.makeBasis(ax.fromArray(f.x), ay.fromArray(f.y), az.fromArray(f.z));
+          e.mesh.quaternion.setFromRotationMatrix(basis);
+          e.mesh.scale.set(e.semiAxesAu[0] * k, e.semiAxesAu[1] * k, e.semiAxesAu[2] * k);
+        } else e.mesh.scale.setScalar(e.radiusAu * k);
       }
       if (e.glow) {
         // glow diameter follows the Sun's marker (or its true disc when larger), never below 24 px

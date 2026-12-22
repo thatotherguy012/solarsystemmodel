@@ -20,8 +20,17 @@ rewrite it; build on it. Everything else described here must be created.
   `validate`, `fetch-data`. Add dependencies with `npm install three` and `npm install -D vite`.
 - `vite.config.js` must set `base: './'` so the built site works from any path (GitHub Pages
   serves it under `/solarsystemmodel/`).
-- **No downloaded textures, images or binaries.** All visuals are procedural (colors, simple
-  materials, canvas-generated sprites). The repo must stay small.
+- **Two editions, one codebase** (scenic edition; replaces the earlier ban on downloaded textures).
+  - **Light edition**: `standalone/SolarSystem.html`, one file, no images, at most 3 MB, opens by double-click.
+    Every visual is procedural.
+  - **Full edition**: the `full-edition/` folder, one HTML file plus `maps/`, at most 400 MB with no single file
+    over 40 MB, opens by double-click with no server and no install. It adds real maps.
+  - Both run the same simulation and open the same scenario files. A body whose map is missing falls back to its
+    light-edition look: never an error, never a black ball.
+  - **The repository stays small and holds no downloaded images.** Map originals (`map-sources/`) and packed
+    maps (`full-edition/`) are git-ignored and never committed; every source is credited in
+    `docs/MAP-CREDITS.md`.
+  - Anything in a scene that does not come from a real observation is marked "illustrative" in the inspector.
 - **No runtime network access.** All ephemeris data is baked into JSON under `src/data/` by the
   fetch script and committed. The app must work offline after `npm run build`.
 - Target: desktop Chrome/Edge/Firefox, window ≥ 1100 px wide. Dark theme.
@@ -691,3 +700,32 @@ including torch and drift legs (positions are evaluated through `positionOf`).
 a two-body porkchop grid of total Δv (parking-orbit burns as for ballistic legs), the cheapest trip of each window (one
 per synodic period), click / **Use** to evaluate a cell with the N-body ballistic planner, and a torch-ship trip-time
 curve for comparison. `npm run validate` runs four scripts (astro, N-body, maneuver, porkchop).
+
+
+---
+
+## Scenic edition (summary of changes after v3)
+
+The brief is `docs/SCENIC_EDITION_BRIEF.md`; decisions and measurements are in `docs/BUILD-LOG.md`.
+
+**Stage 0: repairs and safety net.**
+
+- **Tests.** `npm test` = `npm run validate` (six scripts) + `npm run test:numeric` (Node's test runner) +
+  `npm run test:e2e` (Playwright in the installed Chrome, against the dev server and the single file opened from
+  `file://`). `tests/fixtures/baseline-v0.3.0.json` holds the numbers of v0.3.0; `tests/numeric/baseline.test.mjs`
+  fails on any difference that is not a listed repair. `window.__ssm` is exposed when the address has `?test=1`.
+- **Rotation** (`scripts/fetch-rotation.mjs`, `src/data/rotation.json`, `src/astro/rotation.js`): IAU pole and
+  prime-meridian models with their periodic terms from NAIF `pck00011.tpc`. `bodyFrame(id, jd)` returns the body's
+  axes in the ecliptic J2000 frame (z = pole, x = prime meridian). Longitude is east-positive and latitude
+  planetocentric inside the app. Models run on TDB = UTC + 69.184 s; Earth turns on UT (sidereal time).
+  `equatorialPlane(id, jd)` uses the time-dependent pole. §3.3's fixed pole table is now only a fallback.
+- **Moons** (replaces §3.2 and the moon line of §11): `src/data/moons.json` holds a fitted mean orbit per moon
+  (`model`, evaluated by `src/astro/satellites.js`) instead of osculating elements at J2000; catalog entries have
+  `ephem.kind: 'satellite'`. Locked moons take their mean longitude from their rotation model. The fit
+  (`scripts/lib/moon-fit.mjs`) is run by `npm run fetch-data -- --moons`.
+- **Sizes**: `scripts/fetch-data.mjs` has a table of measured sizes with sources (`MEASURED_SIZES`); records carry
+  `radiusSource` (`measured` | `sbdb` | `estimated`), `radiusNote` and, for Haumea, `semiAxesKm`. An estimated size
+  is marked in the inspector. Haumea is drawn as an ellipsoid turning with its body frame.
+- **Scenario documents** carry an optional `"ephemeris": 2`. A document without it was saved with the old moon
+  orbits: see `src/sim/migrate.js` (backup to `ssm.scenario.v1.before-scenic`, re-solving of trips that involve a
+  moon, one message).

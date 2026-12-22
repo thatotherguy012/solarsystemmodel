@@ -18,6 +18,9 @@ const REPAIRED_MOONS = new Set(Object.entries(baseline.bodies).filter(([id, b]) 
  * Rules are added by the commit that makes the repair, so an empty list means "nothing may differ".
  */
 export const ALLOWED = [
+  // Task 0.4: seven dwarf planets had sizes guessed from brightness with a 10% reflectivity; they now use measured
+  // sizes (sources in scripts/fetch-data.mjs).
+  { name: 'measured dwarf-planet sizes (task 0.4)', match: (p) => /^\/bodies\/(eris|makemake|haumea|gonggong|quaoar|sedna|orcus)\/radiusKm$/.test(p), ok: (x, y) => y < x && y > 400 && y < 1200 },
   // Task 0.3: every moon except Earth's Moon moved from year-2000 osculating elements to a long-term mean orbit
   // fitted to JPL Horizons, so its position and velocity differ at every date (that is the repair).
   { name: 'moon positions (task 0.3)', match: (p) => { const m = p.match(/^\/positions\/[^/]+\/([^/]+)\/[rv]\/\d$/); return !!m && REPAIRED_MOONS.has(m[1]); } },

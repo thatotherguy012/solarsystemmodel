@@ -169,3 +169,31 @@ Newest entries are at the bottom of each stage.
 - `scripts/dev/screenshot.mjs` added: opens any build in the installed Chrome, sets date, focus and camera, and
   saves a PNG (software renderer by default, `--gpu` for the GTX 1080). Checked by eye: at 2026-12-22 Io,
   Europa, Ganymede and Amalthea sit on their drawn orbits, and so do Charon, Nix and Hydra.
+
+### 0.4 Sizes
+
+- `scripts/fetch-data.mjs` now has `MEASURED_SIZES`, used before any estimate, with the source stored beside
+  each number (`radiusNote` in `smallbodies.json`). Figures the brief asked to confirm were checked against the
+  publications on 2026-12-22:
+
+  | Body | v0.3.0 (km) | Now (km) | Source |
+  |---|---|---|---|
+  | Eris | 3754 | 1163 | Sicardy et al. 2011, Nature 478, 493 (occultation, 1163 ± 6) |
+  | Makemake | 2357.7 | 715 | Ortiz et al. 2012, Nature 491, 566; Brown 2013, ApJ 767, L7 (715 ± 7) |
+  | Haumea | 1970.1 | 798 mean | Ortiz et al. 2017, Nature 550, 219 (semi-axes 1161 ± 30, 852 ± 4, 513 ± 16) |
+  | Gonggong | 908.86 | 615 | Kiss et al. 2019, Icarus 334, 3 (diameter 1230 ± 50): **confirmed** |
+  | Quaoar | 692.62 | 555 | Braga-Ribas et al. 2013, ApJ 773, 26 (555 ± 2.5) |
+  | Sedna | 1053.2 | 498 | Pál et al. 2012, A&A 541, L6 (diameter 995 ± 80): **confirmed** |
+  | Orcus | 787.94 | 455 | Brown & Butler 2018, AJ 156, 164 (diameter 910 +50/-40): **confirmed** |
+
+  Haumea's 798 km is the volume-equivalent radius of the published ellipsoid, (1161 x 852 x 513)^(1/3).
+- Every small-body record now has `radiusSource`: 65 from SBDB diameters, 8 measured (the seven above and Pluto,
+  New Horizons 1188.3 km), 0 estimated. A future fetch that has to guess will mark the body `estimated`, and the
+  inspector then shows an "estimated" badge and a note in words. Sizes were applied with
+  `node scripts/fetch-data.mjs --sizes`, which rewrites sizes only: orbits were not re-fetched, so no small-body
+  position changed.
+- Haumea is drawn as an ellipsoid (long axis along its prime meridian, short axis its spin pole) that turns with
+  its body frame every 3.9 hours. The pole is the published ring pole; the meridian is made up (illustrative).
+- **Not done:** masses for these seven. SBDB has no GM for them, so the app still estimates mass from size at
+  2000 kg/m3. With the corrected sizes that estimate is now reasonable (Haumea 4.3e21 kg against a measured
+  4.0e21 kg) where before it was over 30 times too large for Eris.
