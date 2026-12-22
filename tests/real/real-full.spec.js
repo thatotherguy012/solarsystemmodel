@@ -1,8 +1,8 @@
 // The delivered full edition, as its owner opens it: real maps, Edge, the real graphics card, 125 % scaling.
 // Run with `npm run test:real` (see playwright.real.config.js). Every test here exists because the ordinary tests,
 // on synthetic maps and a software renderer, passed while the real thing looked broken or did not work as told.
-import { existsSync } from 'node:fs';
-import { test, expect, state, pixelAt, lookAtSurface, settle, drawnLines, selectObject, cameraAtRest } from '../e2e/helpers.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { test, expect, state, pixelAt, lookAtSurface, settle, drawnLines, selectObject, cameraAtRest, clickGlobe } from '../e2e/helpers.js';
 import { civilToJd } from '../../src/astro/time.js';
 
 test.beforeEach(({}, testInfo) => {
@@ -200,6 +200,36 @@ test('View from Olympus Base shows ground and sky, saves a picture, and leaving 
   expect(after.selection).toBe(before.selection);
   expect(after.look).toBe(before.look);
   after.pos.forEach((x, i) => expect(Math.abs(x - before.pos[i])).toBeLessThanOrEqual(1e-12 + 1e-9 * Math.abs(before.pos[i])));
+});
+
+test('a base on Vesta in 2187: Vesta is where JPL has it, and the view from the base works', async ({ app }) => {
+  // the date typed as the owner types it, the base found by its name in the search box
+  await app.fill('#timebar [data-f="text"]', '2187-03-14 06:42');
+  await app.press('#timebar [data-f="text"]', 'Enter');
+  await selectObject(app, 'Vesta Mining Camp');
+  await cameraAtRest(app);
+  const ref = JSON.parse(readFileSync(new URL('../fixtures/small-bodies-horizons.json', import.meta.url), 'utf8'));
+  const jd = await state(app, 'jd'), k = ref.jdTdb.findIndex((t) => Math.abs(t - jd) < 1 / 1440 + 70 / 86400);
+  expect(k, 'JPL\'s position for this minute is in the fixture').toBeGreaterThanOrEqual(0);
+  // where the camp and Vesta are drawn, in km from the Sun, against JPL
+  const drawn = await app.evaluate(() => {
+    const { app: a, store } = window.__ssm, s = store.get(), items = a.view.items, rel = (id) => items.find((i) => i.id === id)?.rel ?? null;
+    const camp = s.objects.find((o) => o.name === 'Vesta Mining Camp').id;
+    return { vesta: rel('vesta'), sun: rel('sun'), camp: rel(camp) };
+  });
+  const km = (p) => p.map((x, i) => (x - drawn.sun[i]) * 149597870.7), jpl = ref.bodies.vesta.r[k];
+  expect(drawn.vesta && drawn.sun && drawn.camp, 'Vesta, the camp and the Sun are in the picture').toBeTruthy();
+  const off = (p) => Math.hypot(...km(p).map((x, i) => x - jpl[i]));
+  expect(off(drawn.vesta), 'km between the Vesta on screen and JPL\'s').toBeLessThan(20000);
+  expect(off(drawn.camp)).toBeLessThan(21000);
+  // the camp has no place yet: the first "View from here" asks for one, then shows the sky from there
+  await app.locator('#inspector [data-act="view-here"]').click();
+  await clickGlobe(app, 'vesta');
+  await expect(app.locator('#be-there-panel')).toBeVisible();
+  await expect(app.locator('#be-there-panel [data-f="place"]')).toContainText('Vesta');
+  await settle(app);
+  await app.keyboard.press('Escape');
+  await expect.poll(() => state(app, 'beThere')).toBeNull();
 });
 
 test('speed on this screen: a demanding view holds at least 30 frames a second', async ({ app }) => {
