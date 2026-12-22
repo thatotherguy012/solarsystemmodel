@@ -147,6 +147,8 @@ export function createBodies(scene, opts = {}) {
    */
   function update(fc) {
     const { jd, F, camPos, pxPerRad, toggles, markerPx, selection, focus, hidden } = fc;
+    // Scenic look: true sizes, and src/scene/scenic draws the worlds (and, once fc.scenicSun is set, the Sun too)
+    const scenic = fc.look === 'scenic';
     let rebuilds = 0;
     // Heliocentric orbit lines other than the focus/selection fade when zoomed in close to a body, where
     // they would otherwise criss-cross the view in projection.
@@ -170,14 +172,15 @@ export function createBodies(scene, opts = {}) {
         if (aPx < 10) visible = false;
       }
       e.visible = visible;
-      e.mesh.visible = visible;
+      const ownMesh = visible && (!scenic || (b.type === 'star' && !fc.scenicSun));
+      e.mesh.visible = ownMesh;
       const [rx, ry, rz] = e.rel;
       const pxTrue = (e.radiusAu / Math.max(e.camDist, 1e-12)) * pxPerRad;
       let k = 1;
       const minPx = markerPx * e.markerScale;
-      if (minPx > 0 && pxTrue < minPx) k = minPx / pxTrue;
+      if (!scenic && minPx > 0 && pxTrue < minPx) k = minPx / pxTrue;
       e.pxRadius = pxTrue * k;
-      if (visible) {
+      if (ownMesh) {
         e.mesh.position.set(rx, ry, rz);
         if (e.semiAxesAu) {
           // an ellipsoid turns with the body: orient the mesh by the body frame (ecliptic axes = scene axes)
@@ -189,7 +192,7 @@ export function createBodies(scene, opts = {}) {
       }
       if (e.glow) {
         // glow diameter follows the Sun's marker (or its true disc when larger), never below 24 px
-        e.glow.visible = visible;
+        e.glow.visible = ownMesh;
         e.glow.position.set(rx, ry, rz);
         const px = Math.max(24, e.pxRadius * 4.5);
         e.glow.scale.setScalar(px / pxPerRad);

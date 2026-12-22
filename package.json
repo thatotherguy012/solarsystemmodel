@@ -6,28 +6,32 @@
   "description": "Interactive 3D solar system for hard science fiction writing: accurate planet, moon, asteroid and comet positions plus user-defined ships, fleets, stations and story events.",
   "scripts": {
     "dev": "vite",
+    "dev:full": "vite --mode full",
     "build": "vite build",
-    "build:standalone": "vite build --config vite.standalone.config.js",
+    "build:standalone": "node scripts/build-edition.mjs --edition light --out standalone",
+    "build:full": "node scripts/build-edition.mjs --edition full --out full-edition",
     "preview": "vite preview",
     "test": "npm run validate && npm run test:numeric && npm run test:e2e",
     "test:numeric": "node --test tests/numeric/",
     "test:e2e": "npm run build:test && playwright test",
-    "build:test": "vite build --config vite.standalone.config.js --outDir .test-build/standalone --logLevel warn",
+    "build:test": "node scripts/build-edition.mjs --edition light --out .test-build/standalone --quiet && node scripts/maps/make-test-maps.mjs && node scripts/build-edition.mjs --edition full --out .test-build/full --quiet",
     "validate": "node scripts/validate-astro.mjs && node scripts/validate-nbody.mjs && node scripts/validate-maneuver.mjs && node scripts/validate-porkchop.mjs && node scripts/validate-rotation.mjs && node scripts/validate-moons.mjs",
     "validate:nbody": "node scripts/validate-nbody.mjs",
     "validate:maneuver": "node scripts/validate-maneuver.mjs",
     "validate:porkchop": "node scripts/validate-porkchop.mjs",
+    "validate:rotation": "node scripts/validate-rotation.mjs",
+    "validate:moons": "node scripts/validate-moons.mjs",
     "fetch-data": "node scripts/fetch-data.mjs",
     "fetch-belt": "node scripts/fetch-belt.mjs",
-    "validate:rotation": "node scripts/validate-rotation.mjs",
-    "fetch-rotation": "node scripts/fetch-rotation.mjs",
-    "validate:moons": "node scripts/validate-moons.mjs"
+    "fetch-rotation": "node scripts/fetch-rotation.mjs"
   },
   "dependencies": {
     "three": "^0.186.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
+    "parse-exr": "^1.1.0",
+    "sharp": "^0.35.6",
     "vite": "^8.3.4",
     "vite-plugin-singlefile": "^2.3.3"
   }

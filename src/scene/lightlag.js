@@ -9,7 +9,7 @@ import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { sightings, privateContext, formatAge, planetIds } from '../sim/lightlag.js';
 import { existsAt } from '../sim/custom.js';
 import { getBody } from '../sim/ephemeris.js';
-import { hiddenSetOf } from '../sim/store.js';
+import { hiddenSetOf, effectiveToggles } from '../sim/store.js';
 
 const GHOST_PX = 16;
 const LABEL_H = 15;
@@ -112,7 +112,7 @@ export function createLightLagView(o) {
     const hidden = hiddenSetOf(s);
     const out = [];
     for (const obj of s.objects) {
-      if (obj.id === observer || hidden.has(obj.id) || !s.toggles.custom) continue;
+      if (obj.id === observer || hidden.has(obj.id) || !effectiveToggles(s).custom) continue;
       // drawn now (category, zoom rules), or gone now but possibly still "seen" (decided after the solve)
       if (existsAt(obj, s.jd) ? o.isVisible(obj.id) : true) out.push(obj.id);
     }

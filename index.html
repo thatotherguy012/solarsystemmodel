@@ -62,6 +62,10 @@
       <main id="viewport">
         <div id="canvas-host" class="canvas-host"></div>
         <div class="overlay-top">
+          <div id="look-switch" class="seg-switch look-switch" role="group" aria-label="Look">
+            <button data-look="scenic" aria-pressed="false" title="Scenic: every world at its true size, turning on its real axis, lit only by the Sun. Orbit lines and grids are off until you switch them on.">Scenic</button>
+            <button data-look="chart" aria-pressed="true" title="Chart: enlarged markers, orbit lines and grids, for planning and tracking.">Chart</button>
+          </div>
           <div id="toggle-chips" class="chips" role="group" aria-label="Visibility"></div>
           <label class="marker-size" title="Minimum on-screen body radius (0 = true scale)">
             <span>Marker size</span>

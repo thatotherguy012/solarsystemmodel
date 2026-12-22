@@ -3,11 +3,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { AU_KM } from '../astro/constants.js';
-import { store, hiddenSetOf, selectedIds } from '../sim/store.js';
+import { store, hiddenSetOf, selectedIds, effectiveToggles } from '../sim/store.js';
 import { tick } from '../sim/clock.js';
 import { getBody, hasBody } from '../sim/ephemeris.js';
 import { positionOf, routePhase, existsAt } from '../sim/custom.js';
 import { createBodies, largestMoonOrbitAu } from './bodies.js';
+import { createScenic } from './scenic/index.js';
 import { createCustomObjects } from './customObjects.js';
 import { createGrid } from './grid.js';
 import { createStarfield } from './starfield.js';
@@ -96,6 +97,9 @@ export function createRenderer(container, opts) {
   const grid = createGrid(scene);
   const belt = createBelt(scene);
   const bodies = createBodies(scene, { onLabelCreated: opts.onLabelCreated });
+  // The Scenic look: worlds at true size with real light (src/scene/scenic). It draws nothing in the Chart look.
+  const scenic = createScenic({ scene, renderer, bodies });
+  const BG = { chart: new THREE.Color('#03050a'), scenic: new THREE.Color('#000000') };
   const custom = createCustomObjects(scene, { onLabelCreated: opts.onLabelCreated });
   const measure = createMeasure(scene);
   const preview = createPreview(scene);
@@ -290,7 +294,7 @@ export function createRenderer(container, opts) {
     const id = labelEl ? labelEl.dataset.id : pickAt(x, y);
     setHover(id);
     if (opts.onHover?.(id, ev)) return; // the command bar shows its own tooltip while targeting
-    if (!id && store.get().toggles.belt) {
+    if (!id && effectiveToggles().belt) {
       const a = belt.pickAt(x, y);
       showTip(a ? `<b>${escHtml(a.name)}</b><span class="muted"> · a ${a.a.toFixed(3)} AU · H ${a.H.toFixed(1)} · ${escHtml(a.zone)}</span>` : null, x, y);
     } else showTip(null);
@@ -374,7 +378,8 @@ export function createRenderer(container, opts) {
 
     sunLight.position.set(-F[0], -F[1], -F[2]);
     const fc = {
-      jd, F, ctx, camera, camPos: camera.position, camDistance: camDistance(), pxPerRad, width, height, toggles: s.toggles, markerPx: s.markerPx,
+      jd, F, ctx, camera, camPos: camera.position, camDistance: camDistance(), pxPerRad, width, height, toggles: effectiveToggles(s), markerPx: s.markerPx,
+      look: s.look, sunlight: s.sunlight, quality: s.quality,
       selection: s.selection, focus: displayedFocus, measure: s.measure, items: [], screen: new Map(), project,
       hidden: hiddenSetOf(s), playing: s.playing, rate: s.rate,
     };
@@ -382,6 +387,8 @@ export function createRenderer(container, opts) {
     grid.update(fc);
     belt.update(fc);
     bodies.update(fc);
+    scenic.update(fc);
+    scene.background = BG[s.look] ?? BG.chart;
     custom.update(fc);
     measure.update(fc);
     preview.update(fc);
@@ -445,6 +452,9 @@ export function createRenderer(container, opts) {
     isVisibleAt(id) { const it = lastItems.find((i) => i.id === id); return !!it?.visible; },
     beltCount: () => belt.count(),
     get camera() { return camera; },
+    /** The Scenic look's module (maps, plugins, debug read-outs). */
+    get scenic() { return scenic; },
+    get renderer() { return renderer; },
     get controls() { return controls; },
     get items() { return lastItems; },
     existsAt,

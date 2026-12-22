@@ -1,6 +1,7 @@
 // Tiny observable application state. The single source of mutable app state (DESIGN.md §10).
 import { createContext } from './custom.js';
 import { nowJd } from '../astro/time.js';
+import { EDITION } from '../edition.js';
 
 /** Default visibility toggles. */
 export const DEFAULT_TOGGLES = {
@@ -8,6 +9,30 @@ export const DEFAULT_TOGGLES = {
 };
 
 const DETAIL_KEY = 'ssm.ui.detail';
+const LOOK_KEY = 'ssm.ui.look';
+const SCENIC_TOGGLES_KEY = 'ssm.ui.scenicToggles';
+const QUALITY_KEY = 'ssm.ui.quality';
+const SUNLIGHT_KEY = 'ssm.ui.sunlight';
+
+/**
+ * Layers the Scenic look hides by default: it shows the sky as it is, so no orbit lines, grids or belt dots until
+ * you switch them on. The Scenic look keeps its own on/off choices (remembered in this browser), so switching looks
+ * never changes the Chart look's layers, which are saved with the scenario.
+ */
+export const SCENIC_TOGGLE_DEFAULTS = { orbits: false, grid: false, belt: false, kirkwood: false, beltMean: false };
+export const QUALITY_LEVELS = ['auto', 'low', 'medium', 'high'];
+
+const readLocal = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+const writeLocal = (key, value) => { try { localStorage.setItem(key, value); } catch { /* ignore */ } };
+/** The look to start in: the remembered choice, else Scenic for the full edition and Chart for the light one. */
+function loadLook() {
+  const v = readLocal(LOOK_KEY);
+  return v === 'scenic' || v === 'chart' ? v : EDITION === 'full' ? 'scenic' : 'chart';
+}
+function loadScenicToggles() {
+  try { const v = JSON.parse(readLocal(SCENIC_TOGGLES_KEY) ?? 'null'); if (v && typeof v === 'object') return { ...SCENIC_TOGGLE_DEFAULTS, ...v }; } catch { /* ignore */ }
+  return { ...SCENIC_TOGGLE_DEFAULTS };
+}
 function loadDetail() {
   try { return localStorage.getItem(DETAIL_KEY) === 'full' ? 'full' : 'simple'; } catch { return 'simple'; }
 }
@@ -37,6 +62,10 @@ function loadDetail() {
  * @property {string[]} multiSelection   further ships selected with shift-click (commands apply to all of them)
  * @property {{mode:'goto'|'intercept'|'place', ids:string[]}|null} command  targeting mode of the command bar
  * @property {'simple'|'full'} detail     inspector / editor detail level (UI preference, localStorage)
+ * @property {'scenic'|'chart'} look       Scenic (true sizes, real light) or Chart (markers, lines, grids); localStorage
+ * @property {Object} scenicToggles         the Scenic look's own layer choices, overriding `toggles` (localStorage)
+ * @property {'auto'|'low'|'medium'|'high'} quality  rendering quality of the Scenic look (localStorage)
+ * @property {'auto'|'true'} sunlight       'auto': exposure follows the sunlight where you look; 'true': as dim as it really is
  */
 
 function createStore(initial) {
@@ -93,6 +122,10 @@ export const store = createStore({
   multiSelection: [],
   command: null,
   detail: loadDetail(),
+  look: loadLook(),
+  scenicToggles: loadScenicToggles(),
+  quality: QUALITY_LEVELS.includes(readLocal(QUALITY_KEY)) ? readLocal(QUALITY_KEY) : 'auto',
+  sunlight: readLocal(SUNLIGHT_KEY) === 'true' ? 'true' : 'auto',
 });
 
 /** Switch the Simple / Full detail level (remembered in this browser). */
@@ -100,6 +133,48 @@ export function setDetail(detail) {
   const v = detail === 'full' ? 'full' : 'simple';
   try { localStorage.setItem(DETAIL_KEY, v); } catch { /* ignore */ }
   store.set({ detail: v });
+}
+
+/** Switch between the Scenic and the Chart look (remembered in this browser). */
+export function setLook(look) {
+  const v = look === 'scenic' ? 'scenic' : 'chart';
+  writeLocal(LOOK_KEY, v);
+  store.set({ look: v });
+}
+
+/** Rendering quality of the Scenic look (remembered in this browser). */
+export function setQuality(q) {
+  const v = QUALITY_LEVELS.includes(q) ? q : 'auto';
+  writeLocal(QUALITY_KEY, v);
+  store.set({ quality: v });
+}
+
+/** 'auto' (exposure follows the sunlight where you look) or 'true' (as dim as it really is out there). */
+export function setSunlight(mode) {
+  const v = mode === 'true' ? 'true' : 'auto';
+  writeLocal(SUNLIGHT_KEY, v);
+  store.set({ sunlight: v });
+}
+
+let effFor = null, effValue = null;
+/** The layer switches in force: the scenario's toggles, with the Scenic look's own choices on top while it is on. */
+export function effectiveToggles(state = store.get()) {
+  if (state.look !== 'scenic') return state.toggles;
+  if (!effFor || effFor.t !== state.toggles || effFor.s !== state.scenicToggles) {
+    effFor = { t: state.toggles, s: state.scenicToggles };
+    effValue = { ...state.toggles, ...state.scenicToggles };
+  }
+  return effValue;
+}
+
+/** Switch a layer on or off in the current look. */
+export function setToggle(key, value) {
+  const s = store.get();
+  if (s.look === 'scenic') {
+    const next = { ...s.scenicToggles, [key]: !!value };
+    writeLocal(SCENIC_TOGGLES_KEY, JSON.stringify(next));
+    store.set({ scenicToggles: next });
+  } else store.set({ toggles: { ...s.toggles, [key]: !!value } });
 }
 
 /** All selected ids: the primary selection first, then shift-clicked extras. */

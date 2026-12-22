@@ -1,5 +1,6 @@
 // Shared helpers for the end-to-end tests.
 import { test as base, expect } from '@playwright/test';
+import sharp from 'sharp';
 
 /**
  * `app` fixture: opens the app (dev server or the file opened from disk, depending on the project) with
@@ -8,10 +9,12 @@ import { test as base, expect } from '@playwright/test';
  */
 export const test = base.extend({
   appUrl: async ({}, use, testInfo) => { await use(testInfo.project.metadata.appUrl); },
-  app: async ({ page, appUrl }, use) => {
+  /** Console errors a test expects (regular expressions), e.g. the browser's own line for a deliberately missing file. */
+  allowConsole: [[], { option: true }],
+  app: async ({ page, appUrl, allowConsole }, use) => {
     const problems = [];
     page.on('pageerror', (err) => problems.push(`uncaught: ${err.message}`));
-    page.on('console', (msg) => { if (msg.type() === 'error') problems.push(`console.error: ${msg.text()}`); });
+    page.on('console', (msg) => { if (msg.type() === 'error' && !allowConsole.some((re) => re.test(msg.text()))) problems.push(`console.error: ${msg.text()}`); });
     await openApp(page, appUrl);
     await use(page);
     expect(problems, 'no console errors or uncaught exceptions').toEqual([]);
@@ -34,6 +37,64 @@ export async function reloadApp(page) {
   await page.waitForTimeout(1500);
   await page.reload();
   await page.waitForFunction(() => window.__ssm && window.__ssm.app.view && window.__ssm.app.view.items.length > 0);
+}
+
+/** Mean colour [r, g, b] of a small square of the page around (x, y), in CSS pixels of the viewport. */
+export async function pixelAt(page, x, y, half = 2) {
+  const png = await page.screenshot({ clip: { x: Math.round(x) - half, y: Math.round(y) - half, width: 2 * half + 1, height: 2 * half + 1 } });
+  const { data, info } = await sharp(png).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  const sum = [0, 0, 0];
+  for (let i = 0; i < data.length; i += info.channels) { sum[0] += data[i]; sum[1] += data[i + 1]; sum[2] += data[i + 2]; }
+  const n = data.length / info.channels;
+  return sum.map((v) => v / n);
+}
+
+/**
+ * Put the camera over a point of a world's surface (east longitude, latitude in degrees) at `radii` body radii from
+ * the centre, in the Scenic look, and wait until the scene has settled (maps loaded). Returns where given surface
+ * points land on the page: { centre: {x, y}, points: [{x, y}, ...] } in viewport pixels.
+ * With `lit` (the default) the date is moved, within one turn of the world after `jd`, to when the Sun is highest
+ * over that point, so the point is in daylight.
+ */
+export async function lookAtSurface(page, body, lonDeg, latDeg, { radii = 4, jd = null, also = [], lit = true } = {}) {
+  await page.evaluate(({ body, lonDeg, latDeg, radii, jd, lit }) => {
+    const { store, app, api } = window.__ssm;
+    store.set({ look: 'scenic', playing: false, selection: null, focus: body, ...(jd ? { jd } : {}) });
+    if (lit) {
+      const t0 = store.get().jd;
+      const turnDays = Math.abs(api.getBody(body).rotationHours || 24) / 24;
+      let best = t0, bestDot = -2;
+      for (let k = 0; k < 96; k++) {
+        const t = t0 + (turnDays * k) / 96;
+        const d = api.lonLatToDirection(api.getBodyFrame(body, t), lonDeg, latDeg);
+        const p = api.getPosition(body, t), n = Math.hypot(p[0], p[1], p[2]);
+        const dot = -(d[0] * p[0] + d[1] * p[1] + d[2] * p[2]) / n;
+        if (dot > bestDot) { bestDot = dot; best = t; }
+      }
+      store.set({ jd: best });
+    }
+    const t = store.get().jd;
+    const d = api.lonLatToDirection(api.getBodyFrame(body, t), lonDeg, latDeg);
+    const dir = app.view.camera.position.clone().set(d[0], d[1], d[2]);
+    app.view.moveCamera({ id: body, distance: radii * api.getBody(body).radiusKm / 149597870.7, dir, animate: false, recentre: true });
+  }, { body, lonDeg, latDeg, radii, jd, lit });
+  await page.waitForFunction(() => { const m = window.__ssm.app.view.scenic.debug().maps; return m.pending === 0; }, null, { timeout: 30000 });
+  await page.waitForTimeout(400);
+  return page.evaluate(({ body, also }) => {
+    const { store, app, api } = window.__ssm;
+    const t = store.get().jd;
+    const frame = api.getBodyFrame(body, t);
+    const R = api.getBody(body).radiusKm / 149597870.7;
+    const cam = app.view.camera;
+    const rect = document.querySelector('canvas.gl-canvas').getBoundingClientRect();
+    const project = (lon, lat) => {
+      const d = api.lonLatToDirection(frame, lon, lat);
+      // the followed body is at the scene origin
+      const v = cam.position.clone().set(d[0] * R, d[1] * R, d[2] * R).project(cam);
+      return { x: rect.left + (v.x + 1) * 0.5 * rect.width, y: rect.top + (1 - v.y) * 0.5 * rect.height };
+    };
+    return { centre: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, points: also.map(([lon, lat]) => project(lon, lat)) };
+  }, { body, also });
 }
 
 /** Read a value from the app's store. */

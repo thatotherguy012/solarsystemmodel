@@ -26,6 +26,9 @@ import { AU_KM } from './astro/constants.js';
 import { initStoryTools } from './ui/storyTools.js';
 import { takeMigrationReport } from './sim/migrate.js';
 import { showMoonNotice } from './ui/modals/moonNotice.js';
+import { getBodyFrame, getPosition, getBody } from './sim/ephemeris.js';
+import { lonLatToDirection, directionToLonLat } from './astro/rotation.js';
+import { EDITION } from './edition.js';
 
 initEphemeris(buildCatalog());
 
@@ -146,7 +149,7 @@ store.subscribe((_s, changed) => { if (changed.includes('measure') || changed.in
 renderBanner();
 
 // Handle for debugging (development builds) and for the automated tests (any build opened with ?test=1).
-if (import.meta.env.DEV || new URLSearchParams(location.search).has('test')) window.__ssm = { store, app, applyScenario, exampleScenario };
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('test')) window.__ssm = { store, app, applyScenario, exampleScenario, edition: EDITION, api: { getBodyFrame, getPosition, getBody, lonLatToDirection, directionToLonLat } };
 
 // A scenario saved before the moons were corrected has just been brought up to date: say what changed, once.
 showMoonNotice(app, takeMigrationReport());

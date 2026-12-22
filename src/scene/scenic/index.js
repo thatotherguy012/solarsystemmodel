@@ -1,0 +1,195 @@
+// The scenic look (brief stage 1): worlds at true size, turning on their real axes, lit only by the Sun.
+//
+// This module owns everything the Scenic look draws for natural bodies. bodies.js still computes positions, labels,
+// orbit lines and the screen items used for picking (so labels, selection and every tool work in both looks); in the
+// scenic look it hides its own marker spheres and this module draws instead:
+//   - a textured, shaded ellipsoid for every world that is big enough on screen to show a disc;
+//   - a point of light, as bright as the world would really appear, for every world that is not.
+// Feature modules (atmospheres, rings, the Sun, the sky, eclipses) plug in through `plugins`.
+//
+// Per-frame contract for plugins: `plugin.update(fc, ctx)` where `fc` is the renderer's frame context and `ctx` is
+// { items, maps, look, quality, sunDirOf(id), frameOf(id) } (see below). A plugin adds its own objects to `group`.
+import * as THREE from 'three';
+import { AU_KM } from '../../astro/constants.js';
+import { bodyRadiiKm } from '../../astro/rotation.js';
+import { getBodyFrame, getPosition } from '../../sim/ephemeris.js';
+import { surfaceOf } from '../../data/surfaces.js';
+import { createMapManager } from './maps.js';
+import { bodySphere } from './geometry.js';
+import { createBodyMaterial, updateBodyMaterial } from './bodyMaterial.js';
+import { setExposure, sphereMagnitude, pointLook, pointTexture, sharedUniforms } from './lighting.js';
+
+/** Below this apparent radius (pixels) a world is drawn as a point of light instead of a disc. */
+export const DISC_MIN_PX = 1.4;
+/** Map level by apparent radius in pixels: 2K below the first, 4K below the second, 8K above. */
+const LEVEL_PX = [220, 520];
+
+const POINT_VERT = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_vertex>
+attribute float aSize;
+attribute vec3 aColor;
+varying vec3 vColor;
+void main() {
+  vColor = aColor;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_PointSize = aSize;
+  #include <logdepthbuf_vertex>
+}`;
+const POINT_FRAG = /* glsl */ `
+#include <common>
+#include <logdepthbuf_pars_fragment>
+uniform sampler2D uSprite;
+varying vec3 vColor;
+void main() {
+  #include <logdepthbuf_fragment>
+  float a = texture2D(uSprite, gl_PointCoord).r;
+  gl_FragColor = vec4(vColor * a, a);
+  #include <colorspace_fragment>
+}`;
+
+/**
+ * @param {{scene:THREE.Scene, renderer:THREE.WebGLRenderer, bodies:{entries:Object[], byId:Map}, invalidate?:()=>void}} deps
+ */
+export function createScenic({ scene, renderer, bodies, invalidate = () => {} }) {
+  const group = new THREE.Group();
+  group.name = 'scenic';
+  group.visible = false;
+  scene.add(group);
+  const maps = createMapManager({ anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()), onLoad: invalidate });
+  const sphere = bodySphere(128, 64);
+  /** id -> { e (bodies.js entry), body, surface, radiiAu, mesh, material, frame, sunDir, sunDist, px } */
+  const items = new Map();
+  for (const e of bodies.entries) {
+    const b = e.body;
+    if (b.type === 'star') continue; // the Sun is drawn by its own plugin
+    const tri = b.semiAxesKm ?? bodyRadiiKm(b.id);
+    const radiiKm = tri && tri[0] > 0 ? tri : [b.radiusKm, b.radiusKm, b.radiusKm];
+    items.set(b.id, {
+      e, body: b, surface: surfaceOf(b), radiiAu: radiiKm.map((x) => x / AU_KM), mesh: null, material: null,
+      frame: null, sunDir: [1, 0, 0], sunDist: 1, px: 0, disc: false,
+    });
+  }
+
+  // ---- points of light for worlds too small to show a disc
+  const capacity = items.size;
+  const pGeom = new THREE.BufferGeometry();
+  const pPos = new Float32Array(capacity * 3), pCol = new Float32Array(capacity * 3), pSize = new Float32Array(capacity);
+  pGeom.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(THREE.DynamicDrawUsage));
+  pGeom.setAttribute('aColor', new THREE.BufferAttribute(pCol, 3).setUsage(THREE.DynamicDrawUsage));
+  pGeom.setAttribute('aSize', new THREE.BufferAttribute(pSize, 1).setUsage(THREE.DynamicDrawUsage));
+  const points = new THREE.Points(pGeom, new THREE.ShaderMaterial({
+    vertexShader: POINT_VERT, fragmentShader: POINT_FRAG, uniforms: { ...sharedUniforms(), uSprite: { value: pointTexture() } },
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  }));
+  points.frustumCulled = false;
+  points.renderOrder = 1;
+  group.add(points);
+
+  const basis = new THREE.Matrix4(), ax = new THREE.Vector3(), ay = new THREE.Vector3(), az = new THREE.Vector3();
+  const col = new THREE.Color();
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  /** @type {{name:string, update:(fc:Object, ctx:Object)=>void, setVisible?:(v:boolean)=>void}[]} */
+  const plugins = [];
+  let quality = { name: 'high', maxLevel: 2 };
+
+  function ensureMesh(it) {
+    if (it.mesh) return;
+    const a = it.radiiAu[0];
+    it.material = createBodyMaterial(it.body, it.surface, [1, it.radiiAu[1] / a, it.radiiAu[2] / a]);
+    it.mesh = new THREE.Mesh(sphere, it.material);
+    it.mesh.name = `scenic-${it.body.id}`;
+    it.mesh.frustumCulled = false; // positions are focus-relative and huge ranges make the bounds unreliable
+    group.add(it.mesh);
+  }
+
+  /** Exposure for this frame: "auto" follows the sunlight where the camera is looking, "true" keeps the 1 AU value. */
+  function exposureFor(fc) {
+    if (fc.sunlight === 'true') return 1;
+    const F = fc.F;
+    const d2 = F[0] * F[0] + F[1] * F[1] + F[2] * F[2];
+    // near the Sun itself the disc sets the exposure (the Sun plugin refines this); elsewhere undo the 1/d^2 falloff
+    return Math.min(Math.max(d2, 0.02), 6000);
+  }
+
+  function update(fc) {
+    const on = fc.look === 'scenic';
+    if (group.visible !== on) { group.visible = on; for (const p of plugins) p.setVisible?.(on); }
+    if (!on) return;
+    const { jd, F, camPos, pxPerRad } = fc;
+    setExposure(exposureFor(fc));
+    let n = 0;
+    for (const it of items.values()) {
+      const e = it.e;
+      const rel = e.rel;
+      const a = it.radiiAu[0];
+      const px = (a / Math.max(e.camDist, 1e-12)) * pxPerRad;
+      it.px = px;
+      // heliocentric position -> direction and distance to the Sun
+      const hx = rel[0] + F[0], hy = rel[1] + F[1], hz = rel[2] + F[2];
+      const dSun = Math.hypot(hx, hy, hz) || 1e-9;
+      it.sunDist = dSun;
+      it.sunDir = [-hx / dSun, -hy / dSun, -hz / dSun];
+      it.disc = e.visible && px >= DISC_MIN_PX;
+      if (it.disc) {
+        ensureMesh(it);
+        const f = getBodyFrame(it.body.id, jd);
+        it.frame = f;
+        basis.makeBasis(ax.fromArray(f.x), ay.fromArray(f.y), az.fromArray(f.z));
+        it.mesh.quaternion.setFromRotationMatrix(basis);
+        it.mesh.position.set(rel[0], rel[1], rel[2]);
+        it.mesh.scale.set(it.radiiAu[0], it.radiiAu[1], it.radiiAu[2]);
+        it.mesh.visible = true;
+        const cam = [(camPos.x - rel[0]) / a, (camPos.y - rel[1]) / a, (camPos.z - rel[2]) / a];
+        const level = px < LEVEL_PX[0] ? 0 : px < LEVEL_PX[1] ? 1 : 2;
+        updateBodyMaterial(it.material, {
+          sunDirObj: [dot(f.x, it.sunDir), dot(f.y, it.sunDir), dot(f.z, it.sunDir)],
+          sunIrr: 1 / (dSun * dSun),
+          camPosObj: [dot(f.x, cam), dot(f.y, cam), dot(f.z, cam)],
+          colorMap: maps.get(it.body.id, 'color', Math.min(level, quality.maxLevel)),
+          level, px,
+        });
+      } else if (it.mesh) it.mesh.visible = false;
+      // point of light: every visible world below ~3 px (it blends into the disc as the disc grows)
+      if (e.visible && px < 3) {
+        const toCam = [camPos.x - rel[0], camPos.y - rel[1], camPos.z - rel[2]];
+        const dc = Math.hypot(toCam[0], toCam[1], toCam[2]) || 1e-12;
+        const phase = Math.acos(Math.max(-1, Math.min(1, dot(it.sunDir, toCam) / dc)));
+        const mag = sphereMagnitude(a, it.surface.albedo, dSun, dc, phase) - 2.5 * Math.log10(sharedUniforms().uExposure.value);
+        const look = pointLook(mag);
+        const fade = px < DISC_MIN_PX ? 1 : Math.max(0, 1 - (px - DISC_MIN_PX) / (3 - DISC_MIN_PX));
+        col.set(it.body.color).lerp(WHITE, 0.55);
+        const k = look.intensity * fade;
+        pPos[3 * n] = rel[0]; pPos[3 * n + 1] = rel[1]; pPos[3 * n + 2] = rel[2];
+        pCol[3 * n] = col.r * k; pCol[3 * n + 1] = col.g * k; pCol[3 * n + 2] = col.b * k;
+        // sprite diameter: the soft sprite's visible core is about 40% of its width
+        pSize[n] = Math.max(look.sizePx * 2.5, px * 2.5) * 2 * renderer.getPixelRatio();
+        n++;
+      }
+    }
+    pGeom.setDrawRange(0, n);
+    pGeom.attributes.position.needsUpdate = true;
+    pGeom.attributes.aColor.needsUpdate = true;
+    pGeom.attributes.aSize.needsUpdate = true;
+    const ctx = { items, maps, quality, group };
+    for (const p of plugins) p.update(fc, ctx);
+    maps.endFrame();
+  }
+
+  return {
+    update,
+    maps,
+    group,
+    items,
+    /** Register a feature module: { name, update(fc, ctx), setVisible?(on) }. */
+    use(plugin) { plugins.push(plugin); plugin.setVisible?.(group.visible); return plugin; },
+    plugins,
+    /** Quality level: { name, maxLevel (0 = 2K, 1 = 4K, 2 = 8K), ... }. */
+    setQuality(q) { quality = { ...quality, ...q }; maps.setMaxLevel(quality.maxLevel); },
+    /** For tests: which worlds are drawn as discs, the map statistics, the heliocentric position of a body. */
+    debug: () => ({ discs: [...items.values()].filter((i) => i.disc).map((i) => i.body.id), maps: maps.stats(), exposure: sharedUniforms().uExposure.value }),
+    positionOf: (id, jd) => getPosition(id, jd),
+  };
+}
+
+const WHITE = new THREE.Color(1, 1, 1);

@@ -1,6 +1,6 @@
 // Top bar (scenario name, search, + Add, Scenario ▾, Tools ▾, Simple / Full switch, Help) and the view toolbar over
 // the canvas (visibility chips, marker size, View menu with the rarely used layers, "Following: X" pill, first-run tip).
-import { store, setDetail } from '../sim/store.js';
+import { store, setDetail, setLook, setToggle, effectiveToggles } from '../sim/store.js';
 import { nameOf } from '../sim/custom.js';
 
 const CHIPS = [
@@ -67,8 +67,7 @@ export function initTopbar(app) {
     b.textContent = label;
     b.title = `Show or hide ${what}`;
     b.addEventListener('click', () => {
-      const t = store.get().toggles;
-      store.set({ toggles: { ...t, [key]: !t[key] } });
+      setToggle(key, !effectiveToggles()[key]);
     });
     chips.appendChild(b);
   }
@@ -112,8 +111,7 @@ export function initTopbar(app) {
   $('view-menu').addEventListener('click', (ev) => {
     const tg = ev.target.closest('button[data-toggle]');
     if (tg) {
-      const t = store.get().toggles;
-      store.set({ toggles: { ...t, [tg.dataset.toggle]: !t[tg.dataset.toggle] } });
+      setToggle(tg.dataset.toggle, !effectiveToggles()[tg.dataset.toggle]);
       return; // keep the menu open for further toggles
     }
     const b = ev.target.closest('button[data-view]');
@@ -141,7 +139,7 @@ export function initTopbar(app) {
   });
 
   const renderToggles = () => {
-    const t = store.get().toggles;
+    const t = effectiveToggles();
     for (const b of chips.children) b.setAttribute('aria-pressed', String(!!t[b.dataset.key]));
     for (const b of $('view-menu').querySelectorAll('[data-toggle]')) b.setAttribute('aria-checked', String(!!t[b.dataset.toggle]));
   };
@@ -163,6 +161,19 @@ export function initTopbar(app) {
     document.getElementById('app').dataset.detail = d;
   };
   renderDetail();
+
+  // ---- Scenic / Chart
+  const lookSw = $('look-switch');
+  lookSw.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-look]');
+    if (b) setLook(b.dataset.look);
+  });
+  const renderLook = () => {
+    const look = store.get().look;
+    for (const b of lookSw.querySelectorAll('[data-look]')) b.setAttribute('aria-pressed', String(b.dataset.look === look));
+    document.getElementById('app').dataset.look = look;
+  };
+  renderLook();
 
   // ---- "Following: X" pill
   const pill = $('follow-pill');
@@ -198,7 +209,8 @@ export function initTopbar(app) {
 
   store.subscribe((s, changed) => {
     if (changed.includes('scenarioName')) renderName();
-    if (changed.includes('toggles')) renderToggles();
+    if (changed.includes('toggles') || changed.includes('scenicToggles') || changed.includes('look')) renderToggles();
+    if (changed.includes('look')) renderLook();
     if (changed.includes('markerPx')) renderSlider();
     if (changed.includes('detail')) renderDetail();
     if (changed.includes('focus') || changed.includes('objects')) { lastPill = ''; renderPill(); }
