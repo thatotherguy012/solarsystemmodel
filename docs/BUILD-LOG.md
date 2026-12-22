@@ -1188,3 +1188,77 @@ Horizons gives 2.57156, 2.75290 and 22.895 min. Also looked at: Apophis with its
 message, and Ceres on its line in the belt in Chart.
 
 **Size:** light edition 2,547,676 bytes (limit 3 MB; it was 1,990,077). Full edition 88 files, 202,971,959 bytes.
+
+## How far a position can be trusted, said in the inspector (2026-12-22)
+
+Added at the owner's request: every natural world now has one line, "Position: within about 0.17° (1,900 km) of NASA JPL
+on this date, seen from Jupiter.", in both looks, in Simple and Full, whichever tab is open.
+
+### Measured first
+
+Nothing in the repository gave an error by date. `scripts/validate-astro.mjs` checks four planets at two dates; the
+moons had one worst figure for the whole span. So every world was measured again against JPL Horizons, 1900 to 2300
+(`npm run measure-accuracy`): planets every 11 to 29 days, the Moon every 5, each moon at about 20,000 dates that its
+fit had not used. Largest errors:
+
+| World | Angle | km | World | Angle | km |
+|---|---|---|---|---|---|
+| Mercury | 0.013° | 10,300 | Ariel | 1.15° | 3,810 |
+| Venus | 0.015° | 27,600 | Himalia | 2.34° | 638,000 |
+| Earth | 0.013° | 32,300 | Hyperion | 4.41° | 103,000 |
+| Mars | 0.053° | 191,000 | Nereid | 12.5° | 302,000 |
+| Jupiter | 0.19° | 2.63 million | the other 24 moons | up to 0.64° | |
+| Saturn | 0.35° | 8.73 million | the Moon | 0.043° | 288 |
+| Uranus | 0.28° | 13.4 million | the 73 small bodies | up to 0.023° | |
+| Neptune | 0.096° | 7.55 million | | | |
+
+**The notes in Help and README were wrong about the planets:** "a few arcminutes, Jupiter up to 5′, 10⁵ to 10⁶ km". Jupiter
+is up to 12′ off, Saturn 21′ and nearly nine million km. The texts now carry the measured figures. The planets
+themselves were not touched.
+
+### One figure per date
+
+Errors are kept as **time**: how many days early or late the world would have to be on its path, the largest of each ten
+years. Times its speed on the date shown, that gives degrees and km. For most worlds this is the same as one figure per
+decade; for Nereid it is the difference between a useful line and a useless one: a figure per decade would be 33 times
+too large on a typical date, this one is 1.7 times. It is capped at the largest error found anywhere, and rounded up.
+
+The small bodies stay within 0.023° of JPL's orbit at every date, so what matters for them is how good JPL's orbit is:
+
+- **JPL's stated uncertainty**, every 180 days, three times the one-sigma figure (one sigma is too little for the word
+  "within"). Above an eighth of a turn the line says "could be anywhere on its orbit" (Apophis in 2187).
+- **Comets**: that stated figure is far too kind. JPL gives Encke's orbit in 1901 an uncertainty of under an hour, but the
+  orbit it worked out from the observations of 1901 is five days away. Horizons keeps such an orbit for each past
+  return; all 105 of them since 1900 were compared with the present one, and the line uses the difference: "could be
+  about 37° out on this date. JPL's orbit of this comet is fitted to the years 2018 to 2026, and is 5.1 days off at its
+  return of 1901." Against all 20,000 comparisons the figure shown is typically 1.1 times the real one; it was
+  smaller in 25, by a tenth of a degree at most.
+- **Comets far ahead**: nobody can measure that, so there is no figure. When the same orbit, run back equally far, missed
+  a return by a day or more, the line says so and warns (Encke and Giacobini-Zinner in 2187).
+
+The line is a warning (◇ and the badge "Position uncertain") above 1°, outside the checked years, and in the last two
+cases. It replaces the "Certainty" row of the section above; "Position uncertain" therefore follows the figure for the
+date now, no longer a fixed year.
+
+### Checks
+
+- `scripts/validate-accuracy.mjs`, new in `npm run validate`: the figure shown is never smaller than the real error, in
+  degrees and in km, for all 110 worlds at 10 or 15 dates that the measurement did not use
+  (`tests/fixtures/planets-horizons.json` is new); the warning appears exactly when it should, 1600 to 2500.
+- `tests/numeric/accuracy.test.mjs` (8 tests) and `tests/e2e/position-note.spec.js` (2 tests: a planet, a moon, Ceres in
+  2187, Encke far from its returns, Apophis, Mars in 2350; both looks, Simple and Full, every tab).
+- The upgrade message, Help, README and the hand-back report carry the new figures.
+
+### Tests and size (copied from the runs, on the code as committed)
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0: eight scripts, all "ALL ... PASSED" |
+| `npm run test:numeric` | 195 unit tests pass, 0 fail |
+| Click-through tests in Chrome, the three groups one after the other | 110 passed: 51 from the source files, 51 from disk, 8 on the full edition with test maps |
+| `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %) | 10 passed (1.2 min) |
+
+Not run: Edge and Firefox for the click-through tests. Looked at in Edge at 1536 x 730 and 125 %: the inspector for Europa
+and Encke (Scenic, Simple), Ceres (Chart, Full) in 2187, and Mars in 2350 (Chart, Simple).
+
+**Size:** light edition 2,609,999 bytes (limit 3 MB). Full edition 88 files, 203,034,282 bytes.

@@ -138,6 +138,7 @@ npm run validate     # numeric checks: astrodynamics core (vs JPL Horizons), N-b
 npm run validate:rotation  # only the rotation checks
 npm run validate:moons     # only the moon-position checks
 npm run validate:small-bodies  # only the positions of the named asteroids, dwarf planets and comets
+npm run validate:accuracy  # only the "Position: within about ..." figures of the inspector
 npm run fetch-rotation     # re-download the IAU rotation models (NAIF pck00011.tpc) into src/data/rotation.json
 npm run fetch-stars        # re-download the Yale Bright Star Catalogue into src/data/stars.json
 npm run validate:nbody     # only the N-body checks (integrator, targeting, flybys, parking orbits, gravity audit)
@@ -579,25 +580,35 @@ Route stops may use `"ref": null` with `x, y, z` (AU) for a fixed point. Body id
 
 ## Accuracy & data sources
 
+- **How far to trust a position**: the inspector says it for every world, for the date the clock shows, in the line that
+  begins with "Position:" ("within about 0.17° (1,900 km) of NASA JPL on this date, seen from Jupiter"). The figure
+  comes from measuring the app against JPL Horizons at thousands of dates from 1900 to 2300 (`npm run
+  measure-accuracy`, stored in `src/data/accuracy.json`) and is rounded up. The badge "Position uncertain" means more
+  than about 1° off, a date nobody has checked, or a world whose place JPL itself does not know. `npm run
+  validate:accuracy` checks the figures against JPL positions that the measurement did not use.
 - **Planets**: JPL/Standish Keplerian approximation ([approximate positions of the planets](https://ssd.jpl.nasa.gov/planets/approx_pos.html)),
-  valid 3000 BC–3000 AD; typical error a few arcminutes in heliocentric longitude (Jupiter up to ~5′ far from
-  J2000), i.e. ~10⁵–10⁶ km. Good for story geometry, not for navigation.
-- **Moon**: truncated Meeus series (*Astronomical Algorithms*, ch. 47), ~0.02° (≈150 km).
+  valid 3000 BC–3000 AD. Measured from 1900 to 2300, at most: Mercury, Venus and Earth 0.015° (32,000 km for Earth),
+  Mars 0.06° (200,000 km), Jupiter 0.2° (2.7 million km), Saturn 0.36° (8.8 million km), Uranus 0.28° (13.4 million
+  km), Neptune 0.1° (7.6 million km). Good for story geometry, not for navigation.
+- **Moon**: truncated Meeus series (*Astronomical Algorithms*, ch. 47), about 0.02° (150 km) in this century and at
+  most 0.05° (290 km) by 2300.
 - **Asteroids, dwarf planets and comets** (the 73 with names): each follows the orbit [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/)
   has for it from 1900 to 2300, including the slow changes the planets make to it. Seen from the Sun, dwarf planets,
   main-belt asteroids, Trojans and centaurs are never more than about 0.01° from JPL (Ceres and Vesta in 2187: about
   10,000 km), near-Earth objects and comets never more than about 0.02°. Pluto is placed at the balance point it
   shares with Charon. `npm run validate:small-bodies` checks every one of them.
   - **What nobody knows**: after a very close pass of a planet JPL itself cannot say where a body will be. The app then
-    shows JPL's best guess and the inspector says "Position uncertain": Apophis after 2106, Borrelly after 2118, Bennu
-    after 2135 (where JPL's orbit ends), Giacobini-Zinner after 2172, Wirtanen after 2210, Churyumov-Gerasimenko after
-    2222, Encke after 2244, Ryugu after 2256, Hartley 2 before 1942 and after 2185, Wild 2 before 1932 and after 2080.
+    shows JPL's best guess and the inspector warns of it. JPL's orbit is certain to less than half a degree until about
+    2106 for Apophis, 2118 for Borrelly, 2135 for Bennu (where the orbit ends), 2172 for Giacobini-Zinner, 2210 for
+    Wirtanen, 2222 for Churyumov-Gerasimenko, 2244 for Encke, 2256 for Ryugu; for Hartley 2 from 1942 to 2185, for
+    Wild 2 from 1932 to 2080.
   - **Comets** are also pushed by their own jets, a little differently at each return. Halley's returns of 1910 and 1986
     come out within half a day; a comet with strong jets can be days off a century away (Encke in 1901: 5 days,
-    Giacobini-Zinner in 1900: 15 days).
+    Giacobini-Zinner in 1900: 15 days). That was measured against the orbit JPL worked out for each past return: for a
+    past return the inspector gives the figure, for one too far ahead it says the comet may be days early or late.
   - **Before 1900 and after 2300** each body goes on along its last orbit. A century outside, main-belt asteroids and
     dwarf planets are usually within 2° (the worst, Davida, 10°); the others may be anywhere on their orbit.
-- **Moons**: a long-term mean orbit for each moon (a slowly turning ellipse in a slowly turning plane), fitted to [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) over 1900–2300, or as far as Horizons goes (Saturn's moons to 2250; Neptune's, Pluto's and Himalia to 2199). The 22 moons that keep one face to their planet take their position along the orbit from their IAU rotation model, so they stay locked at any date. Error as seen from the planet, over the fitted years: typically under 0.2°; at worst 0.65° for 21 of the locked moons and 1.1° for Ariel; Himalia up to 2.2°, Hyperion up to 4.2° (it is in resonance with Titan), and Nereid about 1° most of the time but briefly up to 12° as it whips through its closest approach. Outside the fitted years the orbits keep turning at the fitted rates and stay locked, but nothing checks them there. `npm run validate:moons` checks every moon against Horizons at ten dates across 2000–2200. Re-run the fit with `npm run fetch-data -- --moons`.
+- **Moons**: a long-term mean orbit for each moon (a slowly turning ellipse in a slowly turning plane), fitted to [JPL Horizons](https://ssd.jpl.nasa.gov/horizons/) over 1900–2300, or as far as Horizons goes (Saturn's moons to 2250; Neptune's, Pluto's and Himalia to 2199). The 22 moons that keep one face to their planet take their position along the orbit from their IAU rotation model, so they stay locked at any date. Error as seen from the planet, over the fitted years: typically under 0.2°; at worst 0.65° for 21 of the locked moons and 1.2° for Ariel; Himalia up to 2.4°, Hyperion up to 4.5° (it is in resonance with Titan), and Nereid under half a degree most of the time but briefly up to 13° as it whips through its closest approach. Outside the fitted years the orbits keep turning at the fitted rates and stay locked, but nothing checks them there. `npm run validate:moons` checks every moon against Horizons at ten dates across 2000–2200. Re-run the fit with `npm run fetch-data -- --moons`.
 - **Rotation**: pole and prime meridian of 47 bodies from NAIF's `pck00011.tpc` (the IAU 2015 models with their periodic terms), checked against Horizons sub-observer points to 0.11° or better (`npm run validate:rotation`). Earth turns on UT. A body with no published orientation gets a stable made-up one and is marked illustrative.
 - **Ballistic legs**: integrated (adaptive Dormand–Prince 5(4)) in the gravity of the Sun and the 8 planets — Earth
   and the Moon act as one body with their combined mass at the Earth–Moon barycentre — and targeted by differential
@@ -659,6 +670,8 @@ scripts/fetch-rotation.mjs  downloads the IAU rotation models into src/data/rota
 scripts/fetch-stars.mjs     downloads the Bright Star Catalogue into src/data/stars.json
 scripts/validate-rotation.mjs, validate-moons.mjs, validate-small-bodies.mjs   rotation, moon and small-body
                             positions against JPL Horizons
+scripts/measure-accuracy.mjs, validate-accuracy.mjs   measure every world against Horizons by date (writes
+                            src/data/accuracy.json); check the figures the inspector shows
 scripts/dev/                screenshot, picture-set and speed-measuring tools used while building
 tests/numeric/              unit tests (node --test), including the v0.3.0 baseline that guards against regressions
 tests/e2e/                  click-through tests (Playwright): dev server, light edition from disk, full edition

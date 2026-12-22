@@ -32,8 +32,8 @@ in `docs/screenshots/scenic/`, ten from the ground and from ships in `docs/scree
 
 | Real (checked against NASA JPL) | Illustrative (marked so in the app) |
 |---|---|
-| Planets' positions (within 0.2° from 2026 to 2187), true sizes, each world's tilt and spin | Any surface nobody has photographed, including the unseen parts of Pluto, Charon and Triton; every surface in the light edition |
-| Moons: 24 of 28 within 0.65° from 1900 to 2300; Ariel 1.1°, Himalia 2.2°, Hyperion 4.2°, Nereid up to 12°. The 73 named asteroids, dwarf planets and comets: within 0.02° of JPL's orbits from 1900 to 2300 | Earth's clouds (one fixed pattern), the Sun's spots, where Jupiter's Red Spot sits |
+| Planets' positions (1900 to 2300: Mercury to Mars within 0.06°, Jupiter 0.2°, Saturn 0.36°, Uranus 0.28°, Neptune 0.1°), true sizes, each world's tilt and spin | Any surface nobody has photographed, including the unseen parts of Pluto, Charon and Triton; every surface in the light edition |
+| Moons: 24 of 28 within 0.65° from 1900 to 2300; Ariel 1.2°, Himalia 2.4°, Hyperion 4.5°, Nereid briefly up to 13°. The 73 named asteroids, dwarf planets and comets: within 0.02° of JPL's orbits from 1900 to 2300 | Earth's clouds (one fixed pattern), the Sun's spots, where Jupiter's Red Spot sits |
 | Sunlight, shadows, eclipses, Saturn's ring edges, 9,096 real stars | The ground under your feet: real colour, generated shape |
 | From a place: directions, sizes, phases, and sunrise, sunset and eclipse times (also in polar night) | The colours of a sky; the haze of Mars, Venus, Titan, Pluto and Triton rests partly on estimates, and the inspector says which |
 
@@ -41,9 +41,13 @@ in `docs/screenshots/scenic/`, ten from the ground and from ships in `docs/scree
 (88 million km) from where JPL has it, Hygiea 33°, Pluto 1.7°. That is repaired: in 2187 Ceres and Vesta are within
 about 10,000 km of JPL's place, and no named small body is more than 0.02° from JPL's orbit at any date from 1900 to 2300.
 Halley comes back on 28 July 2061. What stays uncertain is what JPL itself does not know: where Apophis is after 2106 or
-Bennu after 2135, for example, and the exact day on which a comet returns a century from now. The app says so in the
-inspector ("Position uncertain"). Outside 1900 to 2300 these bodies slowly drift off. The unnamed dots of the belt
-cloud still follow fixed ellipses.
+Bennu after 2135, for example, and the exact day on which a comet returns a century from now. Outside
+1900 to 2300 these bodies slowly drift off. The unnamed dots of the belt cloud still follow fixed ellipses.
+
+**The inspector now says it for every world:** click one and read the line that begins with "Position:", for example
+"within about 0.01° (75,000 km) of NASA JPL on this date". The figure is measured, not guessed, and belongs to the date
+on the clock. A "Position uncertain" badge means more than about 1° off, a date outside the checked years, or a place
+JPL itself does not know.
 
 ## 4. What changed in your saved scenario
 
@@ -83,8 +87,8 @@ cloud still follow fixed ellipses.
 
 | | |
 |---|---|
-| Size | Light edition 2,547,676 bytes (limit 3 MB). Full edition 88 files, 203.0 MB (limit 400); largest file 13.7 MB (limit 40) |
+| Size | Light edition 2,609,999 bytes (limit 3 MB). Full edition 88 files, 203.0 MB (limit 400); largest file 13.7 MB (limit 40) |
 | Speed on your screen (Edge, GTX 1080, 1536 × 730 view at 125 %) | 60 frames a second, which is the screen's own limit, in Earth's close-up; the reviewers measured 60 in twelve views. Target 60 |
-| Tests | After the small worlds were corrected: 7 validation scripts, 187 unit tests and 106 click-through tests passed in Chrome. Before that, on the version of the review: Edge 102 passed, Firefox 102 passed, from disk against the real light-edition file 47 passed. These use small test maps and software drawing, so they run anywhere |
+| Tests | After the small worlds were corrected and the "Position:" line added: 8 validation scripts, 195 unit tests and 110 click-through tests passed in Chrome. Before that, on the version of the review: Edge 102 passed, Firefox 102 passed, from disk against the real light-edition file 47 passed. These use small test maps and software drawing, so they run anywhere |
 | On the real full edition | 10 of 10 passed: the full edition as you open it, with its real maps, in Edge, on the GTX 1080, at 1536 × 730 and 125 % |
 | Against JPL | Rotation within 0.11° on the brief's test rows. Jupiter from Europa 12.167° wide, 81.58% lit (JPL 12.167°, 81.57%). Sun from Olympus Mons within 0.01°. Sunrise after Tromsø's polar night within 22 minutes (the app measures latitude from Earth's centre and has no bending of light) |

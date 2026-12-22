@@ -728,8 +728,13 @@ The brief is `docs/SCENIC_EDITION_BRIEF.md`; decisions and measurements are in `
   `src/astro/smallbodies.js` runs a cubic spline through each of its six numbers. Catalog entries have
   `ephem.kind: 'small'` with the record as `model`; `elements` (SBDB) only size things by the orbit. A body without a
   record falls back to `'kepler'`. Run `npm run fetch-small-orbits` after adding a body. The record's `sure` holds the
-  years in which JPL's own uncertainty is under 0.5°; `src/ui/orbitNote.js` turns it into the inspector's words. In
+  years in which JPL's own uncertainty is under 0.5°; `src/ui/orbitNote.js` uses it in the inspector's words. In
   the belt cloud the dots of named bodies take their place from the ephemeris (`namedTwins`).
+- **How far a position can be trusted** (replaces the figures of §11): `scripts/measure-accuracy.mjs` measures every
+  world against Horizons and writes `src/data/accuracy.json`; errors are kept as time (days early or late, per ten
+  years), `src/sim/accuracy.js` turns them into degrees and km for a date, and `positionNote` in
+  `src/ui/orbitNote.js` into the inspector's "Position:" line. Run `npm run measure-accuracy` after changing any
+  position code or data; `npm run validate:accuracy` fails when a figure shown is smaller than the real error.
 - **Sizes**: `scripts/fetch-data.mjs` has a table of measured sizes with sources (`MEASURED_SIZES`); records carry
   `radiusSource` (`measured` | `sbdb` | `estimated`), `radiusNote` and, for Haumea, `semiAxesKm`. An estimated size
   is marked in the inspector. Haumea is drawn as an ellipsoid turning with its body frame.
