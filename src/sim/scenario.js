@@ -196,8 +196,8 @@ export function emptyScenario() {
  * Example scenario relative to today (00:00 UTC). Route arrivals are solved with the §5 solver so the
  * example is self-consistent.
  */
-export function exampleScenario() {
-  const t = Math.floor(nowJd() - 0.5) + 0.5; // today 00:00 UTC
+export function exampleScenario(now = nowJd()) {
+  const t = Math.floor(now - 0.5) + 0.5; // today 00:00 UTC (or the given date, for tests)
   const ctx = createContext([]);
   const solve = (profile, accelG, stops) => {
     const res = resolveRoute({ profile, accelG, stops }, ctx, parseDateToJd);

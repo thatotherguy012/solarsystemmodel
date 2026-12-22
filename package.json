@@ -9,6 +9,10 @@
     "build": "vite build",
     "build:standalone": "vite build --config vite.standalone.config.js",
     "preview": "vite preview",
+    "test": "npm run validate && npm run test:numeric && npm run test:e2e",
+    "test:numeric": "node --test tests/numeric/",
+    "test:e2e": "npm run build:test && playwright test",
+    "build:test": "vite build --config vite.standalone.config.js --outDir .test-build/standalone --logLevel warn",
     "validate": "node scripts/validate-astro.mjs && node scripts/validate-nbody.mjs && node scripts/validate-maneuver.mjs && node scripts/validate-porkchop.mjs",
     "validate:nbody": "node scripts/validate-nbody.mjs",
     "validate:maneuver": "node scripts/validate-maneuver.mjs",
@@ -20,6 +24,7 @@
     "three": "^0.186.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "vite": "^8.3.4",
     "vite-plugin-singlefile": "^2.3.3"
   }

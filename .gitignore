@@ -3,3 +3,13 @@ dist/
 .vite/
 .claude/
 *.log
+
+# test builds and Playwright output
+.test-build/
+test-results/
+playwright-report/
+
+# scenic edition: downloaded map originals, packed maps and raw data caches are never committed
+map-sources/
+full-edition/
+.cache/

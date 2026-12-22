@@ -143,7 +143,7 @@ banner.addEventListener('click', (ev) => { if (ev.target.closest('[data-a=x]')) 
 store.subscribe((_s, changed) => { if (changed.includes('measure') || changed.includes('measureArmed') || changed.includes('objects')) renderBanner(); });
 renderBanner();
 
-// Development-only handle for debugging from the browser console.
-if (import.meta.env.DEV) window.__ssm = { store, app, applyScenario, exampleScenario };
+// Handle for debugging (development builds) and for the automated tests (any build opened with ?test=1).
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('test')) window.__ssm = { store, app, applyScenario, exampleScenario };
 
 if (firstRun) toast('Loaded the example scenario. Click any object to inspect it; press Help for controls.', 'info', 6000);

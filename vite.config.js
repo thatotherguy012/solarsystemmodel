@@ -7,4 +7,8 @@ export default defineConfig({
     target: 'es2022',
     chunkSizeWarningLimit: 1500,
   },
+  server: {
+    // Build outputs, test artefacts and downloaded maps are not source: do not watch (or reload on) them.
+    watch: { ignored: ['**/.test-build/**', '**/standalone/**', '**/full-edition/**', '**/map-sources/**', '**/.cache/**', '**/docs/**'] },
+  },
 });
