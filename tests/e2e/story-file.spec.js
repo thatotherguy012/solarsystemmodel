@@ -119,7 +119,7 @@ test('Save to a file: the story goes into the chosen file, the top bar names it,
   expect(doc.version).toBe(1);
   expect(doc.name).toBe('My Story');
   expect(doc.objects.map((o) => o.name)).toEqual(['Gateway']);
-  expect(Object.keys(doc).sort()).toEqual(['ephemeris', 'events', 'name', 'objects', 'savedAt', 'story', 'version', 'view']);
+  expect(Object.keys(doc).sort()).toEqual(['ephemeris', 'events', 'name', 'objects', 'savedAt', 'story', 'upgrade', 'version', 'view']);
 
   await rename(page, 'Chapter Two');
   await expect.poll(() => onDisk(disk).name).toBe('Chapter Two');

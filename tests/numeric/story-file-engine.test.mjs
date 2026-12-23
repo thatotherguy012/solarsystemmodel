@@ -99,7 +99,7 @@ test('Save to a file writes the scenario document with the story\'s tag and coun
   assert.equal(st().fileName, 'My Story.solarsystem.json');
   const doc = onDisk();
   assert.equal(doc.version, 1, 'the format is still version 1');
-  assert.deepEqual(Object.keys(doc).sort(), ['ephemeris', 'events', 'name', 'objects', 'savedAt', 'story', 'version', 'view'], 'the scenario document, plus the tag and counter; nothing about this browser');
+  assert.deepEqual(Object.keys(doc).sort(), ['ephemeris', 'events', 'name', 'objects', 'savedAt', 'story', 'upgrade', 'version', 'view'], 'the scenario document, plus the tag and counter; nothing about this browser');
   assert.equal(typeof doc.story.id, 'string');
   assert.equal(disk.text(FILE), JSON.stringify(doc, null, 2), 'written to be read by a person too');
   assert.ok(scenario.validateScenario(doc).ok);

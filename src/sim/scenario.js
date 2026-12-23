@@ -2,7 +2,9 @@
 import { store, newId, DEFAULT_TOGGLES } from './store.js';
 import { createContext, resolveRoute, MOTION_KINDS, OBJECT_TYPES } from './custom.js';
 import { nowJd, parseDateToJd } from '../astro/time.js';
-import { EPHEMERIS_VERSION, backupBeforeScenic, migrateScenario, setMigrationReport } from './migrate.js';
+import {
+  EPHEMERIS_VERSION, UPGRADE_RULES, backupBeforeScenic, backupBeforeStops, keptStories, stopsChecked, markStopsChecked, migrateScenario, setMigrationReport, rememberUpgrade, lastUpgrade,
+} from './migrate.js';
 import { contentKey, fingerprint, newStoryId, storyOf } from './storyRules.js';
 
 export const STORAGE_KEY = 'ssm.scenario.v1';
@@ -96,6 +98,8 @@ export function serializeScenario(state = store.get()) {
     version: SCENARIO_VERSION,
     // which generation of positions the solved times belong to (optional field; see src/sim/migrate.js)
     ephemeris: EPHEMERIS_VERSION,
+    // which edition of the upgrade's rules the story has been through (optional too; see src/sim/migrate.js)
+    upgrade: UPGRADE_RULES,
     name: state.scenarioName,
     savedAt: new Date().toISOString(),
     // the story's tag and counter (optional fields: older builds ignore them, and drop them when they save)
@@ -151,6 +155,7 @@ export function validateScenario(doc) {
     ok: true, errors,
     scenario: {
       version: SCENARIO_VERSION, ephemeris: Number(doc.ephemeris) >= 1 ? Math.floor(Number(doc.ephemeris)) : 1,
+      upgrade: Number(doc.upgrade) >= 1 ? Math.floor(Number(doc.upgrade)) : 1,
       name: String(doc.name ?? 'Imported scenario'), objects, events, view: doc.view ?? null,
       story: storyOf(doc), fileBase: baseOf(doc.fileBase),
     },
@@ -279,19 +284,36 @@ export function loadStored() {
   const adopt = () => { identity = { ...found }; fileBase = base; };
   try {
     let sc = res.scenario;
-    if (sc.ephemeris < EPHEMERIS_VERSION) {
-      // Saved with older positions: keep an untouched copy first, then re-solve the trips to worlds that have moved.
-      const copy = backupBeforeScenic(raw);
-      const mig = migrateScenario(sc);
+    // the kept texts, read before anything new is kept: what each stop was before an earlier version squeezed it
+    const evidence = sc.upgrade < UPGRADE_RULES && !stopsChecked() ? keptStories() : [];
+    const due = sc.ephemeris < EPHEMERIS_VERSION;
+    const mig = due || evidence.length ? migrateScenario(sc, { evidence }) : null;
+    if (mig?.migrated) {
+      // Saved with older positions, or upgraded by an earlier version that squeezed stops to nothing: an untouched copy
+      // is kept first; then the story as it has been worked out takes its place.
+      const copy = due ? backupBeforeScenic(raw) : backupBeforeStops(raw);
       sc = mig.scenario;
-      setMigrationReport({ from: mig.from, changes: mig.changes, kept: mig.kept, moved: mig.moved, resized: mig.resized, events: mig.events, touched: mig.touched, backedUp: copy.made, copyStored: copy.stored, source: 'autosave' });
+      const report = { ...reportOf(mig), backedUp: copy.made, copyStored: copy.stored, source: 'autosave' };
+      setMigrationReport(report);
+      // (remembered before the new dates are saved: whatever happens to this page, the message comes back until it is closed)
+      if (copy.stored && tellsSomething(report)) rememberUpgrade(report, { name: sc.name });
       applyScenario(sc, 'replace');
       adopt(); // (the fingerprint is that of the text as found: if the correction changed the story, the save below counts one up)
       // The saved text is replaced only once its copy is safe. With the browser's storage full the copy could not
       // be stored: nothing is written until the user has been offered it as a file (the upgrade message does that
       // and then calls releaseSaving). Until then the old text is still what the storage holds.
-      if (copy.stored) saveNow(); else saveHeld = true;
+      if (!copy.stored) saveHeld = true;
+      else if (saveNow()) markStopsChecked(); // (saving can be held for another reason too: then this is all done again next time)
       return { status: 'loaded', raw, ...partly };
+    }
+    if (mig?.complete) {
+      // An earlier version upgraded this story, and squeezed no stop: nothing is changed. But its message left things
+      // out (events, "Exists" dates, engines cut, a trip made twice): the complete list is told once, if the story
+      // comes straight from such a version (those since keep a counter), and is there to look up in any case.
+      const report = { ...reportOf(mig.complete), backedUp: false, copyStored: true, source: 'autosave' };
+      const straight = sc.story.id == null && sc.story.rev === 0;
+      if (tellsSomething(report) && (straight || !lastUpgrade())) rememberUpgrade(report, { name: sc.name, seen: !straight });
+      markStopsChecked();
     }
     applyScenario(sc, 'replace');
     adopt();
@@ -301,13 +323,18 @@ export function loadStored() {
   }
 }
 
+/** Is anything of the user's different, or in need of a look? */
+const tellsSomething = (r) => r.changes.length + r.kept.filter((k) => !k.own).length + r.moved.length + r.resized.length > 0;
+/** The lists of an upgrade, without the story itself. */
+const reportOf = (m) => ({ from: m.from, changes: m.changes, kept: m.kept, moved: m.moved, resized: m.resized, events: m.events, touched: m.touched });
+
 /** Load the autosaved scenario, if any. Returns true when one was applied. (See loadStored for what else can happen.) */
 export function loadFromStorage() { return loadStored().status === 'loaded'; }
 
 /** True while nothing may be written to storage (see loadStored: the old text has no safe copy yet). */
 let saveHeld = false;
 /** The user has been offered the old text as a file: saving goes on as usual from now. */
-export function releaseSaving() { if (!saveHeld) return; saveHeld = false; saveNow(); }
+export function releaseSaving() { if (!saveHeld) return; saveHeld = false; if (saveNow()) markStopsChecked(); }
 /** Is saving held back just now, for either reason? */
 export const savingHeld = () => saveHeld || damagedHeld;
 
@@ -384,7 +411,7 @@ export function exportScenario() {
 
 /** An empty scenario document. */
 export function emptyScenario() {
-  return { version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, name: 'Untitled scenario', story: { id: newStoryId(), rev: 0 }, objects: [], events: [], view: { jd: nowJd(), focus: 'sun', cameraDistance: 3.5 } };
+  return { version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, upgrade: UPGRADE_RULES, name: 'Untitled scenario', story: { id: newStoryId(), rev: 0 }, objects: [], events: [], view: { jd: nowJd(), focus: 'sun', cameraDistance: 3.5 } };
 }
 
 /**
@@ -448,7 +475,7 @@ export function exampleScenario(now = nowJd()) {
     { id: 'ev-opposition', jd: t + 400, title: 'Opposition watch', notes: '', color: '#5aa9ff' },
   ];
   return {
-    version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, name: 'Example scenario', story: { id: newStoryId(), rev: 0 }, objects, events,
+    version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, upgrade: UPGRADE_RULES, name: 'Example scenario', story: { id: newStoryId(), rev: 0 }, objects, events,
     view: { jd: t, focus: 'sun', selection: null, toggles: { ...DEFAULT_TOGGLES }, markerPx: 4, cameraDistance: 3.5 },
   };
 }
