@@ -2181,3 +2181,12 @@ done: a check by hand in a visible window (the owner works at this computer; eve
 
 **Size:** light edition 2,755,693 bytes (2,734,834 at `e34e6c6`; limit 3 MB). Full edition, as built in the scratch
 folder: 88 files, 203.2 MB.
+
+### Known, and not done
+
+**A ship that leaves from, or arrives at, another ship parked at a planet** is not treated as leaving or arriving at
+that planet when the parked ship has a trip of its own: its trip starts at the planet's centre under the planet's whole
+pull (see "A ship caught by a world" above). Treating the planet as its departure and arrival world would work such
+trips out like any other, and is what the owner would expect, but it changes the arrival of trips that the build
+before undo did solve. Decided on 2026-12-23 to leave it as it is: it needs the owner's word and its own piece of
+work, with its own measurements.
