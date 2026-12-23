@@ -55,7 +55,7 @@ async function download() {
   let lastErr;
   for (let k = 0; k < 3; k++) {
     try {
-      const res = await fetch(URL_PCK, { headers: { 'User-Agent': 'solar-system-model (fetch-rotation script)' } });
+      const res = await fetch(URL_PCK, { headers: { 'User-Agent': 'data-fetch/1.0 (Node.js)' } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const text = await res.text();
       await mkdir(dirname(CACHE), { recursive: true });

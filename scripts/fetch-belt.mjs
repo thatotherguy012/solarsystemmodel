@@ -39,7 +39,7 @@ async function main() {
   const cdata = JSON.stringify({ AND: [`H|LT|${H_MAX}`] });
   const url = `https://ssd-api.jpl.nasa.gov/sbdb_query.api?fields=full_name,a,e,i,om,w,ma,epoch,H&sb-kind=a&full-prec=true&sb-cdata=${encodeURIComponent(cdata)}`;
   console.log(`GET ${url}`);
-  const res = await fetch(url, { headers: { 'User-Agent': 'solar-system-model/0.3 (fetch-belt script)' } });
+  const res = await fetch(url, { headers: { 'User-Agent': 'data-fetch/1.0 (Node.js)' } });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = await res.json();
   const f = Object.fromEntries(json.fields.map((k, i) => [k, i]));

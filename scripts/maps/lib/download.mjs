@@ -13,7 +13,7 @@ import { dirname } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-const UA = 'solar-system-model-map-pipeline/1.0 (Node.js; offline map preparation)';
+const UA = 'map-pipeline/1.0 (Node.js; offline map preparation)';
 const HOST_GAP_MS = 1500;
 const lastHit = new Map();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -162,7 +162,7 @@ async function fetchWithRetry(url, tries = 2) {
   let lastErr;
   for (let k = 0; k < tries; k++) {
     try {
-      const res = await fetch(url, { headers: { 'User-Agent': 'solar-system-model/0.1 (fetch-data script)' } });
+      const res = await fetch(url, { headers: { 'User-Agent': 'data-fetch/1.0 (Node.js)' } });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return await res.text();
     } catch (err) {
