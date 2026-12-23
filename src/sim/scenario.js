@@ -138,14 +138,52 @@ export function applyScenario(sc, mode = 'replace') {
   });
 }
 
-/** Load the autosaved scenario, if any. Returns true when one was applied. */
-export function loadFromStorage() {
+/** Where a stored text that could not be read as a scenario is kept, untouched, so that nothing replaces it unseen. */
+export const DAMAGED_KEY = 'ssm.scenario.v1.damaged';
+
+/**
+ * True while nothing may be written over a stored text that could not be read (see loadStored): the user has not
+ * been told yet.
+ */
+let damagedHeld = false;
+
+/** Keep the unreadable text beside the scenario. Returns true when it is safely there (read back). */
+function keepDamaged(raw) {
+  try { localStorage.setItem(DAMAGED_KEY, raw); return localStorage.getItem(DAMAGED_KEY) === raw; } catch { return false; }
+}
+/** The last stored text that could not be read, or null. */
+export function readDamaged() { try { return localStorage.getItem(DAMAGED_KEY); } catch { return null; } }
+/** The user has been told about the unreadable text (and offered it as a file): saving goes on as usual from now. */
+export function releaseDamaged() { if (!damagedHeld) return; damagedHeld = false; saveNow(); }
+
+/**
+ * Load the autosaved scenario, if any.
+ *
+ * A stored text that cannot be read (cut short, not a scenario, or written by a newer version of the tool) is never
+ * replaced without a word: it is copied to DAMAGED_KEY, saving is held back, and the caller is told, so that it can
+ * say what happened and offer the text, the dated copies and the story file (src/ui/storyFileUi.js). The same when
+ * only part of it could be read: what could be read is loaded, and the whole text is kept.
+ * @returns {{status:'none'|'loaded'|'damaged', raw?:string, reason?:'not-json'|'not-a-scenario'|'newer-version'|'failed',
+ *   errors?:string[], skipped?:string[], kept?:boolean}}
+ *   raw: the stored text as it was found; kept: the unreadable text is safely in DAMAGED_KEY;
+ *   skipped: objects or events that were left out because they could not be read
+ */
+export function loadStored() {
   let raw = null;
-  try { raw = localStorage.getItem(STORAGE_KEY); } catch { return false; }
-  if (!raw) return false;
+  try { raw = localStorage.getItem(STORAGE_KEY); } catch { return { status: 'none' }; }
+  if (!raw) return { status: 'none' };
+  const damaged = (reason, errors = []) => { damagedHeld = true; return { status: 'damaged', raw, reason, errors, kept: keepDamaged(raw) }; };
+  let doc;
+  try { doc = JSON.parse(raw); } catch { return damaged('not-json'); }
+  let res;
+  try { res = validateScenario(doc); } catch { return damaged('not-a-scenario'); }
+  if (!res.ok) return damaged(Number(doc?.version) > SCENARIO_VERSION ? 'newer-version' : 'not-a-scenario', res.errors);
+  // part of it could not be read: those objects or events are left out of what is loaded, so the next save would
+  // drop them for good. Keep the whole text first, and hold saving until the user has been told.
+  let kept;
+  if (res.errors.length) { damagedHeld = true; kept = keepDamaged(raw); }
+  const partly = res.errors.length ? { skipped: res.errors, kept } : {};
   try {
-    const res = validateScenario(JSON.parse(raw));
-    if (!res.ok) return false;
     let sc = res.scenario;
     if (sc.ephemeris < EPHEMERIS_VERSION) {
       // Saved with older positions: keep an untouched copy first, then re-solve the trips to worlds that have moved.
@@ -158,29 +196,42 @@ export function loadFromStorage() {
       // be stored: nothing is written until the user has been offered it as a file (the upgrade message does that
       // and then calls releaseSaving). Until then the old text is still what the storage holds.
       if (copy.stored) saveNow(); else saveHeld = true;
-      return true;
+      return { status: 'loaded', raw, ...partly };
     }
     applyScenario(sc, 'replace');
-    return true;
+    return { status: 'loaded', raw, ...partly };
   } catch {
-    return false;
+    return damaged('failed');
   }
 }
 
-/** True while nothing may be written to storage (see loadFromStorage: the old text has no safe copy yet). */
+/** Load the autosaved scenario, if any. Returns true when one was applied. (See loadStored for what else can happen.) */
+export function loadFromStorage() { return loadStored().status === 'loaded'; }
+
+/** True while nothing may be written to storage (see loadStored: the old text has no safe copy yet). */
 let saveHeld = false;
 /** The user has been offered the old text as a file: saving goes on as usual from now. */
 export function releaseSaving() { if (!saveHeld) return; saveHeld = false; saveNow(); }
+/** Is saving held back just now, for either reason? */
+export const savingHeld = () => saveHeld || damagedHeld;
 
-/** Write the current scenario to localStorage now. */
+/** Told about every attempt to save: ({ ok, error, doc }). src/sim/storyFile.js listens. */
+const saveListeners = new Set();
+/** Be told about every save, whether it worked or not. Returns a function that stops it. */
+export function onSave(fn) { saveListeners.add(fn); return () => saveListeners.delete(fn); }
+
+/**
+ * Write the current scenario to localStorage now, and tell the listeners (the story file is written from there).
+ * @returns {boolean} true when the browser's storage holds it. False is never silent: a held save has its own
+ *   message on screen, and a refused one is reported to the listeners, which show it (src/ui/storyFileUi.js).
+ */
 export function saveNow() {
-  if (saveHeld) return false;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeScenario()));
-    return true;
-  } catch {
-    return false;
-  }
+  if (saveHeld || damagedHeld) return false;
+  const doc = serializeScenario();
+  let ok = true, error = null;
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(doc)); } catch (err) { ok = false; error = err; }
+  for (const fn of saveListeners) { try { fn({ ok, error, doc }); } catch { /* a listener must never stop saving */ } }
+  return ok;
 }
 
 const SAVE_KEYS = new Set(['objects', 'events', 'jd', 'focus', 'selection', 'toggles', 'markerPx', 'scenarioName', 'cameraDistance',
