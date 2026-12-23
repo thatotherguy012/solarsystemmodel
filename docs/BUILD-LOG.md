@@ -1582,3 +1582,73 @@ No console errors.
 
 **Size:** light edition 2,688,372 bytes (limit 3 MB; 24,709 more than at the commit these fixes started from, 78,373 more than before the story file and the upgrade message were added). Full edition as built
 outside the project: 88 files, 203,112,656 bytes.
+
+## Third hostile review: stories already upgraded, and the message (2026-12-23)
+
+The corrected upgrade held for stories straight from an older build. It did nothing for the story the owner has: one
+already upgraded by the build of `dadb1a2`, with that build's mistake in it. Every finding was reproduced in headless Edge
+on the frozen builds first, with the reviewer's scripts.
+
+### Stops squeezed to nothing are put right
+
+The versions up to `93487ff` set a departure to the new arrival when the ship now arrived after it was to leave: 29 minutes
+at Ceres became none, shown as a fly-by. They marked the story `ephemeris: 3`, so later versions left it alone. Now:
+
+- **The evidence** is the text those versions kept in the browser before each correction (`before-scenic`, `.latest`).
+  Both are read: a stop at a moon may have been squeezed when the moons were corrected, one at an asteroid later.
+- **A stop is taken for squeezed** only when three things hold together: it has no length now; it had one in a kept text; and the
+  ship was to leave before it now arrives. And everything before it in the route must be as that version left it: the same
+  stops and departures, arrivals as saved or as worked out (the positions and the solver have not changed since, so this
+  can be checked to a second). The first stop that does not fit is the user's own change; from there on nothing is taken for
+  squeezed, and an empty or shortened stop there is named as left alone.
+- **The result is the one a direct upgrade gives.** On four stories really upgraded by the older builds (straight, through two
+  builds, awkward routes, the first story-file build) every date agrees with the direct upgrade to half a second, and
+  the lists are the same.
+- **Once only.** The story carries `"upgrade": 2`, a new optional field; the marker `ephemeris` stays 3, because the story file's
+  code takes a lower marker for "saved before the positions were corrected". An older build drops the field when it
+  saves, so the browser also remembers which kept texts have been checked: a stop can only have been squeezed by an
+  upgrade, and every upgrade leaves a new kept text.
+- **Nothing is lost.** The story as it was is stored first (`before-stops`) and read back; with no room for it nothing is
+  written until it has been offered as a file. With a story file in use the repair goes into the file without a question.
+- A story that build upgraded without squeezing a stop is not changed; it gets the complete list once, because the old
+  message left out events, a trip made twice, and "Exists" dates.
+
+### The message
+
+| Finding | Now |
+|---|---|
+| Reloading while it was up lost it; a second tab showed nothing; once closed it was gone | It is seen when it is closed. **Scenario ▾, What the last upgrade changed…** shows it again, with "Save this list" |
+| A ship with an "Exists until" date vanished before it arrived | "Exists" dates are not moved; each within a day of a date that moved, or between its two dates, is listed, with what is wrong (also a station that is gone when the ship comes) |
+| A stop from 12 minutes to 4 h 38 min was "a little shorter or longer" | Every stop that changed by more than a tenth of its length (and by a minute) is named; the message states the rule |
+| "Its course change" for engines he had cut | "Cut its engines" |
+| Ilya's ship third in the list about Ilya | The ship an event speaks of comes first: its name in the event, or a word from the event in the ship's name or notes |
+| Four screens tall | Headings with counts, what needs a look first; the lists open on demand. 505 of 505 px for the reviewer's story (2,216 before) |
+| Dates broken across lines; "5.91 h" beside "5.93 h" | Dates stay whole. Every time between two dates is what one finds by subtracting them as written: "5 h 55 min" |
+| Halley calm while the Orbit tab sent the reader to it for a warning; "never more than 0.01°" in 2350 | Halley's line says that JPL gives no figure, and warns from the return of 2061 on. The Orbit tab says of each comet what was measured of that comet, and gives the years for which its figure holds |
+
+### The reviewer's scripts on this build
+
+Run in headless Edge at 1536 x 730 and 125 %, against the builds as committed (light edition; full edition from a scratch folder):
+
+| Script | Outcome |
+|---|---|
+| `up.mjs b1`: `dadb1a2`, then this build | Quickturn 0 to 28.8 min, Shuttle Twice 0 to 14.4, Dock Boat 0 to 43.2; one message; the next visit silent |
+| `up.mjs b1`, `b2` (light), `m1` (full): straight upgrades | As before: every moved date, "Download the old copy" byte for byte, once only. The message is 505, 529 and 541 px tall, all of it on one screen |
+| `rep.mjs` | The story from `dadb1a2` is put right in both editions. After a reload the message is there, so the script's next click hit it: one Escape added, then it runs to the end |
+| `seq.mjs` | The message comes back after a reload and shows in a second tab. To each older build and back: no object changed, the first copy untouched |
+| `files.mjs` first, repair, replace, questions, cross (the same Escape added) | The repair goes into the file without a question; the other questions as before; the older builds open a story of this build unchanged |
+| `make2.mjs` (through its story, `b2`) | "Short Lived" is named under "Exists" dates to check |
+
+### Tests and size (copied from the runs, on the code as committed)
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0: eight scripts, all "ALL ... PASSED" |
+| `npm run test:numeric` | 309 unit tests pass, 0 fail |
+| Click-through tests in Chrome, the three groups one after the other | 199 passed: 95 from the source files, 95 from disk, 9 on the full edition with test maps |
+| `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %, headless) | 11 passed (1.3 min), on a full edition built outside the project; the owner's `full-edition/` was left as it is |
+| The new and changed tests on the code of `a42852f` | 25 unit tests and 10 click-through tests fail there, as they should |
+
+Not run: the click-through tests in Edge and Firefox.
+
+**Size:** light edition 2,703,556 bytes (limit 3 MB). Full edition 88 files, 203,127,839 bytes.

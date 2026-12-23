@@ -742,7 +742,11 @@ The brief is `docs/SCENIC_EDITION_BRIEF.md`; decisions and measurements are in `
   orbits and the old small bodies, one with 2 with the old small bodies only: see `src/sim/migrate.js` (backup to
   `ssm.scenario.v1.before-scenic`, re-solving of trips that involve a corrected world, one message). What changed is
   found by comparing the document before and after; `src/ui/upgradeList.js` words it, for the message
-  (`showMoonNotice`) and for the text file it saves. Code that opens an older story can hand the message the original
+  (`showMoonNotice`) and for the text file it saves. The message counts as seen when it is closed; the lists stay in
+  `ssm.ui.lastUpgrade` for Scenario ▾, "What the last upgrade changed…". A document also carries an optional
+  `"upgrade": 2`: the edition of these rules it has been through. Edition 1 (no field: every version before 2026-12-23)
+  squeezed a stop to nothing when the ship arrived after it was to leave; such stops get their length back, once, from the
+  texts those versions kept (`compareWithKept` in `src/sim/upgradeRoutes.js`). Code that opens an older story can hand the message the original
   text: `report.original = { text, label, fileName }`.
 
 **Stage 1: beautiful from orbit.** Two looks, switched in the view bar and remembered per browser

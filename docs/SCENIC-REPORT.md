@@ -40,7 +40,7 @@ in `docs/screenshots/scenic/`, ten from the ground and from ships in `docs/scree
 **At far dates:** asteroids, dwarf planets and comets used to follow a fixed ellipse, and in 2187 Ceres stood 12°
 (88 million km) from where JPL has it, Hygiea 33°, Pluto 1.7°. That is repaired: in 2187 Ceres and Vesta are within
 about 10,000 km of JPL's place, and no named small body is more than 0.02° from JPL's orbit at any date from 1900 to 2300.
-Halley comes back on 28 July 2061. What stays uncertain is what JPL itself does not know: where Apophis is after 2106 or
+Halley comes back on 28 July 2061 by JPL's orbit; JPL gives no figure for how certain that is, and the inspector says so. What stays uncertain is what JPL itself does not know: where Apophis is after 2106 or
 Bennu after 2135, for example, and the exact day on which a comet returns a century from now. Outside
 1900 to 2300 these bodies slowly drift off. The unnamed dots of the belt cloud still follow fixed ellipses.
 
@@ -57,7 +57,13 @@ JPL itself does not know.
   given their measured sizes, and every story event within a day of a date that moved. Departures stay where they
   were, except where a ship would now arrive after it was to leave: it then leaves later, its stop stays as long as
   it was, and the message lists it. Trips between planets are untouched. **Save this list** keeps the old and the
-  new dates side by side in a text file. I could not see your scenario (it lives in your browser), so I cannot list them here.
+  new dates side by side in a text file. The message comes back until you close it, and afterwards **Scenario ▾, What
+  the last upgrade changed…** shows it again.
+- **If you have already opened your story in the version of 22 December:** that version made a mistake. Where a ship now
+  arrived after it was to leave, it shortened the stop to nothing, and told you that no departure had moved. The first time
+  you open this version, every such stop gets its length back, the trips after it are worked out again, and one message
+  names them, with the complete list. A stop you have changed yourself since is left alone and named. Your story as it
+  was a moment before is kept. I could not see your scenario (it lives in your browser), so I cannot list them here.
 - **Your scenario as it was is kept**, and the message has a **Download the old copy** button; it is also under
   **Scenario ▾**. If the browser has no room to keep it, nothing is written over it until you have been offered
   the file. The old copy is a record: opened in this version, its trips are worked out again and get the new dates.
@@ -90,8 +96,8 @@ JPL itself does not know.
 
 | | |
 |---|---|
-| Size | Light edition 2,663,663 bytes (limit 3 MB). Full edition 88 files, 203.1 MB (limit 400); largest file 13.7 MB (limit 40) |
+| Size | Light edition 2,703,556 bytes (limit 3 MB). Full edition 88 files, 203.1 MB (limit 400); largest file 13.7 MB (limit 40) |
 | Speed on your screen (Edge, GTX 1080, 1536 × 730 view at 125 %) | 60 frames a second, which is the screen's own limit, in Earth's close-up; the reviewers measured 60 in twelve views. Target 60 |
-| Tests | After the second review of the small worlds: 8 validation scripts, 250 unit tests and 156 click-through tests passed in Chrome. Before that, on the version of the review: Edge 102 passed, Firefox 102 passed, from disk against the real light-edition file 47 passed. These use small test maps and software drawing, so they run anywhere |
+| Tests | After the third review of the small worlds: 8 validation scripts, 309 unit tests and 199 click-through tests passed in Chrome. Before that, on the version of the review: Edge 102 passed, Firefox 102 passed, from disk against the real light-edition file 47 passed. These use small test maps and software drawing, so they run anywhere |
 | On the real full edition | 10 of 10 passed: the full edition as you open it, with its real maps, in Edge, on the GTX 1080, at 1536 × 730 and 125 % |
 | Against JPL | Rotation within 0.11° on the brief's test rows. Jupiter from Europa 12.167° wide, 81.58% lit (JPL 12.167°, 81.57%). Sun from Olympus Mons within 0.01°. Sunrise after Tromsø's polar night within 22 minutes (the app measures latitude from Earth's centre and has no bending of light) |
