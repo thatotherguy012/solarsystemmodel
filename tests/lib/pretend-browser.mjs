@@ -84,7 +84,8 @@ export function makePretendDisk() {
     nextFolder: null,
     /** an error name every write fails with (a locked file: 'InvalidStateError'), or null */
     failWrite: null,
-    clock: 1_000_000,
+    /** the pretend disk's clock: file dates are real-looking and always move forward */
+    clock: Date.now() - 86_400_000,
     writes: 0,
     /** change a file as another computer or program would */
     change(path, text) { disk.files.set(path, { text, modified: (disk.clock += 1000) }); },
