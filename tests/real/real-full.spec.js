@@ -264,59 +264,83 @@ test('close on Earth the sharpest maps load once and the view goes idle (no map 
   expect(idle, 'frames drawn in three idle seconds').toBeLessThanOrEqual(6);
 });
 
-// ------------------------------------------------------------------ the story file (added 2026-12-22)
+// ------------------------------------------------------------------ the story file
 
-test('the story file in the delivered edition: save to a file, close, open again, keep saving', async ({ page, appUrl }) => {
+test('the story file in the delivered edition: save to a file, close, open again, keep saving; nothing lies over the view', async ({ page, appUrl }) => {
   // The disk is a pretend one (a test cannot operate the Save dialog or the browser's own question: see
   // tests/e2e/fake-disk.js). What this shows is that the delivered file has the whole of it, and that at this window
-  // size and scaling the label and the notice sit where they should.
+  // size and scaling, in the Scenic look it opens with, the label and the line sit where they should.
   const problems = [];
   page.on('pageerror', (err) => problems.push(`uncaught: ${err.message}`));
   page.on('console', (msg) => { if (msg.type() === 'error') problems.push(`console.error: ${msg.text()}`); });
   const disk = await installPretendDisk(page);
   await openApp(page, appUrl);
-  const chip = page.locator('#story-file-chip');
+  const chip = page.locator('#story-file-chip'), line = page.locator('#story-line');
+  const label = async () => {
+    await page.waitForFunction(() => document.getElementById('story-file-chip')?.dataset.ready === '1');
+    return page.evaluate(() => [...document.querySelectorAll('#story-file-chip > span')].map((s) => s.textContent).filter(Boolean).join(' '));
+  };
   const FILE = '/docs/Example scenario.solarsystem.json';
-
-  // first sight: one quiet label, no notice
-  await expect(chip).toHaveText('In this browser only');
-  await expect(page.locator('.story-notice')).toHaveCount(0);
-  const fits = () => page.evaluate(() => {
-    const bar = document.getElementById('topbar'), c = document.getElementById('story-file-chip').getBoundingClientRect();
-    return { overflow: bar.scrollWidth - bar.clientWidth, chipRight: c.right, actionsLeft: document.querySelector('#topbar .actions').getBoundingClientRect().left, searchWidth: document.getElementById('search').getBoundingClientRect().width };
+  /** controls of the top bar and of the view's toolbar that something of the story file lies over */
+  const covered = () => page.evaluate(() => {
+    const mine = (el) => !!el?.closest?.('#story-line, #story-file-slot');
+    const out = [];
+    for (const el of document.querySelectorAll('.overlay-top button, .overlay-top input, #topbar button, #topbar input')) {
+      if (mine(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 2 || r.height < 2 || el.closest('[hidden]') || getComputedStyle(el).visibility === 'hidden') continue;
+      if (mine(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) out.push(el.id || el.textContent.trim().slice(0, 30));
+    }
+    return out;
   });
-  let f = await fits();
-  expect(f.overflow).toBeLessThanOrEqual(0);
+  const fits = () => page.evaluate(() => {
+    const bar = document.getElementById('topbar'), c = document.getElementById('story-file-chip').getBoundingClientRect(), st = document.querySelector('.story-chip-state').getBoundingClientRect();
+    return { overflow: bar.scrollWidth - bar.clientWidth, chipRight: c.right, stateRight: st.right, actionsLeft: document.querySelector('#topbar .actions').getBoundingClientRect().left, searchLeft: Math.round(document.getElementById('search').getBoundingClientRect().left), searchWidth: document.getElementById('search').getBoundingClientRect().width };
+  });
+
+  // first sight: one quiet label; nothing over the view
+  expect(await label()).toBe('In this browser only');
+  await expect(line).toBeHidden();
+  const first = await fits();
+  expect(first.overflow).toBeLessThanOrEqual(0);
 
   // Scenario, Save to a file…
   disk.nextSave = FILE;
   await page.locator('#scenario-menu-btn').click();
   await page.locator('#scenario-menu [data-act="file-save"]').click();
-  await expect(chip).toHaveText(/^Example scenario\.solarsystem\.json · saved \d\d:\d\d$/);
+  await expect.poll(label).toMatch(/^Example scenario · saved \d\d:\d\d$/);
   expect(JSON.parse(disk.text(FILE)).version).toBe(1);
-  f = await fits();
+  let f = await fits();
   expect(f.overflow, 'the top bar still fits with the file\'s name in it').toBeLessThanOrEqual(0);
+  expect(f.stateRight, 'the words after the name are not cut').toBeLessThanOrEqual(f.chipRight + 0.5);
   expect(f.chipRight).toBeLessThanOrEqual(f.actionsLeft);
+  expect(f.searchLeft, 'the search box has not moved').toBe(first.searchLeft);
   expect(f.searchWidth, 'the search box is still usable').toBeGreaterThan(120);
 
-  // close and open again: the browser's permission is gone, as in Edge
+  // close and open again: the browser's permission is gone, as in Edge. The label is the button; nothing covers a control.
   disk.newVisit();
   await reloadApp(page, 4000);
-  const waiting = page.locator('.story-notice[data-notice="waiting"]');
-  await expect(waiting).toBeVisible();
-  await expect(chip).toHaveText('Example scenario.solarsystem.json · not saving yet');
-  const box = await waiting.boundingBox(), bar = await page.locator('#topbar').boundingBox();
-  expect(box.y, 'the notice is under the top bar').toBeGreaterThanOrEqual(bar.y + bar.height);
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(1536);
-  await waiting.getByRole('button', { name: 'Keep saving to Example scenario.solarsystem.json' }).click();
-  await expect(waiting).toHaveCount(0);
-  await expect(chip).toContainText('· saved');
+  expect(await label()).toBe('Keep saving to Example scenario');
+  await expect(line).toBeHidden();
+  expect(await covered()).toEqual([]);
+  await chip.click();
+  await expect.poll(label).toMatch(/^Example scenario · saved/);
+  await expect(page.locator('dialog.modal')).toHaveCount(0);
 
-  // and a change made now reaches the file
+  // a change made now reaches the file
   await page.locator('#scenario-name').click();
   await page.locator('.scenario-name-input').fill('Carried on');
   await page.locator('.scenario-name-input').press('Enter');
   await expect.poll(() => JSON.parse(disk.text(FILE)).name).toBe('Carried on');
+
+  // a save that fails: one line, in the Scenic look, over no control
+  disk.failWrite = 'InvalidStateError';
+  await page.locator('#scenario-name').click();
+  await page.locator('.scenario-name-input').fill('While it is locked');
+  await page.locator('.scenario-name-input').press('Enter');
+  await expect(line).toBeVisible();
+  expect((await line.boundingBox()).height).toBeLessThanOrEqual(34);
+  expect(await covered()).toEqual([]);
+  expect(await label()).toBe('Example scenario · NOT saved');
   expect(problems).toEqual([]);
 });
