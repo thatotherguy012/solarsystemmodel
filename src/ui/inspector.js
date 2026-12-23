@@ -3,7 +3,7 @@
 // "Details" expander; Full mode shows the tabs directly. Ships with a drive mirror the command bar's buttons. §8, v3.
 import { AU_KM, LIGHT_S_PER_AU, GM_SUN, auDay2ToMS2, G0_M_S2 } from '../astro/constants.js';
 import { scenicProvenance, shadowNow } from './provenance.js';
-import { orbitModelLine, orbitModelNote, positionNote } from './orbitNote.js';
+import { orbitModelLine, orbitModelNote, positionNote, roundUp } from './orbitNote.js';
 import { measuredWorst } from '../sim/accuracy.js';
 import { vsub, vlen } from '../astro/vec3.js';
 import { stateToElements } from '../astro/kepler.js';
@@ -556,8 +556,8 @@ export function initInspector(app) {
     html += '</dl>';
     if (b?.ephem.kind === 'kepler') html += `<p class="muted small">Model: fixed Kepler elements (epoch ${formatJd(b.ephem.elements.epoch, { time: false })}).</p>`;
     if (b?.ephem.kind === 'small') html += `<p class="muted small">${esc(orbitModelNote(b))}</p>`;
-    if (b?.ephem.kind === 'satellite') html += `<p class="muted small">Model: mean orbit fitted to JPL Horizons ${b.fit.spanYears[0]}–${b.fit.spanYears[1]} (typical error ${b.fit.rmsDeg.toFixed(2)}°, worst ${measuredWorst(id).worstDeg.toFixed(measuredWorst(id).worstDeg < 0.1 ? 2 : 1)}° as seen from ${esc(nameOf(b.parent, s.ctx))})${b.locked ? '; locked to its rotation, so it keeps one face to its planet at any date' : ''}.</p>`;
-    if (b?.ephem.kind === 'planet' || b?.id === 'earth') html += '<p class="muted small">Model: JPL/Standish mean elements (valid 3000 BC – 3000 AD).' + (measuredWorst(id) ? ` Measured against JPL Horizons from 1900 to 2300: at most ${measuredWorst(id).worstDeg.toFixed(2)}° off, seen from the Sun.` : '') + '</p>';
+    if (b?.ephem.kind === 'satellite') html += `<p class="muted small">Model: mean orbit fitted to JPL Horizons ${b.fit.spanYears[0]}–${b.fit.spanYears[1]} (typical error ${b.fit.rmsDeg.toFixed(2)}°, worst ${roundUp(measuredWorst(id).worstDeg)}° as seen from ${esc(nameOf(b.parent, s.ctx))})${b.locked ? '; locked to its rotation, so it keeps one face to its planet at any date' : ''}.</p>`;
+    if (b?.ephem.kind === 'planet' || b?.id === 'earth') html += '<p class="muted small">Model: JPL/Standish mean elements (valid 3000 BC – 3000 AD).' + (measuredWorst(id) ? ` Measured against JPL Horizons from 1900 to 2300: at most ${roundUp(measuredWorst(id).worstDeg)}° off, seen from the Sun.` : '') + '</p>';
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   }
 

@@ -69,12 +69,12 @@ test('a comet far from the returns its orbit is fitted to', () => {
   const then = positionNote('encke', atSun);
   assert.ok(positionAccuracy('encke', atSun).deg > 15);
   assert.equal(then.warn, true);
-  assert.match(then.text, /could be about \d+° \([\d.]+ million km\) out on this date\. JPL's orbit of this comet is fitted to the years 2018 to 2026, and is 5\.1 days off at its return of 1901\.$/);
+  assert.match(then.text, /could be about \d+° \([\d.]+ million km\) out on this date\. NASA JPL worked out this orbit from observations of 2018 to 2026\. Followed back in time, it misses the comet's real return in 1901 by 5 days\.$/);
   // today it is good; a century and a half ahead nobody can check it, and the line says so without inventing a figure
   assert.equal(positionNote('encke', civilToJd(2026, 12, 22)).warn, false);
   const ahead = positionNote('encke', STORY);
   assert.equal(ahead.warn, true);
-  assert.match(ahead.text, /days early or late on this date.*return of 1901, it is 5\.1 days off/);
+  assert.match(ahead.text, /days early or late on this date.*real return in 1901 by 5 days/);
   assert.ok(!ahead.text.includes('°'));
   // Tempel-Tuttle's two orbits differ only far from the Sun: that is no missed return
   assert.equal(positionNote('tempel-tuttle', STORY).warn, false);
@@ -106,7 +106,7 @@ test('outside the checked years: words, a warning, and no figure', () => {
 });
 
 test('figures are rounded up, never down', () => {
-  for (const [x, y] of [[0.0099, 0.01], [0.0201, 0.021], [0.163, 0.17], [0.3, 0.3], [0.1 + 0.2, 0.3], [5.2, 6], [12.01, 13], [32.7, 33], [756443, 760000], [999001, 1000000], [0, 0]]) assert.equal(roundUp(x), y);
+  for (const [x, y] of [[0.0099, 0.01], [0.0201, 0.021], [0.163, 0.17], [0.3, 0.3], [0.1 + 0.2, 0.3], [0.635, 0.64], [0.052, 0.06], [4.41, 4.5], [12.01, 13], [32.7, 33], [756443, 760000], [999001, 1000000], [0, 0]]) assert.equal(roundUp(x), y);
   for (let k = 0; k < 400; k++) { const x = 10 ** (k / 40 - 4); assert.ok(roundUp(x) >= x * (1 - 1e-6) && roundUp(x) <= x * 1.34, `${x} -> ${roundUp(x)}`); }
   assert.match(text('neptune', STORY), /million km/);
 });

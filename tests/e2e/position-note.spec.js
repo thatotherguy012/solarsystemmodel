@@ -8,7 +8,7 @@ const CASES = [
   ['jupiter', STORY, /^Position: within about 0\.\d+° \([\d,]+ km\) of NASA JPL on this date\.$/, false],
   ['europa', STORY, /^Position: within about 0\.\d+° \([\d,]+ km\) of NASA JPL on this date, seen from Jupiter\.$/, false],
   ['ceres', STORY, /^Position: within about 0\.01° \(75,000 km\) of NASA JPL on this date\.$/, false],
-  ['encke', STORY, /^Position: could be days early or late on this date\..*return of 1901, it is 5\.1 days off\.$/, true],
+  ['encke', STORY, /^Position: this comet could be days early or late on this date\..*real return in 1901 by 5 days\.$/, true],
   ['apophis', STORY, /^Position: could be anywhere on its orbit on this date\./, true],
   ['mars', civilToJd(2350, 1, 1), /^Position: not checked against NASA JPL for this date \(checked from 1900 to 2300\)\.$/, true],
 ];

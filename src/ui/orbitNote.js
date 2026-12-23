@@ -6,7 +6,7 @@
 // between which JPL's own uncertainty stays under half a degree. The reader is told which case applies.
 import { jdToCivil } from '../astro/time.js';
 import { getBody } from '../sim/ephemeris.js';
-import { positionAccuracy, SMALL_BODY_YEARS } from '../sim/accuracy.js';
+import { positionAccuracy, doubtOf, SMALL_BODY_YEARS } from '../sim/accuracy.js';
 
 /** The years the orbits follow JPL. */
 export const ORBIT_YEARS = SMALL_BODY_YEARS;
@@ -14,16 +14,28 @@ export const ORBIT_YEARS = SMALL_BODY_YEARS;
 // (measured in 1800 and 2400: main-belt asteroids and dwarf planets usually within 2 degrees; the others can be anywhere)
 const wanders = (b) => b.type !== 'asteroid' && b.type !== 'dwarf';
 
+/** "until about 2106", "from about 1942 to 2185" */
+const sureWhen = (sure) => (sure[0] && sure[1] ? `from about ${sure[0]} to ${sure[1]}` : sure[1] ? `until about ${sure[1]}` : `from about ${sure[0]} on`);
+
 /** One line for the Overview tab, plain text: { text, extra } or null for a body without such an orbit. */
 export function orbitModelLine(b) {
   if (b?.ephem.kind !== 'small') return null;
-  return { text: `follows NASA JPL, ${ORBIT_YEARS[0]}–${ORBIT_YEARS[1]}`, extra: `at most ${b.fit.worstDeg.toFixed(b.fit.worstDeg < 0.01 ? 3 : 2)}° off, seen from the Sun` };
+  const d = doubtOf(b.id), { sure } = b.ephem.model;
+  if (b.id === 'bennu') return { text: `follows NASA JPL, ${ORBIT_YEARS[0]}–${sure[1]}`, extra: "JPL's orbit ends there" };
+  const text = `follows NASA JPL, ${ORBIT_YEARS[0]}–${ORBIT_YEARS[1]}`;
+  // "at most ... off" only where that is all there is to say: this app's own distance from JPL's orbit means little
+  // where JPL is itself unsure of the orbit, and it must not stand below a "Position:" line that says otherwise
+  if (!d) return { text, extra: `at most ${roundUp(b.fit.worstDeg)}° off, seen from the Sun` };
+  if (d.arc) return { text, extra: `the orbit JPL worked out from observations of ${d.arc[0]} to ${d.arc[1]}; how far to trust it is in the line “Position:”` };
+  if (sure && (sure[0] || sure[1])) return { text, extra: `JPL itself is sure of it only ${sureWhen(sure)}` };
+  return { text, extra: 'how far to trust it is in the line “Position:”' };
 }
 
-/** A figure rounded up, so that it never promises more than was measured: 0.0099 -> 0.01, 0.163 -> 0.17, 5.2 -> 6, 32.7 -> 33. */
+/** A figure rounded up, so that it never promises more than was measured: 0.0099 -> 0.01, 0.163 -> 0.17, 0.052 -> 0.06, 32.7 -> 33.
+ * Every figure about accuracy that the app shows goes through here, so that no two places disagree. */
 export function roundUp(x) {
   if (!(x > 0)) return 0;
-  const e = Math.floor(Math.log10(x)), digits = x >= 10 || x / 10 ** e < 3 ? 2 : 1, p = 10 ** (e - digits + 1);
+  const e = Math.floor(Math.log10(x)), digits = x >= 0.1 || x / 10 ** e < 3 ? 2 : 1, p = 10 ** (e - digits + 1);
   // (the small allowance is for sums like 0.30000000000000004)
   return Number((Math.ceil(x / p - 1e-6) * p).toPrecision(3));
 }
@@ -31,7 +43,8 @@ export function roundUp(x) {
 /** "1,900 km", "9 million km". */
 const kmText = (km) => { const n = roundUp(km); return n >= 1e6 ? `${Number((n / 1e6).toPrecision(3)).toLocaleString('en-US')} million km` : `${n.toLocaleString('en-US')} km`; };
 const figure = (a) => `${roundUp(a.deg)}° (${kmText(a.km)})`;
-const days = (n) => (n < 10 ? n.toFixed(1) : String(Math.round(n)));
+/** "5 days", "a day", "15 hours" */
+const daysText = (n) => (n < 0.75 ? `${Math.max(1, Math.round(n * 24))} hours` : Math.round(n) === 1 ? 'a day' : `${Math.round(n)} days`);
 
 /** Worse than this (degrees), the note becomes a warning. */
 export const WARN_DEG = 1;
@@ -61,23 +74,25 @@ export function positionNote(id, jd) {
   const unsure = sure?.[1] && year >= sure[1] ? `JPL itself is not certain where ${name} will be after about ${sure[1]}` : sure?.[0] && year < sure[0] ? `JPL itself is not certain where ${name} was before about ${sure[0]}` : `JPL itself is not certain of the place of ${name} then`;
   if (a.lost) return { warn: true, tip, text: `Position: could be anywhere on its orbit on this date. ${unsure}.` };
   if (a.deg > WARN_DEG) {
-    const why = a.because === 'return' ? ` JPL's orbit of this comet is fitted to the years ${a.arc[0]} to ${a.arc[1]}, and is ${days(a.missed.days)} days off at its return of ${a.missed.year}.` : a.because === 'jpl' ? ` ${unsure}.` : '';
+    const why = a.because === 'return' ? ` NASA JPL worked out this orbit from observations of ${a.arc[0]} to ${a.arc[1]}. Followed back in time, it misses the comet's real return in ${a.missed.year} by ${daysText(a.missed.days)}.` : a.because === 'jpl' ? ` ${unsure}.` : '';
     return { warn: true, tip, text: `Position: could be about ${figure(a)} out on this date${a.around === 'sun' ? '' : `, seen from ${from}`}.${why}` };
   }
-  if (a.jets) return { warn: true, tip, text: `Position: could be days early or late on this date. The app follows NASA JPL's orbit, which is fitted to the years ${a.arc[0]} to ${a.arc[1]}; run back to this comet's return of ${a.jets.year}, it is ${days(a.jets.days)} days off.` };
+  if (a.jets) return { warn: true, tip, text: `Position: this comet could be days early or late on this date. Its own jets of gas push it a little at every return, and nobody can foresee by how much. Followed back in time instead, NASA JPL's orbit misses the comet's real return in ${a.jets.year} by ${daysText(a.jets.days)}.` };
   return { warn: false, tip, text: `Position: within about ${figure(a)} of NASA JPL on this date${a.around === 'sun' ? '' : `, seen from ${from}`}.` };
 }
 
 /** The paragraph of the Orbit tab, plain text, or null. */
 export function orbitModelNote(b) {
   if (b?.ephem.kind !== 'small') return null;
-  const { sure } = b.ephem.model, worst = b.fit.worstDeg;
-  let text = `Model: the orbit NASA JPL has worked out, followed from ${ORBIT_YEARS[0]} to ${ORBIT_YEARS[1]} as the planets slowly change it. Never more than ${worst.toFixed(worst < 0.01 ? 3 : 2)}° from JPL as seen from the Sun.`;
-  if (sure === null) text += ' JPL gives no figure for how certain this orbit is.';
-  else if (sure[0] || sure[1]) {
-    const when = sure[0] && sure[1] ? `between about ${sure[0]} and ${sure[1]}` : sure[1] ? `up to about ${sure[1]}` : `from about ${sure[0]} on`;
-    text += b.id === 'bennu' ? ` JPL's orbit ends in September ${sure[1]}.` : ` JPL's own orbit is certain to half a degree ${when}, and less so beyond.`;
-  }
-  if (b.type === 'comet') text += ' A comet is also pushed by its own jets of gas, differently each time it comes round, so a return long before or after the years in which it was observed can fall days away from the date shown.';
-  return text;
+  const { sure } = b.ephem.model, d = doubtOf(b.id), limited = sure && (sure[0] || sure[1]);
+  let text = `Model: the orbit NASA JPL has worked out, followed from ${ORBIT_YEARS[0]} to ${b.id === 'bennu' ? sure[1] : ORBIT_YEARS[1]} as the planets slowly change it.`;
+  if (b.id === 'bennu') return `${text} JPL's orbit ends in September ${sure[1]}, when Bennu passes close to the Earth; after that the place shown is a guess.`;
+  if (!d) return `${text} Never more than ${roundUp(b.fit.worstDeg)}° from JPL as seen from the Sun.`;
+  if (d.arc) {
+    text += ` JPL worked it out from observations of ${d.arc[0]} to ${d.arc[1]}.`;
+    if (sure === null) text += ' It gives no figure for how certain it is.';
+    else if (limited) text += ` It gives it as certain to half a degree ${sureWhen(sure)}, but that leaves out what the comet does itself.`;
+    text += ' A comet is pushed by its own jets of gas, differently each time it comes round, so a return long before or after those years can fall days away from the date shown.';
+  } else if (limited) text += ` JPL itself is certain of it to half a degree only ${sureWhen(sure)}.`;
+  return `${text} How far to trust it on the date shown is in the line “Position:”.`;
 }

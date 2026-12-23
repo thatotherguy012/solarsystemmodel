@@ -13,6 +13,8 @@ import { vsub, vlen, vcross, vdot } from '../astro/vec3.js';
 
 /** The years the small bodies follow JPL. */
 export const SMALL_BODY_YEARS = [1900, 2300];
+/** The measurements lie days apart, so the true largest error can fall between two of them: a little is added. */
+const BETWEEN = 1.01;
 /** JPL states one sigma, which one time in three is not enough. "Within" needs a figure that nearly always is. */
 const SIGMAS = 3;
 /** JPL's doubt above this share of a turn round the Sun: the body can be anywhere on its orbit. */
@@ -25,6 +27,9 @@ const at = (list, k) => list[Math.max(0, Math.min(list.length - 1, k))];
 
 /** The largest angles and distances measured for a planet or moon: { years, worstDeg, worstKm } or null. */
 export const measuredWorst = (id) => data.worlds[id] ?? null;
+
+/** What JPL itself does not know about a small body's orbit (see scripts/measure-accuracy.mjs), or null: nothing worth a word. */
+export const doubtOf = (id) => data.doubt[id] ?? null;
 
 /** Lag (days) between JPL's present orbit of a comet and its orbit for the past return that covers `jd`, or null. */
 function returnAt(list, jd) {
@@ -71,7 +76,7 @@ export function positionAccuracy(id, jd) {
     const s = getState(id, jd), c = around === 'sun' ? null : getState(around, jd);
     const r = c ? vsub(s.r, c.r) : s.r, v = c ? vsub(s.v, c.v) : s.v, k = Math.floor((jd - data.from) / data.bin);
     // (never more than the largest error found at any date)
-    return { years: w.years, checked, around, deg: Math.min(w.worstDeg, (at(w.turn, k) * vlen(vcross(r, v))) / vlen(r) ** 2 / DEG), km: Math.min(w.worstKm, at(w.path, k) * vlen(v) * AU_KM) };
+    return { years: w.years, checked, around, deg: Math.min(w.worstDeg, (BETWEEN * at(w.turn, k) * vlen(vcross(r, v))) / vlen(r) ** 2 / DEG), km: Math.min(w.worstKm, BETWEEN * at(w.path, k) * vlen(v) * AU_KM) };
   }
   if (b.ephem.kind !== 'small') return { years: null, checked: false, around: 'sun' };
   const { model } = b.ephem, d = data.doubt[id];

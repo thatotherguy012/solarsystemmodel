@@ -168,14 +168,14 @@ test('the inspector says plainly where a position is not certain', () => {
   const at = (y) => civilToJd(y, 3, 14);
   for (const b of allBodies()) {
     if (b.ephem.kind !== 'small') { assert.equal(orbitModelLine(b), null); assert.equal(orbitModelNote(b), null); continue; }
-    assert.match(orbitModelLine(b).text, /NASA JPL, 1900–2300/);
-    assert.match(orbitModelNote(b), /Never more than 0\.\d+° from JPL/);
+    assert.match(orbitModelLine(b).text, b.id === 'bennu' ? /NASA JPL, 1900–2135/ : /NASA JPL, 1900–2300/);
+    assert.match(orbitModelNote(b), /^Model: the orbit NASA JPL has worked out/);
     assert.equal(positionNote(b.id, at(2026)).warn, false, `${b.id} is certain today`);
     assert.match(positionNote(b.id, at(2400)).text, /not checked against NASA JPL.*(last known orbit|a guess)/, b.id);
   }
   assert.equal(positionNote('vesta', at(2187)).warn, false);
   assert.match(positionNote('apophis', at(2187)).text, /anywhere on its orbit on this date\. JPL itself is not certain where Apophis will be after about 2106/);
   assert.match(positionNote('bennu', at(2187)).text, /ends in September 2135/);
-  assert.match(orbitModelNote(getBody('wild-2')), /between about 1932 and 2080/);
-  assert.match(orbitModelNote(getBody('halley')), /no figure for how certain/);
+  assert.match(orbitModelNote(getBody('wild-2')), /from about 1932 to 2080/);
+  assert.match(orbitModelNote(getBody('halley')), /gives no figure for how certain/);
 });
