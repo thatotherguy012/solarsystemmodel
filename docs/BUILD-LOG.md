@@ -1652,3 +1652,201 @@ Run in headless Edge at 1536 x 730 and 125 %, against the builds as committed (l
 Not run: the click-through tests in Edge and Firefox.
 
 **Size:** light edition 2,703,556 bytes (limit 3 MB). Full edition 88 files, 203,127,839 bytes.
+
+## Undo, and deleting that breaks nothing (2026-12-23)
+
+**What was asked.** The only undo in the tool was the button on the line that follows a course change. Deleting asked
+"This cannot be undone" and said nothing of what depended on the thing. The hostile review of 2026-12-22 had measured
+two faults, in the old tool and the new alike: deleting a station that a ship was docked at, when that ship had been
+sent on a torch trip, froze the tool for 69 seconds and made every later opening take minutes; and a scenario file in
+which two ships chase each other never opened at all.
+
+### The freeze: measured, then the cause
+
+Reproduced first, on the built light edition of `d668767`, opened from disk in headless Microsoft Edge at
+1536 x 730, driven as a person drives it (the G key, then Delete in the inspector), with scripts kept outside the
+project:
+
+| Run | Page frozen after the delete | Reload: first frame after |
+|---|---|---|
+| Quiet machine | 76 s, one unbroken task | 115 s |
+| Machine busy with other tests | 204 s | 270 s |
+
+The cause is a chain of five steps:
+
+1. `deleteObject` removed the station and nothing else. The ship's route still named it.
+2. A missing reference was answered with the point `[0, 0, 0]` (`computePosition`, `stopPosition`, `stopTargetFn` in
+   `src/sim/custom.js`). That is the exact centre of the Sun. The torch trip now started there, at rest.
+3. The Sun's pull was computed as `-GM / r^3 * r` (`makeAccel` in `src/astro/nbody.js`). At `r = 0` that is
+   minus infinity times zero, which is not a number.
+4. In `integrate` a step whose error estimate is not a number was neither accepted nor small enough to force through,
+   and the next step size came out as not a number too. The loop ran to its limit of 400,000 steps without moving
+   forward in time at all.
+5. Refining one torch leg under gravity calls the integrator 16 times, as one background job on the page's only
+   thread.
+
+Evidence, from an instrumented copy in Node: from the Sun's centre the job took 65.0 s, 16 integrations, each with 0
+steps taken and 400,001 rejected, 38,400,112 gravity evaluations and every one of them not a number. From 1 mm beside
+the centre: 15 ms. The same leg with the station still there: 26 ms. Reopening was slow because the saved scenario
+still named the deleted station and trajectory results live in memory only: a counting copy of the built file showed
+exactly 16 integrations after the reload, the same one doomed job, run before the first frame.
+
+The same fault by other roads: a trip that starts from a ship docked at the deleted station (still running after
+100 s); a torch trip to a deleted object (1.2 s, 604,878 evaluations, no result).
+
+**The circle.** Only torch trips hung: A's trip ends at B and B's ends at A. Two things docked at each other (2 ms)
+and fixed-time trips in a circle (97 ms) were already caught. The count of hops that guards against circles
+(`MAX_DEPTH`) was passed along everywhere except through `stopTargetFn`, so each torch leg started it again at zero.
+The recursion ran until the stack overflowed; the `try/catch` in `thrustSetup` swallowed the overflow, and the level
+above carried on with its next solver step and dived again. Measured after 12 s: set-ups nested 458 deep, 70,360
+overflow errors swallowed, still rising.
+
+### The fix, in three layers
+
+**1. No reference points at nothing, and a circle is found exactly.**
+
+- Deleting rewrites what depends on the deleted thing first (the rule below).
+- `createContext` checks the references once, without arithmetic: something missing, a thing that refers to itself,
+  a circle of things placed at one another, and everything that depends on one of those.
+- A circle among trips cannot be seen without working the trips out (A's trip may well end at B while B's started
+  from A, which is no circle). So `legData` and `customPosition` each keep the list of what is being worked out; a
+  leg, or an object at a moment, that is asked for again while it is in that list needs itself, and the objects from
+  that point on are the circle. This is exact: it refuses nothing that can be worked out. A shuttle that left a liner
+  and is later fetched by it works; a convoy of eight, each chasing the one in front, works; twelve things docked
+  one at the next work (the old count stopped at four).
+- Such objects are **set aside**: kept in the story and saved with it exactly as they are, marked ⚠ in the list,
+  not drawn, and never worked out from or to. Nothing is placed at `[0, 0, 0]` for want of a place. The story says
+  which objects and why when it is opened, and again only when another one becomes so.
+- A course (G, T, Set course…) or an edit in the form that would close a circle is refused with the reason, by
+  trying it in a copy of the story first (`problemIfSaved`).
+
+**2. The integrator cannot spin.** Inside the Sun's radius the pull is that of the matter below, as it already was
+inside the planets: finite everywhere, zero at the centre. `integrate` stops at once, and says so (`failed`), when a
+position, a speed, a pull or an error estimate is not a finite number. Outside the Sun nothing changed: the baseline
+test and all eight validation scripts give the same numbers.
+
+**3. A limit on the work of one job.** 300,000 gravity evaluations, about a second (`JOB_WORK_LIMIT` in
+`src/sim/trajectory.js`). Measured needs of honest trips: torch to Mars 3,566; torch at 0.01 g to Neptune 27,110;
+torch at 0.001 g to Neptune 141,746; a ballistic trip to Neptune 26,247; four years of drift at most 280,000 (its own
+step limit). Over the limit a torch leg keeps its solution without gravity, marked approximate, as it already does
+when the refinement does not converge. Counted in work and not in time, so the answer does not depend on the speed
+of the machine. `thrustSetup` no longer swallows a stack overflow.
+
+### The rule for deleting
+
+**Deleting a thing removes only that thing. Everything else stays where it was and goes where it was going, and
+nothing is left that refers to the deleted thing.** (`src/sim/dependants.js`; all three delete buttons ask the same
+question through `src/ui/deleteObject.js`.)
+
+| What depended on it | What becomes of it |
+|---|---|
+| Placed at it (docked, on it) | Takes over its motion, as a thing on its own: a ship docked at a station in orbit round Earth stays on that orbit. Exact at every date. |
+| A trip that starts from it, stops at it or ends at it | The stop keeps the deleted thing's own motion as its place (a `hold` stop, which may now stand anywhere in a route, with `was` = the deleted thing's name: "where Gateway Station was"). The dates, the path and the burns are the same. Exact. |
+| A leg that was cut short on its way to it | The part already flown stays as it is (the planned destination is rewritten the same way). |
+| The deleted thing was itself under way | What rode it takes over its route. A trip to it ends at a snapshot of its position and speed at the moment of arrival (a `waypoint` stop with `was`): the arrival comes out within two seconds and the path within 2,000 km in the tests. From there the ship coasts. One that flew through it drifts on with its own speed, as before. A stay with it becomes two snapshots, at arrival and at departure, so the trip onwards is the same trip. |
+
+Known and stated in the question: something that held a fixed distance from the deleted thing takes its place and
+loses the gap (kept only beside a fixed point in space); a ship that had joined a deleted moving ship no longer
+follows that ship's later course.
+
+So that an older copy of the tool does something sensible with such a story (the owner's launcher still opens an
+earlier build, on purpose), a kept place also carries `x, y, z`: where it is at the stop's own date. This version
+does not read them; an older one, which does not know a kept place as a destination, aims there instead of at the
+centre of the Sun.
+
+### Undo and redo
+
+- **One history** (`src/sim/history.js`, created in `src/sim/store.js`). A step is the story before and after: the
+  objects, the events and the scenario's name. It holds the store's own arrays by reference; the store never changes
+  an object in place, so a step costs almost nothing and gives back exactly what was there, including fields this
+  version does not know. 100 steps, in memory, for the visit.
+- **Nothing can be missed.** Every change of those three things that reaches the store becomes a step, whether or
+  not the code that made it gave it a name (an unnamed one is named from what changed). The actions name theirs:
+  "delete Olympus Base", "set the course of Ardent", "notes of Hermes".
+- **Undo changes the story only.** The date, the camera, the selection, the look and the layers are not touched,
+  except that a selection or a followed object that is no longer there is let go. An object that was hidden when it
+  was deleted comes back hidden.
+- **Saved by the normal path.** An undo or a redo is a write to the store like any other; the autosave and the
+  story file see it as a later version of the same story.
+- **Replacing the whole story clears the history** (`applyScenario` with "replace": a new scenario, the example, an
+  import that replaces, a story file opened, an earlier copy, the newer story of another tab). Those keep the story
+  that was replaced among the earlier copies, and with a story file in use they change which file is written, so
+  they are not steps. Until the next change, the Undo button and Ctrl+Z say where the story from before is.
+- **Typing.** In a text field Ctrl+Z is the browser's own. Everything typed during one visit to the notes box is
+  one step; typed and taken back in the box, it leaves none. While a form is open Ctrl+Z belongs to the form; the
+  list of events is the exception, because it redraws itself. While "View from here" is on, undo waits.
+- **The line after a change** ("Deleted Gateway Station · Undo", "Course set … · Undo") undoes exactly that step
+  if it is still the latest. For a course change with later changes after it, the button puts those ships' courses
+  back as a step of its own, which is what it did before. The line goes when its step has been undone.
+- **On screen:** two curved arrows in the top bar, before "+ Add", each saying in its tooltip what it will do. No
+  new bar. `index.html` and `src/styles.css` are unchanged; the buttons and their few rules come from
+  `src/ui/historyUi.js` and `src/styles-undo.css`.
+
+### What changed in what the old tool did
+
+- A chain of things placed one at the next deeper than four used to be an error ("Reference cycle (or chain deeper
+  than 4 levels)") and put the object at the Sun. It now works, up to 32.
+- An object with a missing or circular reference used to be drawn at the centre of the Sun with a ⚠. It is now not
+  drawn, and is marked in the list.
+- A course to a ship whose own trip ends at the commanded ship used to be accepted and hang the tool. It is refused.
+- The three delete buttons used to ask in two wordings; they ask one question now, and it no longer says "cannot be
+  undone". The words after New, Example and Import say where the story from before is.
+- Nothing else: `tests/numeric/baseline.test.mjs` and the earlier click-through tests pass unchanged.
+
+### Measured after the fix
+
+The same scripts as before, on the build of this work (light edition from disk, headless Edge, 1536 x 730 at 125 %):
+
+| Case | Before | Now |
+|---|---|---|
+| The station deleted under the ship sent off from it: longest time the page kept a question waiting | 76,000 ms | 63 ms; no task longer than half a second |
+| The same story reopened: first frame | 115,000 ms | 760 ms |
+| A story the old delete had already damaged, opened from the browser's storage | 115,000 ms and more, at every opening | first frame after 608 ms, then the message "One object is set aside", with its name and what to do |
+| A story in which two torch trips end at each other | never opened | first frame after 602 ms, then "2 objects are set aside: Alpha and Bravo: Alpha's trip ends at Bravo and Bravo's trip ends at Alpha, so each waits for the other." |
+
+At the scale of a war (410 objects, 200 of them on trips of two or three legs, measured in Node): the check of
+references when the story changes 3 ms; working every trip out once when the story is opened 134 ms; deleting a
+station that twenty ships depend on 2 ms; an undo 1 ms.
+
+### What was looked at
+
+The full edition, built in a scratch folder outside the project (`full-edition/` was not touched), opened from disk
+in headless Edge on the GTX 1080 at 1536 x 730 and 125 %. Gateway Station was clicked in the list (the camera goes
+to it: Earth, the station on its ring). Delete in its row: the question reads "Nothing else depends on Gateway
+Station, so nothing else changes. You can bring it back with Undo (Ctrl+Z)." After Delete the station is gone from
+the list, the camera is back at the Sun (as it always has been when the followed object is deleted), a line at the
+bottom of the view reads "Deleted Gateway Station" with an Undo button, and the left arrow in the top bar is lit
+with the tooltip "Undo: delete Gateway Station (Ctrl+Z)". Ctrl+Z: the station is back in the list, the line is gone,
+"Undone: delete Gateway Station" shows for three seconds, and the right arrow is lit. The camera stays at the Sun
+and nothing is selected, because undo does not move the view; one click on the station shows it at Earth again with
+the figures it had. No error in the console. The top bar is one row, 46 px high, at every width from 1536 down to
+1024, as it was before.
+
+### Tests (copied from the runs, on the code as committed)
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0: eight scripts, all "ALL ... PASSED" |
+| `npm run test:numeric` | 388 unit tests pass, 0 fail (309 before). New: `history.test.mjs` 16, `delete-rule.test.mjs` 10, `set-aside.test.mjs` 12, `undo-random.test.mjs` 41 |
+| The randomised test with 300 seeds (`SSM_SEEDS=300`) | 300 runs of 70 random edits each, every one undone and redone to the letter; 0 fail (197 s) |
+| Click-through tests in Chrome, the three groups one after the other | 221 passed: 106 from the source files, 106 from disk, 9 on the full edition with test maps (95, 95 and 9 before; `tests/e2e/undo.spec.js` adds 11 to each of the first two) |
+| `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %, headless) | 13 passed (1.4 min), on a full edition built outside the project; two of them are new |
+| The 11 new click-through tests on the build of `2a2d369` | all 11 fail there, as they should (the timed ones by freezing) |
+
+**The randomised test** (`tests/numeric/undo-random.test.mjs`) starts from a rich story (the example; ships docked at
+a station and at a ship under way; a ship that chases another; a leg already cut short; hidden objects; an object
+with a field this version does not know) and makes 70 random edits through the same actions the screen uses: add,
+edit, rename, recolour, re-route, courses with G and T for one ship or several, cut engines, drive, a base's place,
+delete (most often of something others refer to), events, notes typed key by key, the scenario's name, a merged
+import. After every step the text that would be saved is kept. Everything is then undone one step at a time, and
+after each step the saved text must be exactly the text of that point on the way out; then redone the same way;
+then part is undone, an edit is made, and what could have been redone must be gone. "The saved text" is what
+`saveNow` writes, less the time of saving and the save counter. The test moves the date and the selection between
+edits, and puts them back itself before comparing, since undo does not. After every step nothing may refer to an
+object that is not in the story and nothing may be set aside.
+
+Not run: the click-through tests in Edge and Firefox. Not done: a check by hand in a visible window (the owner
+works at this computer; everything here ran headless).
+
+**Size:** light edition 2,734,834 bytes (2,703,556 before; limit 3 MB). Full edition, as built in the scratch
+folder: 88 files, 203.2 MB.

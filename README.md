@@ -88,6 +88,9 @@ and in the app under **Help → Maps & picture credits**.
   constant-thrust burn–flip–brake course solved under the Sun's and planets' gravity, coast ships make one burn and
   follow a ballistic arc. Its earlier path is kept, so scrubbing back in time shows what it did before the order. Cut the
   engines to let a ship drift; command several ships at once with shift-click; undo any order.
+- **Undo and redo** for every change to the story (Ctrl+Z, Ctrl+Y, the last 100 changes), and **deleting that breaks
+  nothing**: only the thing you delete goes; what was docked at it or travelling to it is named first and carries on
+  as it was.
 - **The real asteroid belt**: every known asteroid larger than about 10 km (7,674 of them, JPL data) moving on its true
   orbit, coloured by zone, with the Kirkwood gaps, the Hilda group and the two Jupiter Trojan clouds.
 - **Story tools**: milestones derived from every route on the timeline (departures, flips, flybys, close approaches,
@@ -310,6 +313,8 @@ Select a ship, fleet or probe: a command bar appears at the bottom of the 3D vie
   destination (or a typed point), rendezvous or intercept, torch by acceleration or by **arrival date** (the acceleration
   is solved), or a ballistic coast with a duration scan.
 - **Shift-click** more ships (in the view or the list) to command them together; one Undo reverts all of them.
+- A course that would make two ships wait for each other (one's trip ending at the other, whose own trip ends at the
+  first) is refused, with the reason: neither trip could be worked out.
 - The inspector's status line follows the ship: “Under thrust toward Mars · flip in 2.1 d · arrives …”, “Under thrust
   toward Hermes (intercept) · … · closing at 1,155 km/s”, “Engines off · drifting at 31 km/s”, “Parked at Earth”.
 
@@ -517,6 +522,61 @@ Code: `src/sim/milestones.js`, `src/sim/report.js`, `src/sim/lightlag.js` (no DO
 `src/ui/milestonesSection.js`, `src/ui/modals/report.js`, `src/scene/lightlag.js` (self-contained THREE objects
 and CSS2D labels); `src/ui/storyTools.js` wires them in; styles in `src/styles-story-tools.css`.
 
+### Undo and redo
+
+**Ctrl+Z** takes back your last change to the story and **Ctrl+Y** (or **Ctrl+Shift+Z**) puts it back. The two curved
+arrows in the top bar, to the left of **＋ Add**, do the same; each says in its tooltip what it will undo or redo
+("Undo: delete Olympus Base").
+
+- **What can be undone:** every change to the story. Adding, editing and deleting objects and events; notes; a course
+  given with G, T or **Set course…**; cutting engines; a drive; a base's place; the scenario's name; an import that is
+  merged in. The last 100 changes, one at a time. A change that is undone or redone is saved like any other.
+- **What undo leaves alone:** the date on the clock, the camera, the selection, the look and the layers. They are
+  ways of looking at the story, not the story.
+- **While you type** in a box (a name, the notes, a date), Ctrl+Z is the usual undo of the typing in that box. Click
+  outside the box to undo a change to the story. Everything typed during one visit to the notes box is one change.
+  While a form is open, Ctrl+Z belongs to the form.
+- **What undo does not bring back.** The list of changes lasts as long as the page is open: closing or reloading the
+  page empties it (the story itself is saved, as always). And putting another story in the place of this one is not
+  undone by Ctrl+Z: **New empty scenario**, **Load the example scenario**, an **Import** that replaces, **Open a
+  story file…**, **Go back to an earlier copy…**, and loading the newer story from another tab. Each of those keeps
+  the story you had among the earlier copies instead: **Scenario ▾ → Go back to an earlier copy…** brings it back.
+  (With a story file in use they also change which file is written, which is why they are not steps of undo.)
+
+### Deleting
+
+Deleting removes only the thing you delete. Everything else stays where it was and goes where it was going, and
+nothing is left that refers to the deleted thing.
+
+Before it deletes, the tool names everything that depends on the thing and says what becomes of each:
+
+| What depended on it | What becomes of it |
+|---|---|
+| A ship docked at it, a base or habitat placed at it | It takes over the place and motion of the deleted thing, as a thing on its own. A ship docked at a station in orbit round Earth stays on that orbit. |
+| A trip that starts from it, stops at it or ends at it | The trip keeps its dates and uses the place where the deleted thing would have been. The stop is then called "where Gateway Station was". |
+| The same, when the deleted thing was itself a ship under way | A ship that was riding it flies its course on. A trip to it ends at the point where it would have been then; from there the ship coasts. A stay with it becomes two points: where it was on arrival, and where it would have been at departure. |
+| Something that held a fixed distance from it | It takes the place of the deleted thing. The distance between the two is not kept (unless the deleted thing was a fixed point in space). |
+
+After the delete a line reads "Deleted Gateway Station" with an **Undo** button, and Ctrl+Z works as for any change.
+
+### Objects that are set aside
+
+An object whose place cannot be worked out is **set aside, never removed**. It stays in your story and is saved with
+it, exactly as it is. It carries a ⚠ in the list of objects, it is not drawn, and no trips are worked out for it or
+from it. When the story is opened the tool says which objects are set aside, and why; select one to read what puts
+it right. There are two ways an object comes to be set aside:
+
+- **It refers to something that is no longer in the story.** Deleting can no longer cause this, but until
+  December 2026 it did, so a story saved by an older version of the tool can hold such objects. (One of them used
+  to freeze the tool for a minute at every opening: a trip that started from a deleted station was worked out from
+  the centre of the Sun.) Edit the object and choose another place or stop.
+- **Things go round in a circle.** One ship's trip ends at a second ship whose own trip ends at the first, or two
+  things are each placed at the other. Neither can be worked out. Give one of them another destination or place.
+  A course or an edit that would make such a circle is refused, with the reason. Things that merely refer to each
+  other are fine: a shuttle that left a ship, and is later met by that ship, is no circle.
+
+An object that depends on one that is set aside is set aside with it, and comes back when that one is put right.
+
 ### Saving
 
 Every change is saved within a few seconds, in two places.
@@ -599,6 +659,8 @@ Code: `src/sim/storyRules.js` (the rules, no browser needed), `src/sim/storyFile
 | `O` / `I` | Collapse / expand the object list / the inspector |
 | `G` / `T` | Selected ship(s): Go to / Intercept — then click a destination |
 | `C` | Re-centre the view on the followed object |
+| `Ctrl+Z` | Undo the last change to the story |
+| `Ctrl+Y`, `Ctrl+Shift+Z` | Redo what was undone |
 | `Esc` | Close dialogs and menus, cancel targeting or measuring, otherwise clear the selection |
 | Right-drag, shift + drag | Pan |
 | Double-click | Re-centre on (or follow) the clicked object |
@@ -642,7 +704,10 @@ defining the leg that arrives there (`profile`: `thrust` · `ballistic` · `brac
 `mode`: `rendezvous` · `intercept`); otherwise the route's `profile` applies. Commands add course-change stops
 `{ "ref": null, "kind": "waypoint", "x", "y", "z", "vx", "vy", "vz", "arriveJd", "departJd", "aborted": { …the stop the ship
 was flying to… } }` (AU, AU/day) and, for objects that were not on a route, a first stop
-`{ "ref": null, "kind": "hold", "motion": { …the previous motion… }, "departJd" }`. A route that ends at a waypoint with a
+`{ "ref": null, "kind": "hold", "motion": { …the previous motion… }, "departJd" }`. Deleting an object turns the stops
+that stood at it into such `hold` stops, which keep the deleted object's motion as their place and may then stand
+anywhere in a route, or into `waypoint` stops if the deleted object was itself under way; both carry
+`"was": "Gateway Station"`, the deleted object's name, which is what the stop is called on screen. (Such a `hold` stop also carries `x, y, z`: where its place is at the stop's own date. This version does not read them; they are there for older copies of the tool.) A route that ends at a waypoint with a
 non-zero velocity, or with an intercept leg, drifts afterwards. The stop data fully determines every solution; nothing
 else is stored. `view.toggles` also has `belt`, `kirkwood` and `beltMean`.
 
@@ -782,9 +847,10 @@ src/astro/                  astrodynamics core: time, Kepler, Lambert, Lagrange,
                             constant-thrust maneuvers (maneuver.js)
 src/data/                   catalog.js (Sun/planets table, colours, loader) + generated JSON
 src/sim/                    ephemeris (+ N-body perturbers), custom-object motion (routes, torch / drift legs,
-                            waypoints), ship commands, trajectory job queue, leg physics (burns, flybys, audits),
-                            milestones, situation report, light lag, launch-window grids (porkchop.js), clock,
-                            store, scenario persistence
+                            waypoints; which objects are set aside), ship commands, trajectory job queue, leg
+                            physics (burns, flybys, audits), milestones, situation report, light lag, launch-window
+                            grids (porkchop.js), clock, store, undo and redo (history.js), what depends on an
+                            object and the rule for deleting it (dependants.js), scenario persistence
 src/scene/                  three.js renderer, bodies, custom objects, asteroid-belt cloud, command preview, grid,
                             starfield, measurement line, light-lag ghosts
 src/scene/scenic/           the Scenic look: surfaces and eclipses (bodyMaterial.js), air (atmosphere.js), Saturn's
