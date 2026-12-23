@@ -4,7 +4,7 @@ import { buildCatalog } from './data/catalog.js';
 import { initEphemeris, hasBody } from './sim/ephemeris.js';
 import { store, selectAndFocus, deselect, toggleMultiSelect, enterBeThere, exitBeThere, setBeThereOptions } from './sim/store.js';
 import { nameOf } from './sim/custom.js';
-import { loadFromStorage, applyScenario, exampleScenario, startAutosave, saveNow } from './sim/scenario.js';
+import { loadStored, applyScenario, exampleScenario, startAutosave, saveNow } from './sim/scenario.js';
 import { createRenderer, focusDistanceFor } from './scene/renderer.js';
 import { initTopbar } from './ui/topbar.js';
 import { initSidebar } from './ui/sidebar.js';
@@ -32,13 +32,17 @@ import { EDITION } from './edition.js';
 import { parseDateToJd } from './astro/time.js';
 import { initBeTherePanel, viewProblemText } from './ui/beThere.js';
 import { initGlobePicker } from './ui/globePicker.js';
+import { initStoryFileUi } from './ui/storyFileUi.js';
 
 initEphemeris(buildCatalog());
 
+// What the browser's storage holds: nothing (first run), a scenario, or a text that cannot be read. In the last case
+// the example is shown but NOT saved over that text: saving is held until the user has been told (storyFileUi.js).
+const stored = loadStored();
 let firstRun = false;
-if (!loadFromStorage()) {
+if (stored.status !== 'loaded') {
   applyScenario(exampleScenario(), 'replace');
-  firstRun = true;
+  firstRun = stored.status === 'none';
 }
 // Guard against stale references in a restored view.
 {
@@ -130,6 +134,8 @@ initStoryTools(app);
 // "View from here" (brief stage 2): the banner of the globe picker, and the writer's panel with the keys of the mode
 initGlobePicker(app);
 app.beTherePanel = initBeTherePanel(app);
+// The story file (a real file of the user's, written after every save), the dated copies, and every failure to save
+app.storyFile = initStoryFileUi(app, stored);
 
 // ---- overlays: camera info + measurement banner
 const camInfo = document.getElementById('camera-info');

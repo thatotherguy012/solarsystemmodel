@@ -154,7 +154,10 @@ export function initTopbar(app) {
     if (!a) return;
     closeMenus();
     if (a === 'old-copy' || a === 'old-copy-first') { const f = downloadBackup(a === 'old-copy-first'); if (f) app.toast(`Saved ${f}`, 'success', 5000); return; }
-    if (a === 'import') app.openImport();
+    if (a === 'file-save') app.storyFile?.saveToFile();
+    else if (a === 'file-open') app.storyFile?.openFile();
+    else if (a === 'copies') app.storyFile?.openCopies();
+    else if (a === 'import') app.openImport();
     else if (a === 'export') app.exportScenario();
     else if (a === 'new') app.newScenario();
     else if (a === 'example') app.loadExample();
