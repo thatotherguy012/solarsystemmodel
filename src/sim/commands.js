@@ -15,7 +15,7 @@ import { hasBody } from './ephemeris.js';
 import { computeTrajectoryNow } from './trajectory.js';
 import {
   routePhase, routeState, terminalDrift, legData, isWaypoint, stopStateOf, stopTargetFn, stopFrameVelocity, stopPerturberId,
-  thrustSetup, driveOf, nameOf, customPosition, velocityOf, DEFAULT_ACCEL_G,
+  thrustSetup, driveOf, nameOf, customPosition, velocityOf, DEFAULT_ACCEL_G, problemOf, problemIfSaved,
 } from './custom.js';
 import { endBurn, solutionPeakSpeed } from './legPhysics.js';
 
@@ -114,6 +114,15 @@ export function planCourse(obj, target, opts, jd, ctx) {
   const drive = opts.drive ?? driveOf(obj);
   if (!drive) return { ok: false, reason: `${obj.name} has no drive` };
   if (target.ref === obj.id) return { ok: false, reason: 'A ship cannot target itself' };
+  // Nothing is worked out from or to an object that is set aside (it has no place: see custom.js, Problem).
+  if (problemOf(obj.id, ctx)) return { ok: false, reason: `${obj.name} is set aside (${problemOf(obj.id, ctx).why})` };
+  if (target.ref && problemOf(target.ref, ctx)) return { ok: false, reason: `${nameOf(target.ref, ctx)} is set aside and has no place to go to` };
+  /** A course that would close a circle (to a ship whose own trip ends at this one) is refused, with the reason. */
+  const sound = (plan) => {
+    if (!target.ref || !ctx.byId.has(target.ref)) return plan;
+    const p = problemIfSaved({ ...obj, motion: plan.apply(false) }, [...ctx.byId.values()]);
+    return p ? { ok: false, reason: `that would go round in a circle (${p.why})` } : plan;
+  };
   const base = courseBase(obj, jd, ctx);
   const dest = destStopFor(target);
   const dep = base.dep;
@@ -140,7 +149,7 @@ export function planCourse(obj, target, opts, jd, ctx) {
     for (let k = 0; k <= 96; k++) preview.push(kin.stateAt(t0 + (kin.T * k) / 96).r);
     let closing = null;
     if (mode === 'intercept') closing = kin.closingSpeed;
-    return {
+    return sound({
       ok: true, kind: 'torch', mode, t0, targetName, arriveJd: kin.arriveJd, T: kin.T, deltaV: kin.deltaV,
       closingSpeed: closing, flipJd: kin.flipJd ?? null, accelG, startSpeed: vlen(depState.v), preview, base,
       peakSpeed: solutionPeakSpeed(kin),
@@ -153,7 +162,7 @@ export function planCourse(obj, target, opts, jd, ctx) {
         const stop = { ...dest, arriveJd, leg: { profile: 'thrust', mode, accelG: +accelG.toPrecision(6) } };
         return newRouteMotion(obj, base.stops, stop, drive);
       },
-    };
+    });
   }
 
   // coast drive: two-body Lambert, minimum-burn duration over a scan (N-body targeting refines it after apply)
@@ -180,14 +189,14 @@ export function planCourse(obj, target, opts, jd, ctx) {
   const best = okRows.reduce((a, b) => (b.cost < a.cost ? b : a));
   const preview = [];
   for (let k = 0; k <= 128; k++) preview.push(propagateUniversal(depState.r, best.v1, (best.T * k) / 128, GM_SUN).r);
-  return {
+  return sound({
     ok: true, kind: 'coast', mode, t0, targetName, arriveJd: t0 + best.T, T: best.T, burnNow: best.burnNow, arrivalBurn: best.arrivalBurn,
     closingSpeed: mode === 'intercept' ? best.closing : null, depBurnKind: best.depBurn.kind, hohmannDays: TH, scan, preview, base,
     apply() {
       const stop = { ...dest, arriveJd: t0 + best.T, leg: { profile: 'ballistic', mode } };
       return newRouteMotion(obj, base.stops, stop, drive);
     },
-  };
+  });
 }
 
 /** The ship's new motion: kept stops + the new destination, keeping the route defaults of the old legs. */

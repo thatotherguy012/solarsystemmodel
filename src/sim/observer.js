@@ -541,6 +541,7 @@ function relabel(res, name, id, how) {
 const stopName = (stop, ctx) => {
   if (!stop) return 'an unknown place';
   if (stop.ref) return the(nameOf(stop.ref, ctx));
+  if (stop.was) return `where ${stop.was} was`;
   if (isWaypoint(stop)) return 'a course change';
   if (isHold(stop)) return 'its starting place';
   return 'a point in space';
@@ -563,7 +564,7 @@ function stopObserver(obj, stop, jd, ctx, st, depth) {
     return motionObserver(obj, stop.motion, () => stopStateOf(stop, jd, ctx, 0, obj.id), jd, ctx, st, depth + 1);
   }
   const s = stopStateOf(stop, jd, ctx, 0, obj.id);
-  if (isWaypoint(stop)) return spaceObserver({ kind: 'flight', pos: s.r, vel: s.v, name, id, label: `${name}, coasting after a course change` }, jd, st);
+  if (isWaypoint(stop)) return spaceObserver({ kind: 'flight', pos: s.r, vel: s.v, name, id, label: stop.was ? `${name}, where ${stop.was} was` : `${name}, coasting after a course change` }, jd, st);
   return spaceObserver({ kind: 'space', pos: s.r, vel: s.v, name, id, label: `${name}, holding at a point in space` }, jd, st);
 }
 

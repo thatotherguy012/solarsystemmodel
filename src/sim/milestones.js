@@ -8,7 +8,7 @@ import { AU_KM, auDayToKmS, auDay2ToMS2, G0_M_S2 } from '../astro/constants.js';
 import { vlen, vsub } from '../astro/vec3.js';
 import { store } from './store.js';
 import { onTrajectoryUpdate } from './trajectory.js';
-import { legData, legSpec, legArrival, nameOf, nameOfStop, positionOf, isWaypoint, isHold, terminalDrift, driftResult } from './custom.js';
+import { legData, legSpec, legArrival, nameOf, nameOfStop, positionOf, isWaypoint, isHold, terminalDrift, driftResult, derivedContext, isSetAside } from './custom.js';
 import { ballisticSummary, routeFlybys, thrustSummary } from './legPhysics.js';
 import { getBody, getPerturbers } from './ephemeris.js';
 
@@ -59,6 +59,7 @@ function dist(au) {
 export function stopName(stop, ctx) {
   if (!stop) return '?';
   if (stop.ref) return nameOf(stop.ref, ctx);
+  if (stop.was) return nameOfStop(stop, ctx); // "where Gateway Station was": the place of something deleted since
   if (isWaypoint(stop)) return 'the course-change point';
   if (isHold(stop)) return nameOfStop(stop, ctx);
   const f = (x) => (Number(x) || 0).toFixed(2);
@@ -90,7 +91,7 @@ const approachCache = new WeakMap();
 function sampledApproaches(obj, leg, ctx, tEnd = leg.t1) {
   const hit = approachCache.get(leg);
   if (hit && hit.tEnd === tEnd) return hit.list;
-  const pctx = { byId: ctx.byId, version: ctx.version, errors: new Map(), posCache: new Map() };
+  const pctx = derivedContext(ctx);
   const exclude = new Set(leg.endpointIds || []);
   const planets = getPerturbers().filter((p) => !exclude.has(p.id));
   const t0 = leg.t0, t1 = tEnd;
@@ -136,6 +137,7 @@ export function computeMilestones(objects, ctx) {
   for (const o of objects) {
     const m = o.motion;
     if (m?.kind !== 'route' || !Array.isArray(m.stops) || m.stops.length < 2) continue;
+    if (isSetAside(o.id, ctx)) continue; // (no trip is worked out for an object that is set aside, so there is nothing to mark)
     try {
       routeMilestones(o, ctx, out);
     } catch (err) {
@@ -170,7 +172,9 @@ function routeMilestones(o, ctx, out) {
 
     const sum = leg.profile === 'ballistic' && leg.ballistic ? ballisticSummary(leg, ctx) : null;
     // departures (not after a course change or into a drift: those have their own milestones)
-    if (!leg.depFlyby && !isWaypoint(A) && leg.profile !== 'drift') {
+    // (a stay with a ship that was deleted since is kept as two points with a straight line between: no milestones of its own)
+    const stay = !!A.was && !!B.was && isWaypoint(A) && isWaypoint(B) && leg.profile === 'linear';
+    if (!leg.depFlyby && (!isWaypoint(A) || A.was) && leg.profile !== 'drift' && !stay) {
       push('depart', i, leg.t0, `${o.name} departs ${from}`,
         `for ${to} · ${prof} · ${days(leg.cut ? leg.t1 - leg.t0 : T)} · ${dist(leg.D)}${sum ? ` · v∞ ${kms(sum.vinfDep)}, burn ${kms(sum.dep.dv)}` : ''}`, { bodyId: A.ref ?? null });
     }
@@ -209,7 +213,7 @@ function routeMilestones(o, ctx, out) {
     }
 
     // end of the leg: course change / engine cut at a waypoint, flyby, or arrival
-    if (isWaypoint(B)) {
+    if (stay) { /* nothing happens at the end of a stay */ } else if (isWaypoint(B) && !B.was) {
       const speed = kms(Math.hypot(+B.vx || 0, +B.vy || 0, +B.vz || 0));
       const enginesOff = i + 1 === n - 1 || legSpec(m, i + 1).profile === 'drift';
       if (enginesOff) {

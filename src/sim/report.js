@@ -6,7 +6,7 @@ import { vlen, vsub } from '../astro/vec3.js';
 import { formatJd } from '../astro/time.js';
 import { getBody, allBodies, hasBody } from './ephemeris.js';
 import {
-  positionOf, velocityOf, existsAt, nameOf, routePhase, legData, stopFrameBody, orbitMotionElements, terminalDrift, legSpec,
+  positionOf, velocityOf, existsAt, nameOf, routePhase, legData, stopFrameBody, orbitMotionElements, terminalDrift, legSpec, isSetAside,
 } from './custom.js';
 import { computeMilestones, stopName, legFlipJd } from './milestones.js';
 import { thrustSummary } from './legPhysics.js';
@@ -283,7 +283,8 @@ export function buildReport(state, opts) {
     L.push(`### ${o.name} (${o.type})`);
     L.push('');
     L.push(`- Status:     ${objectStatus(o, jd, ctx, speedUnit)}`);
-    const r = positionOf(o.id, jd, ctx);
+    // (an object that is set aside has no place: its status line says why, and no figures follow)
+    const r = isSetAside(o.id, ctx) ? null : positionOf(o.id, jd, ctx);
     if (r && existsAt(o, jd)) {
       L.push(`- Position:   x ${signed(r[0], 6)}, y ${signed(r[1], 6)}, z ${signed(r[2], 6)} AU`);
       L.push(`- From Sun:   ${distanceText(sunDist(r), distUnit)}`);
@@ -312,7 +313,7 @@ export function buildReport(state, opts) {
 
   // ---- pairwise distances and delays
   const items = [
-    ...objects.filter((o) => existsAt(o, jd)).map((o) => ({ id: o.id, name: o.name, custom: true })),
+    ...objects.filter((o) => existsAt(o, jd) && !isSetAside(o.id, ctx)).map((o) => ({ id: o.id, name: o.name, custom: true })),
     ...bodies.map((id) => ({ id, name: nameOf(id, ctx), custom: false })),
   ];
   const pos = new Map(items.map((it) => [it.id, positionOf(it.id, jd, ctx)]));

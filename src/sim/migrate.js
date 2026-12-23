@@ -17,7 +17,7 @@
 //     every version before 2026-12-23) squeezed a stop to nothing when the ship now arrived after it was to leave, and
 //     its message left things out. Edition 2 gives such stops back their length, once, from the kept copies.
 import { getBody } from './ephemeris.js';
-import { createContext, nameOfStop, referencedIds } from './custom.js';
+import { createContext, nameOfStop, referencedIds, isSetAside } from './custom.js';
 import { firstLeg, workOut, compareWithKept, differences, fixedLegs, nearMovedDates, hasMoved } from './upgradeRoutes.js';
 import { fingerprint } from './storyRules.js';
 
@@ -201,7 +201,7 @@ export function migrateScenario(sc, { evidence = keptStories() } = {}) {
   for (let pass = 0; pass < 3 && (due || mended.size); pass++) {
     for (let k = 0; k < objects.length; k++) {
       const ctx = createContext(objects), o = sc.objects[k], legs = [firstLeg(o, ctx, (id) => id !== o.id && test(id)), ...squeezed(k).keys()].filter((i) => i >= 0);
-      if (!legs.length) continue;
+      if (!legs.length || isSetAside(o.id, ctx)) continue; // (an object that cannot be worked out is kept exactly as it is)
       let now = null;
       try { now = workOut(o, ctx, Math.min(...legs), squeezed(k)); } catch { now = null; }
       if (now) objects = objects.map((x, j) => (j === k ? now : x));

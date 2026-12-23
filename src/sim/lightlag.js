@@ -6,7 +6,7 @@
 import { LIGHT_S_PER_AU, DAY_S } from '../astro/constants.js';
 import { vlen, vsub } from '../astro/vec3.js';
 import { hasBody, getPosition, allBodies } from './ephemeris.js';
-import { positionOf, existsAt } from './custom.js';
+import { positionOf, existsAt, derivedContext, isSetAside } from './custom.js';
 
 /** Speed of light in AU/day. */
 export const C_AU_PER_DAY = DAY_S / LIGHT_S_PER_AU;
@@ -73,6 +73,7 @@ export function planetIds() {
  * @returns {{id:string, tau:number, seconds:number, rTrue:number[]|null, rSeen:number[], distAu:number, existsNow:boolean}[]}
  */
 export function sightings(observerId, targets, jd, ctx, pctx = privateContext(ctx)) {
+  if (isSetAside(observerId, ctx)) return []; // (an observer that is set aside has no place to see from)
   const rObs = positionOf(observerId, jd, ctx);
   if (!rObs) return [];
   const out = [];
@@ -80,7 +81,7 @@ export function sightings(observerId, targets, jd, ctx, pctx = privateContext(ct
     if (id === observerId) continue;
     const natural = hasBody(id);
     const obj = natural ? null : ctx.byId.get(id);
-    if (!natural && !obj) continue;
+    if (!natural && (!obj || isSetAside(id, ctx))) continue;
     const posAt = natural ? (t) => getPosition(id, t) : (t) => positionOf(id, t, pctx);
     const sol = retardedPosition(posAt, rObs, jd);
     if (!sol || !(sol.seconds > 1e-3)) continue; // co-located with the observer: nothing to show
@@ -95,5 +96,5 @@ export function sightings(observerId, targets, jd, ctx, pctx = privateContext(ct
 
 /** A private evaluation context sharing the objects (and leg caches) of `ctx` but with its own position memo. */
 export function privateContext(ctx) {
-  return { byId: ctx.byId, version: ctx.version, errors: new Map(), posCache: new Map() };
+  return derivedContext(ctx);
 }

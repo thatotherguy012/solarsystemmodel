@@ -7,7 +7,10 @@
 // Route stops: a body / custom object (`ref`), a fixed point (`ref: null`, x, y, z), a waypoint (`kind: 'waypoint'`,
 // x, y, z, vx, vy, vz: a snapshot of the ship's state where a course change or engine cut happened; `aborted` keeps
 // the stop the cut leg was originally flying to, so the ship's history is unchanged), or a hold (`kind: 'hold'`,
-// `motion`: the object's previous non-route motion, first stop only).
+// `motion`: a non-route motion that is the stop's place). A command writes a hold as the first stop of an object that
+// was not on a route (its previous motion). Deleting an object turns the stops that stood at it into holds that keep
+// its motion, anywhere in a route, or into waypoints if it was travelling; both then carry `was`, the deleted
+// object's name (src/sim/dependants.js).
 // A stop's optional `leg` ({ profile, mode, accelG }) defines the leg arriving at it; otherwise the route's
 // `profile` / `accelG` apply (v1/v2 routes).
 // Everything is heliocentric ecliptic J2000, AU, days, radians internally.
@@ -21,8 +24,13 @@ import { solveRendezvous, solveIntercept } from '../astro/maneuver.js';
 import { hasBody, getState, getStateUncached, getPosition, getMu, getBody, perturberIdFor } from './ephemeris.js';
 import { requestTrajectory, peekTrajectory, isTrajectoryPending, computeTrajectoryNow, trajGeneration, trajectoryKey, stateKey } from './trajectory.js';
 
-/** Maximum reference depth (object -> object -> ...) before declaring a cycle. */
+/** How deep other modules follow references when they ask what a trip depends on (src/sim/upgradeRoutes.js, observer.js). */
 export const MAX_DEPTH = 4;
+/**
+ * How long a chain of things placed at one another, or parked at one another, may be before it is given up. A circle
+ * is caught exactly, long before this, by the two guards (customPosition and legData); this is only a last net.
+ */
+const CHAIN_LIMIT = 32;
 /**
  * Half-step (days) for finite-difference velocities of custom objects (~8.6 s). The spec's 0.005 d would
  * under-read speeds in low orbits by ~4% (chord vs arc over a 56° arc of a 92-minute orbit).
@@ -47,15 +55,203 @@ let versionCounter = 0;
  * @property {number} version            bumps whenever the object set changes (invalidates leg caches)
  * @property {Map<string, string>} errors object id -> error message (cycles, missing references)
  * @property {Map<number, Map<string, number[]>>} posCache
+ * @property {Map<string, Problem>} problems  the objects that are set aside (see below): object id -> why
+ * @property {Map<string, Set<string>>} usedBy  object id -> the ids of the objects that refer to it
+ * @property {{ck:string, id:string}[]} legStack  the legs being worked out right now, outermost first
+ * @property {{key:string, id:string}[]} posStack  the positions being worked out right now, outermost first
  */
 
 /**
- * Create an evaluation context for a set of custom objects.
+ * Why an object is set aside.
+ *
+ * An object is SET ASIDE when where it is cannot be worked out: it is placed at, or travels to or from, something
+ * that is no longer in the story; it refers to itself; it is part of a circle (A is placed at B and B at A; A's trip
+ * ends at B and B's ends at A); or it depends on an object that is set aside. Such an object stays in the story and
+ * is saved with it, exactly as it is. It is not drawn, and nothing is ever worked out from it or for it: no position,
+ * no leg, no background job. (Before, a missing reference was answered with the point [0, 0, 0], which is the centre
+ * of the Sun, and trips were worked out from there. One such trip froze the tool for a minute at every opening.)
+ * @typedef {Object} Problem
+ * @property {'missing'|'self'|'circle'|'depends'|'chain'} kind
+ * @property {string} why     the fact, as a clause without a full stop: "Ardent was placed at something that is no longer in this story"
+ * @property {string} advice  what puts it right: "Edit Ardent and choose where it is."
+ * @property {string} text    the whole message, in sentences
+ * @property {string[]} [ids] the members of a circle, each depending on the next
+ */
+
+/**
+ * Create an evaluation context for a set of custom objects. The references between them are checked here, once,
+ * without any arithmetic: see Problem.
  * @param {Object[]} objects
  * @returns {CustomContext}
  */
 export function createContext(objects) {
-  return { byId: new Map(objects.map((o) => [o.id, o])), version: ++versionCounter, errors: new Map(), posCache: new Map() };
+  const ctx = {
+    byId: new Map(objects.map((o) => [o.id, o])), version: ++versionCounter, errors: new Map(), posCache: new Map(),
+    problems: new Map(), usedBy: new Map(), legStack: [], posStack: [],
+  };
+  findProblems(ctx);
+  return ctx;
+}
+
+/**
+ * A context over the same objects with caches of its own (positions worked out under other rules, as the light-lag
+ * view and the milestones do). What is set aside is shared: it is a fact about the story, not about a cache.
+ */
+export function derivedContext(ctx, extra = {}) {
+  return { ...ctx, errors: new Map(), posCache: new Map(), ...extra };
+}
+
+/** Is this object set aside (see Problem)? */
+export const isSetAside = (id, ctx) => ctx?.problems !== undefined && ctx.problems.has(id);
+/** Why an object is set aside, or null. */
+export const problemOf = (id, ctx) => ctx?.problems?.get(id) ?? null;
+/** The point a set-aside object answers with when it is asked for a position all the same. Nothing is worked out from it. */
+const NOWHERE = () => [0, 0, 0];
+
+const problemListeners = new Set();
+/** Be told when an object is found to be set aside while trips are being worked out (a circle). Returns a function that stops it. */
+export function onProblems(fn) { problemListeners.add(fn); return () => problemListeners.delete(fn); }
+
+function setProblem(ctx, id, p) {
+  if (ctx.problems.has(id)) return false;
+  const text = `${p.why[0].toUpperCase()}${p.why.slice(1)}. It is still in your story and is saved with it, but it is not drawn and nothing is worked out for it until this is put right. ${p.advice}`;
+  ctx.problems.set(id, { ...p, text });
+  ctx.errors.set(id, `Set aside: ${p.why}`);
+  return true;
+}
+
+/** Every object that refers to a set-aside object is set aside with it. */
+function spreadProblems(ctx) {
+  const queue = [...ctx.problems.keys()];
+  while (queue.length) {
+    const id = queue.pop();
+    for (const user of ctx.usedBy.get(id) ?? []) {
+      const o = ctx.byId.get(user);
+      if (!o || ctx.problems.has(user)) continue;
+      const on = nameOf(id, ctx);
+      if (setProblem(ctx, user, { kind: 'depends', on: id, why: `${o.name} depends on ${on}, which is set aside`, advice: `Put ${on} right first.` })) queue.push(user);
+    }
+  }
+}
+
+/** "Ardent is placed at Bravo" / "Ardent's trip ends at Bravo": how object `a` depends on `bId`. */
+function linkText(a, bId, ctx) {
+  const b = nameOf(bId, ctx), m = a?.motion || {}, name = a?.name ?? 'It';
+  if ((m.kind === 'orbit' || m.kind === 'colocated') && m.parent === bId) return `${name} is placed at ${b}`;
+  if (m.kind === 'route') {
+    const stops = m.stops || [];
+    const at = (s) => !!s && (s.ref === bId || s.aborted?.ref === bId || (isHold(s) && s.motion?.parent === bId));
+    if (at(stops[stops.length - 1])) return `${name}'s trip ends at ${b}`;
+    const i = stops.findIndex(at);
+    if (i === 0) return `${name}'s trip starts from ${b}`;
+    if (i > 0) return `${name}'s trip stops at ${b}`;
+  }
+  return `${name} depends on ${b}`;
+}
+
+/** Set aside the members of a circle (each depends on the next, the last on the first), and all that depends on them. */
+function markCircle(ctx, ids, how) {
+  const members = ids.filter((id, k) => ids.indexOf(id) === k);
+  if (!members.length) return;
+  const links = members.map((id, k) => linkText(ctx.byId.get(id), members[(k + 1) % members.length], ctx));
+  const placed = how === 'placed';
+  const tail = members.length === 1 ? ', so it cannot be worked out'
+    : placed ? (members.length === 2 ? ', so neither has a place' : ', so none of them has a place')
+      : members.length === 2 ? ', so each waits for the other' : ', so they go round in a circle';
+  const why = (links.length > 1 ? `${links.slice(0, -1).join(', ')} and ${links[links.length - 1]}` : links[0]) + tail;
+  const advice = placed ? 'Edit one of them and choose another place.' : members.length === 1 ? 'Edit it and choose another stop.' : 'Give one of them another destination.';
+  let fresh = false;
+  for (const id of members) fresh = setProblem(ctx, id, { kind: 'circle', ids: members, why, advice }) || fresh;
+  spreadProblems(ctx);
+  ctx.posCache.clear();
+  if (fresh && problemListeners.size) {
+    if (!ctx.told) { ctx.told = true; queueMicrotask(() => { ctx.told = false; for (const fn of problemListeners) { try { fn(ctx); } catch { /* a listener must never stop the working out */ } } }); }
+  }
+}
+
+/** The references that can be judged without any arithmetic: something missing, itself, a circle of places. */
+function findProblems(ctx) {
+  if (!hasBody('sun')) return; // the catalogue of worlds is not loaded yet (the store's empty start): nothing to judge
+  const custom = (id) => ctx.byId.has(id);
+  for (const o of ctx.byId.values()) {
+    const m = o.motion || {};
+    const refs = referencedIds(o).filter((id) => id != null && id !== '');
+    for (const r of refs) {
+      if (hasBody(r) || !custom(r) || r === o.id) continue;
+      if (!ctx.usedBy.has(r)) ctx.usedBy.set(r, new Set());
+      ctx.usedBy.get(r).add(o.id);
+    }
+    const placed = m.kind === 'orbit' || m.kind === 'colocated';
+    const noPlace = (s) => isHold(s) && (s.motion?.kind === 'orbit' || s.motion?.kind === 'colocated') && !s.motion.parent;
+    const lostStop = m.kind === 'route' && (m.stops || []).some((s) => noPlace(s) || noPlace(s.aborted));
+    if (m.kind === 'lagrange') {
+      if (!(hasBody(m.primary) && hasBody(m.secondary))) setProblem(ctx, o.id, { kind: 'missing', why: `${o.name} is at a balance point between two worlds, and one of the two is not a world of this tool`, advice: `Edit ${o.name} and choose where it is.` });
+    } else if (refs.includes(o.id)) {
+      setProblem(ctx, o.id, placed
+        ? { kind: 'self', why: `${o.name} is placed at itself`, advice: `Edit ${o.name} and choose where it is.` }
+        : { kind: 'self', why: `a stop of ${o.name}'s trip is ${o.name} itself`, advice: `Edit ${o.name} and choose another stop.` });
+    } else if (refs.some((r) => !hasBody(r) && !custom(r)) || (placed && !m.parent) || lostStop) {
+      setProblem(ctx, o.id, placed
+        ? { kind: 'missing', why: `${o.name} was placed at something that is no longer in this story`, advice: `Edit ${o.name} and choose where it is.` }
+        : { kind: 'missing', why: `a stop of ${o.name}'s trip is something that is no longer in this story`, advice: `Edit ${o.name} and choose another stop.` });
+    }
+  }
+  // circles of things placed at one another (each object has at most one such parent, so a walk finds them)
+  const parentOf = (o) => { const m = o.motion || {}; return (m.kind === 'orbit' || m.kind === 'colocated') && custom(m.parent) && m.parent !== o.id ? ctx.byId.get(m.parent) : null; };
+  const seen = new Map(); // id -> 1 on the walk in hand, 2 finished
+  for (const o of ctx.byId.values()) {
+    const chain = [];
+    let cur = o;
+    while (cur && !seen.has(cur.id)) { seen.set(cur.id, 1); chain.push(cur.id); cur = parentOf(cur); }
+    if (cur && seen.get(cur.id) === 1) markCircle(ctx, chain.slice(chain.indexOf(cur.id)), 'placed');
+    for (const id of chain) seen.set(id, 2);
+  }
+  spreadProblems(ctx);
+}
+
+/**
+ * Work out every trip once, so that a circle among trips is found now and not when it happens to be drawn. (A
+ * circle of trips cannot be seen without working them out: A's trip may well end at B while B's started from A.)
+ * @param {CustomContext} ctx
+ * @param {string[]|null} [ids] only these objects (and nothing is lost by that: a change can only break the object
+ *   changed and those that refer to it, see dependentsOf)
+ * @returns {Map<string, Problem>} ctx.problems
+ */
+export function checkTrips(ctx, ids = null) {
+  const list = ids ? ids.map((id) => ctx.byId.get(id)).filter(Boolean) : [...ctx.byId.values()];
+  for (const o of list) {
+    const m = o.motion;
+    if (m?.kind !== 'route' || !Array.isArray(m.stops) || !m.stops.length) continue;
+    const times = [m.stops[0].departJd ?? m.stops[0].arriveJd, m.stops[m.stops.length - 1].arriveJd ?? m.stops[m.stops.length - 1].departJd];
+    for (const t of times) if (Number.isFinite(t) && !ctx.problems.has(o.id)) customPosition(o, t, ctx, 0);
+    for (let i = 0; i < m.stops.length - 1 && !ctx.problems.has(o.id); i++) {
+      if (m.stops[i].departJd == null || m.stops[i + 1].arriveJd == null) continue;
+      legData(o, i, ctx, 0);
+    }
+  }
+  return ctx.problems;
+}
+
+/**
+ * Would this object be set aside if it were saved as it is (see Problem)? It is tried in a copy of the story, so
+ * nothing in the story on screen is touched. Used before saving a form and before setting a course, so that a circle
+ * is refused with its reason instead of being made.
+ * @param {Object} candidate the object as it would be saved (its id may be new)
+ * @param {Object[]} objects the story's objects now
+ * @returns {Problem|null}
+ */
+export function problemIfSaved(candidate, objects) {
+  const list = objects.some((o) => o.id === candidate.id) ? objects.map((o) => (o.id === candidate.id ? candidate : o)) : [...objects, candidate];
+  const ctx = createContext(list);
+  if (!ctx.problems.has(candidate.id)) checkTrips(ctx, [candidate.id, ...dependentsOf(candidate.id, ctx)]);
+  return ctx.problems.get(candidate.id) ?? null;
+}
+
+/** The ids of every object that refers to `id`, directly or through others (not `id` itself). */
+export function dependentsOf(id, ctx) {
+  const out = new Set(), queue = [id];
+  while (queue.length) for (const user of ctx.usedBy?.get(queue.pop()) ?? []) if (user !== id && !out.has(user)) { out.add(user); queue.push(user); }
+  return [...out];
 }
 
 function jdCache(ctx, jd) {
@@ -79,13 +275,14 @@ export function nameOf(id, ctx) {
   const b = getBody(id);
   if (b) return b.name;
   const o = ctx?.byId.get(id);
-  return o ? o.name : `(missing: ${id})`;
+  return o ? o.name : 'something no longer in the story';
 }
 
 /** Display name of a route stop. */
 export function nameOfStop(stop, ctx) {
   if (!stop) return '—';
   if (stop.ref) return nameOf(stop.ref, ctx);
+  if (stop.was) return `where ${stop.was} was`; // the place of something that has been deleted since
   if (isWaypoint(stop)) return 'course change';
   if (isHold(stop)) return `start (${stop.motion ? motionSummary({ motion: stop.motion }, ctx).toLowerCase() : 'previous motion'})`;
   return 'point in space';
@@ -152,7 +349,7 @@ export function positionOf(id, jd, ctx, depth = 0) {
 export function velocityOf(id, jd, ctx, depth = 0) {
   if (hasBody(id)) return getState(id, jd).v;
   const obj = ctx.byId.get(id);
-  if (!obj || depth > MAX_DEPTH) return [0, 0, 0];
+  if (!obj || depth > CHAIN_LIMIT || isSetAside(id, ctx)) return [0, 0, 0];
   if (obj.motion?.kind === 'route') return routeState(obj, jd, ctx, depth).v;
   return motionVelocity(obj.motion || {}, jd, ctx, depth, obj.id);
 }
@@ -276,6 +473,8 @@ export function stopTargetFn(stop, ctx) {
   if (stop.ref && hasBody(stop.ref)) { const id = stop.ref; return (t) => getStateUncached(id, t); }
   if (stop.ref) { const id = stop.ref; return (t) => ({ r: positionOf(id, t, ctx) ?? [0, 0, 0], v: velocityOf(id, t, ctx) }); }
   if (isWaypoint(stop)) return (t) => waypointState(stop, t);
+  // a place that keeps a motion of its own (where a deleted station was)
+  if (isHold(stop) && stop.motion) { const m = stop.motion; return (t) => ({ r: computePosition({ id: '', motion: m }, t, ctx, 1), v: motionVelocity(m, t, ctx, 1, '') }); }
   const r = [Number(stop.x) || 0, Number(stop.y) || 0, Number(stop.z) || 0];
   return () => ({ r, v: [0, 0, 0] });
 }
@@ -315,12 +514,15 @@ export function thrustSetup(dep, t0, B, spec, endpointIds, ctx) {
   try {
     kin = spec.mode === 'intercept' ? solveIntercept(dep.r, dep.v, t0, targetFn, a) : solveRendezvous(dep.r, dep.v, t0, targetFn, a);
   } catch (err) {
+    // Never a stack overflow: swallowed here, it let the level above carry on and dive again, without end.
+    if (err instanceof RangeError) throw err;
     kin = { ok: false, reason: String(err?.message ?? err) };
   }
   if (!kin.ok || !(kin.T > 0)) return { a, kin: { ...kin, ok: false }, targetFn, params: null };
   let tgtKey;
   if (B.ref && hasBody(B.ref)) tgtKey = B.ref;
   else if (B.ref) tgtKey = `${B.ref}@${stateKey(targetFn(kin.arriveJd).r, [0, 0, 0])}`;
+  else if (isHold(B) && B.motion) tgtKey = `hold:${JSON.stringify(B.motion)}@${stateKey(targetFn(kin.arriveJd).r, [0, 0, 0])}`;
   else tgtKey = `pt:${stateKey(targetFn(t0).r, targetFn(t0).v)}`;
   const key = [t0.toFixed(7), stateKey(dep.r, dep.v), spec.mode, a.toPrecision(12), tgtKey, endpointIds.join('+')].join('|');
   return { a, kin, targetFn, params: { key, P0: dep.r, V0: dep.v, t0, a, mode: spec.mode, targetFn, Tkin: kin.T, endpointIds } };
@@ -332,6 +534,7 @@ export function thrustSetup(dep, t0, B, spec, endpointIds, ctx) {
  * @returns {{ok:boolean, arriveJd?:number, sol?:Object, kin?:Object, reason?:string}}
  */
 export function solveThrustLegNow(fromStop, toStop, t0, spec, ctx) {
+  for (const s of [fromStop, toStop]) if (stopSetAside(s, ctx)) return { ok: false, reason: `${nameOfStop(s, ctx)} is set aside and has no place` };
   const dep = stopStateOf(fromStop, t0, ctx, 0, '');
   const endpointIds = [...new Set([stopPerturberId(fromStop, ctx), stopPerturberId(toStop, ctx)].filter(Boolean))];
   const th = thrustSetup(dep, t0, toStop, spec, endpointIds, ctx);
@@ -354,9 +557,12 @@ const legCache = new Map();
  *   drift?, fallback, fromId, toId, fromStop, toStop, depFlyby, arrFlyby, endpointIds, nbodyKey?, auditKey?, thrustKey?, driftKey? }
  */
 export function legData(obj, i, ctx, depth = 0) {
+  if (isSetAside(obj.id, ctx)) return setAsideLeg(obj, i);
   const m = obj.motion;
   const A = m.stops[i], Bcut = m.stops[i + 1];
   const B = Bcut.aborted ?? Bcut;
+  // nor from or to an object that is set aside, whoever asks (a draft in a form, the planner's trial trip)
+  if (stopSetAside(A, ctx) || stopSetAside(B, ctx) || stopSetAside(Bcut, ctx)) return setAsideLeg(obj, i);
   const spec = legSpec(m, i);
   const dynamic = spec.profile === 'drift' || stopDynamic(A, ctx) || stopDynamic(B, ctx);
   const prevKey = spec.profile === 'drift' && i > 0 ? JSON.stringify(m.stops[i - 1]) + JSON.stringify(legSpec(m, i - 1)) : '';
@@ -364,6 +570,61 @@ export function legData(obj, i, ctx, depth = 0) {
   const ck = `${obj.id}#${i}`;
   const c = legCache.get(ck);
   if (c && c.key === key) return c.data;
+  // A leg that is asked for while it is being worked out needs itself: A's trip ends at B and B's ends at A. The
+  // objects of the legs in hand, from that leg on, are the circle. They are set aside, and this call (and those above
+  // it, as they return) answers with a leg that works nothing out. Exact, so nothing sound is ever refused: a ship
+  // that started from another ship and is later met by it is no circle, because other legs are involved.
+  const stack = (ctx.legStack ??= []);
+  const at = stack.findIndex((f) => f.ck === ck);
+  if (at >= 0) {
+    markCircle(ctx, stack.slice(at).map((f) => f.id), 'trips');
+    return setAsideLeg(obj, i);
+  }
+  stack.push({ ck, id: obj.id });
+  let data;
+  try {
+    data = workOutLeg(obj, i, ctx, depth, spec);
+  } finally {
+    stack.pop();
+  }
+  if (isSetAside(obj.id, ctx)) return setAsideLeg(obj, i); // found to be in a circle, or to depend on one, meanwhile
+  // background work is asked for only now that the leg is known to be sound
+  if (data.driftParams) data.driftKey = requestTrajectory('drift', data.driftParams, data.trajGroup).key;
+  if (data.thrustParams) data.thrustKey = requestTrajectory('thrust', data.thrustParams, data.trajGroup).key;
+  if (data.nbodyParams) data.nbodyKey = requestTrajectory('ballistic', data.nbodyParams, data.trajGroup).key;
+  if (data.auditParams) data.auditKey = requestTrajectory('audit', data.auditParams, data.trajGroup).key;
+  legCache.set(ck, { key, data });
+  return data;
+}
+
+/** Does this stop stand at an object that is set aside? */
+export function stopSetAside(s, ctx) {
+  if (!s) return false;
+  if (s.ref) return isSetAside(s.ref, ctx);
+  return isHold(s) && !!s.motion?.parent && isSetAside(s.motion.parent, ctx);
+}
+
+/** A leg of a set-aside object: its dates, and nothing worked out (a straight line of no length, no background job). */
+function setAsideLeg(obj, i) {
+  const m = obj.motion;
+  const A = m.stops[i], Bcut = m.stops[i + 1];
+  const B = Bcut.aborted ?? Bcut;
+  const t0 = A.departJd, tEnd = Bcut.arriveJd, t1 = B.arriveJd ?? tEnd;
+  return {
+    i, t0, t1, tEnd, T: t1 - t0, P0: NOWHERE(), V0: null, P1: NOWHERE(), D: 0, profile: 'linear', mode: 'rendezvous', accelG: null,
+    cut: !!Bcut.aborted, fromId: A.ref ?? null, toId: B.ref ?? null, accel: NaN, vPeak: NaN, dv: NaN, vAvg: NaN, fallback: true,
+    ballistic: null, thrust: null, drift: null, targetFn: null,
+    fromStop: A, toStop: B, cutStop: Bcut.aborted ? Bcut : null, depFlyby: false, arrFlyby: false, endpointIds: [],
+    nbodyKey: null, nbodyParams: null, auditKey: null, auditParams: null, thrustKey: null, thrustParams: null, driftKey: null, driftParams: null,
+    trajGroup: obj.trajGroup ?? 'route', setAside: true,
+  };
+}
+
+/** The working out of one leg (see legData, which guards and caches it). */
+function workOutLeg(obj, i, ctx, depth, spec) {
+  const m = obj.motion;
+  const A = m.stops[i], Bcut = m.stops[i + 1];
+  const B = Bcut.aborted ?? Bcut;
   const t0 = A.departJd, tEnd = Bcut.arriveJd, t1 = B.arriveJd ?? tEnd;
   const endpointIds = [...new Set([stopPerturberId(A, ctx), stopPerturberId(B, ctx)].filter(Boolean))];
   const data = {
@@ -380,7 +641,6 @@ export function legData(obj, i, ctx, depth = 0) {
     data.drift = src;
     data.P0 = src.r; data.V0 = src.v;
     data.driftParams = driftParamsOf(src);
-    data.driftKey = requestTrajectory('drift', data.driftParams, data.trajGroup).key;
     data.P1 = stopPosition(Bcut, tEnd, ctx, depth, obj.id);
     data.D = vdist(data.P0, data.P1);
   } else if (spec.profile === 'thrust') {
@@ -392,7 +652,6 @@ export function legData(obj, i, ctx, depth = 0) {
     data.accel = th.a;
     if (th.params) {
       data.thrustParams = th.params;
-      data.thrustKey = requestTrajectory('thrust', th.params, data.trajGroup).key;
       data.P1 = th.targetFn(th.kin.arriveJd).r;
     } else {
       data.fallback = true;
@@ -416,16 +675,13 @@ export function legData(obj, i, ctx, depth = 0) {
           a: el.a, e: el.e, rp: el.rp, iDeg: el.i / DEG,
         };
         data.nbodyParams = { P0, t0, P1, t1, v1: sol.v1, endpointIds };
-        data.nbodyKey = requestTrajectory('ballistic', data.nbodyParams, data.trajGroup).key;
       } else {
         data.fallback = true; // no ballistic solution -> linear
       }
     } else if (spec.profile === 'brachistochrone' && T > 0 && D > 0) {
       data.auditParams = { P0, P1, t0, T, a: data.accel, endpointIds };
-      data.auditKey = requestTrajectory('audit', data.auditParams, data.trajGroup).key;
     }
   }
-  legCache.set(ck, { key, data });
   return data;
 }
 
@@ -531,7 +787,9 @@ export function legEndState(leg) {
 export function arrivalStateOf(obj, i, ctx, depth = 0) {
   const m = obj.motion, s = m.stops[i];
   const t = s.arriveJd ?? s.departJd;
-  if (isWaypoint(s)) return { ...waypointState(s, t), t };
+  // (a waypoint that stands where a deleted ship was is a place like any other: a ship that flew through it keeps
+  // its own speed, as it did when the ship was still there)
+  if (isWaypoint(s) && !s.was) return { ...waypointState(s, t), t };
   if (i > 0 && !s.aborted) {
     const spec = legSpec(m, i - 1);
     if (spec.mode === 'intercept' && (spec.profile === 'thrust' || spec.profile === 'ballistic')) {
@@ -539,6 +797,7 @@ export function arrivalStateOf(obj, i, ctx, depth = 0) {
       if (end) return end;
     }
   }
+  if (isWaypoint(s)) return { ...waypointState(s, t), t };
   return { ...stopStateOf(s, t, ctx, depth, obj.id), t };
 }
 
@@ -551,7 +810,7 @@ const driftCache = new WeakMap();
 export function terminalDrift(obj, ctx, depth = 0) {
   const m = obj?.motion;
   const n = m?.stops?.length ?? 0;
-  if (m?.kind !== 'route' || n < 1) return null;
+  if (m?.kind !== 'route' || n < 1 || isSetAside(obj.id, ctx)) return null;
   const sig = `${ctx.version}|${trajGeneration()}`;
   const c = driftCache.get(obj);
   if (c && c.sig === sig && c.motion === m) return c.src;
@@ -630,6 +889,7 @@ export function routePhase(m, jd) {
 
 /** State { r, v } of a route object at jd. */
 export function routeState(obj, jd, ctx, depth = 0) {
+  if (isSetAside(obj.id, ctx)) return { r: NOWHERE(), v: [0, 0, 0] };
   const m = obj.motion;
   const ph = routePhase(m, jd);
   if (ph.kind === 'invalid') return { r: [0, 0, 0], v: [0, 0, 0] };
@@ -645,7 +905,7 @@ export function routeState(obj, jd, ctx, depth = 0) {
 export function routeAnchor(obj, jd, ctx) {
   const m = obj.motion;
   const ph = routePhase(m, jd);
-  if (ph.kind === 'transit' || ph.stop == null) return null;
+  if (ph.kind === 'transit' || ph.stop == null || isSetAside(obj.id, ctx)) return null;
   if (ph.kind === 'arrived' && terminalDrift(obj, ctx)) return null;
   const s = m.stops[ph.stop];
   if (s?.ref) return s.ref;
@@ -690,14 +950,28 @@ function computePosition(obj, jd, ctx, depth) {
  * @returns {number[]}
  */
 export function customPosition(obj, jd, ctx, depth = 0) {
-  if (depth > MAX_DEPTH) {
-    flag(ctx, obj.id, 'Reference cycle (or chain deeper than 4 levels): treated as fixed at the Sun');
-    return [0, 0, 0];
-  }
+  if (isSetAside(obj.id, ctx)) return NOWHERE();
   const cache = jdCache(ctx, jd);
   const hit = cache.get(obj.id);
   if (hit) return hit;
-  const r = computePosition(obj, jd, ctx, depth);
+  // The same object asked for at the same moment while that is being worked out needs itself: a circle (two ships
+  // each parked at the other). The objects in hand, from that one on, are set aside. See legData for trips.
+  const stack = (ctx.posStack ??= []);
+  const key = `${obj.id}@${jd}`;
+  const at = stack.findIndex((f) => f.key === key);
+  if (at >= 0 || depth > CHAIN_LIMIT) {
+    if (at >= 0) markCircle(ctx, stack.slice(at).map((f) => f.id), 'trips');
+    else if (setProblem(ctx, obj.id, { kind: 'chain', why: `${obj.name} hangs on a chain of more than ${CHAIN_LIMIT} things, each placed at the next`, advice: `Edit ${obj.name} and place it at a world.` })) { spreadProblems(ctx); ctx.posCache.clear(); }
+    return NOWHERE();
+  }
+  stack.push({ key, id: obj.id });
+  let r;
+  try {
+    r = computePosition(obj, jd, ctx, depth);
+  } finally {
+    stack.pop();
+  }
+  if (isSetAside(obj.id, ctx)) return NOWHERE();
   for (const ref of referencedIds(obj)) {
     if (ref !== obj.id && ctx.errors.has(ref) && !hasBody(ref)) flag(ctx, obj.id, `Depends on ${nameOf(ref, ctx)}, which has an error`);
     if (ref === obj.id) flag(ctx, obj.id, 'References itself');
@@ -714,6 +988,7 @@ export function customState(obj, jd, ctx) {
   const r = customPosition(obj, jd, ctx, 0);
   const v = velocityOf(obj.id, jd, ctx, 0);
   let legInfo = null;
+  if (isSetAside(obj.id, ctx)) return { r, v, legInfo, error: ctx.errors.get(obj.id) ?? 'Set aside', setAside: true };
   if (obj.motion?.kind === 'route') {
     const ph = routePhase(obj.motion, jd);
     legInfo = { phase: ph };
@@ -746,7 +1021,7 @@ function legStatusSig(leg) {
 /** Signature of a route's drawn path state (changes when a background trajectory for it arrives). */
 export function pathSignature(obj, ctx) {
   const m = obj.motion;
-  if (m?.kind !== 'route' || !m.stops || m.stops.length < 1) return '';
+  if (m?.kind !== 'route' || !m.stops || m.stops.length < 1 || isSetAside(obj.id, ctx)) return '';
   const parts = [];
   for (let i = 0; i < m.stops.length - 1; i++) {
     const A = m.stops[i], B = m.stops[i + 1];
@@ -783,7 +1058,7 @@ const uniformTimes = (t0, t1, n) => Array.from({ length: n + 1 }, (_, k) => t0 +
  */
 export function customPath(obj, ctx, samples = 256) {
   const m = obj.motion;
-  if (!m || m.kind !== 'route' || !m.stops || m.stops.length < 1) return [];
+  if (!m || m.kind !== 'route' || !m.stops || m.stops.length < 1 || isSetAside(obj.id, ctx)) return [];
   const out = [];
   for (let i = 0; i < m.stops.length - 1; i++) {
     const A = m.stops[i], B = m.stops[i + 1];
@@ -889,7 +1164,7 @@ export function resolveRoute(draft, ctx, parseDateToJd) {
     if (d.raw) {
       // course-change waypoint or start hold, recorded by a command: kept as is
       const stop = structuredClone(d.raw);
-      if (isHold(stop) && i > 0) errors.push(`${label}: the start position can only be the first stop.`);
+      if (isHold(stop) && i > 0 && !stop.was) errors.push(`${label}: the start position can only be the first stop.`);
       const t = stop.arriveJd ?? stop.departJd;
       if (t != null && prevTime != null && !(t >= prevTime)) errors.push(`${label}: this course change (${nameOfStop(stop, ctx)}) happens before the previous time; remove it or fix the earlier times.`);
       prevTime = stop.departJd ?? stop.arriveJd ?? prevTime;
@@ -919,6 +1194,7 @@ export function resolveRoute(draft, ctx, parseDateToJd) {
       }
       stop.x = x || 0; stop.y = y || 0; stop.z = z || 0;
     } else if (!idExists(stop.ref, ctx)) { errors.push(`${label}: unknown object "${stop.ref}".`); valid = false; }
+    else if (isSetAside(stop.ref, ctx)) { errors.push(`${label}: ${nameOf(stop.ref, ctx)} is set aside and has no place (it has a ⚠ in the list of objects). Put it right first, or choose another stop.`); valid = false; }
     // arrival
     if (i > 0) {
       if (profile === 'thrust') {
