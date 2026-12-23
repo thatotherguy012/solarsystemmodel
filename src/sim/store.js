@@ -1,5 +1,8 @@
 // Tiny observable application state. The single source of mutable app state (DESIGN.md §10).
 import { createContext } from './custom.js';
+import { createHistory } from './history.js';
+import { withoutObject } from './dependants.js';
+import { hasBody } from './ephemeris.js';
 import { nowJd } from '../astro/time.js';
 import { EDITION } from '../edition.js';
 
@@ -151,6 +154,27 @@ export const store = createStore({
   beThere: null,
   globePick: null,
 });
+
+/**
+ * Let go of what points at an object that is no longer in the story: the selection, the followed object, the
+ * measuring line. (After an undo or a redo; deleting does the same for the object it deletes.)
+ */
+export function dropStaleReferences() {
+  const s = store.get();
+  const there = (id) => id != null && (hasBody(id) || s.ctx.byId.has(id));
+  const patch = {};
+  if (s.selection && !there(s.selection)) patch.selection = null;
+  if (s.multiSelection.some((id) => !there(id))) patch.multiSelection = s.multiSelection.filter(there);
+  if (s.focus !== 'sun' && !there(s.focus)) patch.focus = 'sun';
+  if (s.measure && ((s.measure.a && !there(s.measure.a)) || (s.measure.b && !there(s.measure.b)))) { patch.measure = null; patch.measureArmed = false; }
+  if (Object.keys(patch).length) store.set(patch);
+}
+
+/**
+ * Undo and redo for the story (src/sim/history.js): the one history of the app. Every change of the objects, the
+ * events or the scenario's name that goes through the store is a step in it, named by the action that made it.
+ */
+export const history = createHistory(store, { limit: 100, cleanUp: dropStaleReferences });
 
 /**
  * Start viewing from a place ("View from here"). The Scenic look is used while it lasts, whatever look was on.
@@ -308,40 +332,67 @@ export function selectAndFocus(id) {
   store.set({ selection: id, focus: id, multiSelection: [] });
 }
 
+// Each of these is one step of the history, and returns that step's id (null when nothing changed). The label is
+// what the step does, as it reads after "Undo: ".
+
 /** Insert or replace a custom object. */
 export function upsertObject(obj) {
   const list = store.get().objects;
   const i = list.findIndex((o) => o.id === obj.id);
   const next = i >= 0 ? list.map((o) => (o.id === obj.id ? obj : o)) : [...list, obj];
-  store.set({ objects: next });
+  return history.step(i >= 0 ? `edit ${obj.name}` : `add ${obj.name}`, () => store.set({ objects: next }));
 }
 
-/** Patch fields of a custom object without touching its motion (e.g. notes autosave). */
-export function patchObject(id, patch) {
+/**
+ * Patch fields of a custom object without touching its motion (e.g. notes autosave).
+ * @param {{label?:string, merge?:string}} [how] label: the step's name; merge: a key under which the steps that
+ *   follow one another become one (every key typed into the notes box during one visit to it)
+ */
+export function patchObject(id, patch, { label = null, merge = null } = {}) {
   const list = store.get().objects;
-  store.set({ objects: list.map((o) => (o.id === id ? { ...o, ...patch } : o)) });
+  const o = list.find((x) => x.id === id);
+  if (!o) return null;
+  return history.step(label ?? `change ${o.name}`, () => store.set({ objects: list.map((x) => (x.id === id ? { ...x, ...patch } : x)) }), { merge });
 }
 
-/** Delete a custom object; clears selection/focus/measure references to it. */
+/** Give several objects a new motion (a course) as one step. `changes`: [{ id, motion }]. */
+export function setMotions(changes, label) {
+  const byId = new Map(changes.map((c) => [c.id, c.motion]));
+  const list = store.get().objects;
+  return history.step(label, () => store.set({ objects: list.map((o) => (byId.has(o.id) ? { ...o, motion: byId.get(o.id) } : o)) }));
+}
+
+/**
+ * Delete a custom object. Only that object goes: whatever was placed at it or travels to or from it is rewritten
+ * first so that it stays where it was and goes where it was going, and nothing is left that refers to the deleted
+ * object (the rule is in src/sim/dependants.js). The selection, the followed object and a measuring line let go of it.
+ */
 export function deleteObject(id) {
   const s = store.get();
-  const patch = { objects: s.objects.filter((o) => o.id !== id) };
+  const o = s.ctx.byId.get(id);
+  if (!o) return null;
+  const patch = { objects: withoutObject(id, s.objects, s.ctx, s.jd).objects };
   if (s.selection === id) patch.selection = null;
   if (s.multiSelection.includes(id)) patch.multiSelection = s.multiSelection.filter((x) => x !== id);
   if (s.focus === id) patch.focus = 'sun';
   if (s.measure && (s.measure.a === id || s.measure.b === id)) patch.measure = null;
   if (s.hiddenIds.includes(id)) patch.hiddenIds = s.hiddenIds.filter((x) => x !== id);
-  store.set(patch);
+  return history.step(`delete ${o.name}`, () => store.set(patch));
 }
 
 /** Insert or replace a story event (kept sorted by date). */
 export function upsertEvent(ev) {
-  const list = store.get().events.filter((e) => e.id !== ev.id);
+  const all = store.get().events;
+  const had = all.some((e) => e.id === ev.id);
+  const list = all.filter((e) => e.id !== ev.id);
   list.push(ev);
   list.sort((a, b) => a.jd - b.jd);
-  store.set({ events: list });
+  return history.step(`${had ? 'edit' : 'add'} event “${ev.title}”`, () => store.set({ events: list }));
 }
 
 export function deleteEvent(id) {
-  store.set({ events: store.get().events.filter((e) => e.id !== id) });
+  const all = store.get().events;
+  const e = all.find((x) => x.id === id);
+  if (!e) return null;
+  return history.step(`delete event “${e.title}”`, () => store.set({ events: all.filter((x) => x.id !== id) }));
 }

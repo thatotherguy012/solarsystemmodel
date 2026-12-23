@@ -1,5 +1,5 @@
 // Scenario persistence: serialize/validate/apply, localStorage autosave, JSON export, example scenario. §9.
-import { store, newId, DEFAULT_TOGGLES } from './store.js';
+import { store, newId, DEFAULT_TOGGLES, history } from './store.js';
 import { createContext, resolveRoute, MOTION_KINDS, OBJECT_TYPES } from './custom.js';
 import { nowJd, parseDateToJd } from '../astro/time.js';
 import {
@@ -177,7 +177,7 @@ function remapRefs(motion, map) {
   if (m.kind === 'route') {
     m.stops = m.stops.map((s) => {
       const out = { ...s, ref: r(s.ref) };
-      if (s.aborted) out.aborted = { ...s.aborted, ref: r(s.aborted.ref) };
+      if (s.aborted) out.aborted = { ...s.aborted, ref: r(s.aborted.ref), ...(s.aborted.kind === 'hold' && s.aborted.motion ? { motion: remapRefs(s.aborted.motion, map) } : {}) };
       if (s.kind === 'hold' && s.motion) out.motion = remapRefs(s.motion, map);
       return out;
     });
@@ -230,6 +230,9 @@ export function applyScenario(sc, mode = 'replace') {
     multiSelection: [],
     command: null,
   });
+  // Another story is on screen now. Undo does not reach back into the one before: that one is kept among the earlier
+  // copies by whoever replaced it (src/sim/storyFile.js), and with a story file in use a different file is written.
+  history.clear();
 }
 
 /** Where a stored text that could not be read as a scenario is kept, untouched, so that nothing replaces it unseen. */

@@ -1,0 +1,190 @@
+// Undo and redo for the story: one history, kept in memory for the visit.
+//
+// A STEP is one change to the story as the user made it: the story before and the story after. "The story" is the
+// objects, the events and the scenario's name, and nothing else: the clock, the camera, the selection, the look and
+// the layers are ways of looking and are never undone.
+//
+// What a step holds is the store's own arrays, by reference. The store never changes an object or a list in place (it
+// makes a new one), so a step costs almost nothing and gives back exactly what was there, including any field of an
+// object that this version of the tool does not know.
+//
+// Nothing can be missed: every change of the story that goes through the store becomes a step, whether or not the
+// code that made it gave it a name (see createHistory's subscription). Undoing and redoing go through the store too,
+// so they are saved, and written to the story file, by the normal path.
+//
+// This module knows nothing of the store's shape beyond those three keys and `hiddenIds`; src/sim/store.js creates
+// the one history of the app.
+
+const STORY_KEYS = ['objects', 'events', 'scenarioName'];
+
+const snap = (s) => ({ objects: s.objects, events: s.events, scenarioName: s.scenarioName });
+
+/** Do two lists hold the same things in the same order? (Same reference, or the same text.) */
+function sameList(a, b) {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && JSON.stringify(a[i]) !== JSON.stringify(b[i])) return false;
+  return true;
+}
+const sameStory = (a, b) => a.scenarioName === b.scenarioName && sameList(a.objects, b.objects) && sameList(a.events, b.events);
+
+/** A name for a change that came without one: "add Kestrel", "delete event “Launch”", "rename the scenario". */
+export function describeChange(before, after) {
+  const diff = (a, b, word, nameOf) => {
+    const ia = new Map(a.map((x) => [x.id, x])), ib = new Map(b.map((x) => [x.id, x]));
+    const added = b.filter((x) => !ia.has(x.id)), removed = a.filter((x) => !ib.has(x.id));
+    const changed = b.filter((x) => ia.has(x.id) && ia.get(x.id) !== x && JSON.stringify(ia.get(x.id)) !== JSON.stringify(x));
+    const n = added.length + removed.length + changed.length;
+    if (!n) return null;
+    if (n === 1) return added.length ? `add ${word}${nameOf(added[0])}` : removed.length ? `delete ${word}${nameOf(removed[0])}` : `change ${word}${nameOf(changed[0])}`;
+    if (added.length === n) return `add ${n} ${word ? 'events' : 'objects'}`;
+    if (removed.length === n) return `delete ${n} ${word ? 'events' : 'objects'}`;
+    return `change ${n} ${word ? 'events' : 'objects'}`;
+  };
+  const o = diff(before.objects, after.objects, '', (x) => x.name ?? 'an object');
+  const e = diff(before.events, after.events, 'event ', (x) => `“${x.title ?? 'Event'}”`);
+  if (o && e) return 'change objects and events';
+  if (o || e) return o || e;
+  return before.scenarioName !== after.scenarioName ? 'rename the scenario' : 'change';
+}
+
+/**
+ * @param {{get:Function, set:Function, subscribe:Function}} store the app's store
+ * @param {{limit?:number, cleanUp?:(()=>void)|null}} [opts] limit: steps kept (the oldest go first); cleanUp: called
+ *   after an undo or a redo has been put into the store, to drop a selection or a followed object that is no longer there
+ */
+export function createHistory(store, { limit = 100, cleanUp = null } = {}) {
+  /** @type {Object[]} */
+  let undone = [], done = [];
+  let last = snap(store.get());
+  let applying = false;
+  /** the named step being recorded just now (see step) */
+  let open = null;
+  let seq = 0;
+  /** how many times the history has been forgotten because the story was replaced */
+  let clears = 0;
+  const listeners = new Set();
+  const emit = () => { for (const fn of listeners) { try { fn(); } catch { /* a listener must never stop a change */ } } };
+
+  function record(st) {
+    if (sameStory(st.before, st.after)) return null;
+    const top = done[done.length - 1];
+    if (st.merge && top && top.merge === st.merge) {
+      // more of the same (typing in the notes box): one step, from before the first key to after the last
+      top.after = st.after;
+      if (st.unhid?.length) top.unhid = [...(top.unhid ?? []), ...st.unhid];
+      undone = [];
+      // typed and then taken back in the box itself (the browser's own undo): nothing is left of the step
+      if (sameStory(top.before, top.after)) { done.pop(); emit(); return null; }
+      emit();
+      return top;
+    }
+    st.id = ++seq;
+    done.push(st);
+    if (done.length > limit) done.splice(0, done.length - limit);
+    undone = [];
+    emit();
+    return st;
+  }
+
+  // Every change of the story that reaches the store is a step. One made inside step() is recorded when that ends;
+  // one made by undo() or redo() is not a new step; any other gets a name from what changed.
+  store.subscribe((s, changed) => {
+    if (!STORY_KEYS.some((k) => changed.includes(k))) return;
+    const now = snap(s);
+    if (!applying && !open) record({ label: describeChange(last, now), before: last, after: now });
+    last = now;
+  });
+
+  /** Put one side of a step into the store. */
+  function put(target, st, undoing) {
+    applying = true;
+    try {
+      const patch = { objects: target.objects, events: target.events, scenarioName: target.scenarioName };
+      if (st.unhid?.length) {
+        // an object that was hidden when it was deleted comes back hidden, where it was in the list
+        let hidden = store.get().hiddenIds.filter((id) => !st.unhid.some((u) => u.id === id));
+        if (undoing) { hidden = hidden.slice(); for (const u of st.unhid) hidden.splice(Math.min(u.at, hidden.length), 0, u.id); }
+        patch.hiddenIds = hidden;
+      }
+      store.set(patch);
+      last = snap(store.get());
+      cleanUp?.();
+    } finally {
+      applying = false;
+    }
+  }
+
+  return {
+    /**
+     * Make one change to the story as one named step. Every write to the store inside `fn` belongs to it.
+     * @param {string} label what the step does, as it reads after "Undo: " ("delete Olympus Base")
+     * @param {() => void} fn makes the change, through the store
+     * @param {{merge?:string|null}} [opts] merge: steps with the same key that follow one another become one step
+     * @returns {number|null} the step's id (see isLatest, has), or null when nothing changed
+     */
+    step(label, fn, { merge = null } = {}) {
+      if (open || applying) { fn(); return null; } // part of the step in hand
+      const s0 = store.get();
+      open = { label, merge, before: snap(s0), hidden: s0.hiddenIds };
+      let rec = null;
+      try {
+        fn();
+      } finally {
+        const o = open;
+        open = null;
+        const s = store.get();
+        last = snap(s);
+        const gone = new Set((o.hidden ?? []).filter((id) => !(s.hiddenIds ?? []).includes(id)));
+        const unhid = (o.hidden ?? []).map((id, at) => ({ id, at })).filter((u) => gone.has(u.id));
+        rec = record({ label: o.label, merge: o.merge, before: o.before, after: last, unhid });
+      }
+      return rec ? rec.id : null;
+    },
+    /** Undo the latest step. Returns its label, or null when there is none. */
+    undo() {
+      if (open || applying) return null;
+      const st = done.pop();
+      if (!st) return null;
+      put(st.before, st, true);
+      undone.push(st);
+      emit();
+      return st.label;
+    },
+    /** Redo the step undone last. Returns its label, or null when there is none. */
+    redo() {
+      if (open || applying) return null;
+      const st = undone.pop();
+      if (!st) return null;
+      put(st.after, st, false);
+      done.push(st);
+      emit();
+      return st.label;
+    },
+    canUndo: () => done.length > 0,
+    canRedo: () => undone.length > 0,
+    /** What Undo would undo ("delete Olympus Base"), or null. */
+    undoLabel: () => (done.length ? done[done.length - 1].label : null),
+    redoLabel: () => (undone.length ? undone[undone.length - 1].label : null),
+    /** Is the step with this id the one Undo would undo? */
+    isLatest: (id) => id != null && done.length > 0 && done[done.length - 1].id === id,
+    /** Is the step with this id still there to be undone (not undone already, not forgotten)? */
+    has: (id) => id != null && done.some((st) => st.id === id),
+    /** The story before the step with this id, or null: { objects, events, scenarioName }. */
+    before: (id) => done.find((st) => st.id === id)?.before ?? null,
+    /** How many steps can be undone, and redone. */
+    size: () => ({ undo: done.length, redo: undone.length }),
+    /** Forget everything: the story on screen has been replaced by another one. */
+    clear() {
+      done = []; undone = [];
+      last = snap(store.get());
+      clears++;
+      emit();
+    },
+    /** How many times the story has been replaced (and the history forgotten) so far. */
+    clearCount: () => clears,
+    /** Be told when what can be undone or redone changes. Returns a function that stops it. */
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    limit,
+  };
+}
