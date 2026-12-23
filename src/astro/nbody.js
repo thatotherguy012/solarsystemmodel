@@ -3,13 +3,36 @@
 // Units: AU, days, AU/day, AU^3/day^2. Frame: heliocentric ecliptic J2000.
 //
 // Perturber interface: { id, gm, radiusAu, soiAu, state(jd) -> { r, v } }  (heliocentric).
-import { GM_SUN } from './constants.js';
+import { GM_SUN, AU_KM } from './constants.js';
 import { vsub, vadd, vscale, vlen, vdot, vnorm } from './vec3.js';
 import { brachistochroneFraction } from './lambert.js';
 
 /** Sphere-of-influence radius for a body of GM `gmBody` orbiting at distance `aAu` from a primary of `gmCentral`. */
 export function soiRadius(aAu, gmBody, gmCentral = GM_SUN) {
   return aAu * Math.pow(gmBody / gmCentral, 0.4);
+}
+
+/** The Sun's radius (AU). Inside it the pull falls away towards the centre, as inside any ball of matter. */
+export const SUN_RADIUS_AU = 695700 / AU_KM;
+
+/** Thrown by a metered acceleration function (meterWork) when a job has done more work than an honest trip needs. */
+export class WorkLimitError extends Error {
+  constructor(limit) { super(`stopped after ${limit} gravity evaluations`); this.name = 'WorkLimitError'; }
+}
+
+/**
+ * Count the calls of an acceleration function and stop the job, by throwing WorkLimitError, after `limit` of them.
+ * The count is of work done, not of time, so the same trip gives the same answer on a slow and on a fast machine.
+ * @returns {Function} the metered function; `.count()` gives the calls so far
+ */
+export function meterWork(accel, limit) {
+  let n = 0;
+  const metered = (r, jd) => {
+    if (++n > limit) throw new WorkLimitError(limit);
+    return accel(r, jd);
+  };
+  metered.count = () => n;
+  return metered;
 }
 
 function smoothstep(e0, e1, x) {
@@ -63,13 +86,16 @@ export function cachePerturbers(perturbers, jd0, jd1, dtMax = 1, centralGm = GM_
  * gravity is zero inside their sphere of influence and ramps smoothly to full strength by 2 SOI radii,
  * so a leg can start/end at the body's centre without a singularity. Other bodies act in full; inside
  * a body's radius the uniform-sphere interior field is used (no singularity; impacts are flagged elsewhere).
+ * The same holds inside the Sun: the pull is finite everywhere and nothing at the very centre. (The point-mass
+ * formula gives 0 x infinity there, which is not a number, and one such value stalled the integrator for a minute.)
  */
-export function makeAccel(perturbers, { endpointIds = [], centralGm = GM_SUN } = {}) {
+export function makeAccel(perturbers, { endpointIds = [], centralGm = GM_SUN, centralRadiusAu = SUN_RADIUS_AU } = {}) {
   const eps = new Set(endpointIds);
   const list = perturbers.map((p) => ({ ...p, endpoint: eps.has(p.id) }));
+  const kInside = -centralGm / (centralRadiusAu * centralRadiusAu * centralRadiusAu);
   return function accel(r, jd) {
     const rn = Math.hypot(r[0], r[1], r[2]);
-    const k = -centralGm / (rn * rn * rn);
+    const k = rn < centralRadiusAu ? kInside : -centralGm / (rn * rn * rn);
     let ax = k * r[0], ay = k * r[1], az = k * r[2];
     for (const p of list) {
       const pp = p.state(jd).r;
@@ -99,14 +125,20 @@ const E1 = 71 / 57600, E3 = -71 / 16695, E4 = 71 / 1920, E5 = -17253 / 339200, E
 /**
  * Integrate r'' = accel(r, t) from jd0 to jd1 (forward only) with adaptive Dormand-Prince 5(4).
  * opts: { rtol, atol, hMax, maxSteps, track: perturbers to monitor for closest approach / impact }
- * Returns { r, v, samples: [{jd, r, v}], closest: { id: { jd, distAu } }, impacts: [{ id, jd, distAu }], steps, rejected }.
+ * Returns { r, v, samples: [{jd, r, v}], closest: { id: { jd, distAu } }, impacts: [{ id, jd, distAu }], steps, rejected,
+ *   failed }. `failed` is null when the end time was reached; 'not-finite' when a position, a speed or a pull was not
+ * a finite number (the run stops at once: such a value can never be stepped past, and the loop used to spin on it to
+ * its step limit without moving forward in time); 'steps' when the step limit ran out first. r and v are then the
+ * last good state.
  */
 export function integrate(accel, r0, v0, jd0, jd1, opts = {}) {
   const { rtol = 1e-10, atol = 1e-13, hMax = 20, maxSteps = 400000, endpointIds = [] } = opts;
   const eps = new Set(endpointIds);
   const track = (opts.track || []).filter((p) => !eps.has(p.id)); // endpoints are never "impacted"
   const total = jd1 - jd0;
-  if (!(total > 0)) return { r: r0.slice(), v: v0.slice(), samples: [{ jd: jd0, r: r0.slice(), v: v0.slice() }], closest: {}, impacts: [], steps: 0, rejected: 0 };
+  const still = (failed) => ({ r: r0.slice(), v: v0.slice(), samples: [{ jd: jd0, r: r0.slice(), v: v0.slice() }], closest: {}, impacts: [], steps: 0, rejected: 0, failed });
+  if (![r0[0], r0[1], r0[2], v0[0], v0[1], v0[2], jd0, jd1].every(Number.isFinite)) return still('not-finite');
+  if (!(total > 0)) return still(null);
   let y = [r0[0], r0[1], r0[2], v0[0], v0[1], v0[2]];
   let t = jd0;
   let h = Math.min(hMax, total / 50, 0.5);
@@ -124,9 +156,11 @@ export function integrate(accel, r0, v0, jd0, jd1, opts = {}) {
   };
   monitor(t, y);
   let k1 = f(t, y);
-  let steps = 0, rejected = 0;
+  let steps = 0, rejected = 0, failed = null;
+  const finite6 = (a) => Number.isFinite(a[0]) && Number.isFinite(a[1]) && Number.isFinite(a[2]) && Number.isFinite(a[3]) && Number.isFinite(a[4]) && Number.isFinite(a[5]);
+  if (!finite6(k1)) failed = 'not-finite';
   const tmp = new Array(6);
-  while (t < jd1 - 1e-12) {
+  while (!failed && t < jd1 - 1e-12) {
     if (t + h > jd1) h = jd1 - t;
     for (let i = 0; i < 6; i++) tmp[i] = y[i] + h * A21 * k1[i];
     const k2 = f(t + h / 5, tmp);
@@ -148,7 +182,10 @@ export function integrate(accel, r0, v0, jd0, jd1, opts = {}) {
       err += (e / sc) * (e / sc);
     }
     err = Math.sqrt(err / 6);
+    // Not a number: no smaller step can cure it (the next step size would not be a number either).
+    if (Number.isNaN(err)) { failed = 'not-finite'; break; }
     if (err <= 1 || h < 1e-7) {
+      if (!finite6(ynew) || !finite6(k7)) { failed = 'not-finite'; break; }
       t += h; y = ynew; k1 = k7; // FSAL
       samples.push({ jd: t, r: [y[0], y[1], y[2]], v: [y[3], y[4], y[5]] });
       monitor(t, y);
@@ -158,9 +195,9 @@ export function integrate(accel, r0, v0, jd0, jd1, opts = {}) {
     }
     const fac = err === 0 ? 5 : Math.min(5, Math.max(0.2, 0.9 * Math.pow(err, -0.2)));
     h = Math.min(hMax, h * fac);
-    if (steps + rejected > maxSteps) break;
+    if (steps + rejected > maxSteps) { failed = 'steps'; break; }
   }
-  return { r: [y[0], y[1], y[2]], v: [y[3], y[4], y[5]], samples, closest, impacts, steps, rejected };
+  return { r: [y[0], y[1], y[2]], v: [y[3], y[4], y[5]], samples, closest, impacts, steps, rejected, failed };
 }
 
 /** Cubic Hermite interpolation of an integration sample list (jd increasing). Returns { r, v }. */
@@ -223,7 +260,7 @@ export function targetTransfer(accel, r0, jd0, rTarget, jd1, v0guess, opts = {})
     iterations = it;
     const res = run(v0);
     const miss = vsub(res.r, rTarget);
-    const missN = vlen(miss);
+    const missN = res.failed ? Infinity : vlen(miss);
     if (!best || missN < best.missN) best = { v0: v0.slice(), res, missN };
     if (!isFinite(missN)) break;
     if (missN < tolAu || it === maxIter) break;
@@ -232,11 +269,14 @@ export function targetTransfer(accel, r0, jd0, rTarget, jd1, v0guess, opts = {})
     const J = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
     for (let k = 0; k < 3; k++) {
       const vk = v0.slice(); vk[k] += dv;
-      const rk = integrate(accel, r0, vk, jd0, jd1, { rtol, hMax }).r;
+      const runK = integrate(accel, r0, vk, jd0, jd1, { rtol, hMax });
+      if (runK.failed) { J[0][0] = NaN; break; }
+      const rk = runK.r;
       for (let c = 0; c < 3; c++) J[c][k] = (rk[c] - res.r[c]) / dv;
     }
+    if (Number.isNaN(J[0][0])) break;
     const step = solve3(J, [-miss[0], -miss[1], -miss[2]]);
-    if (!step) break;
+    if (!step || !step.every(Number.isFinite)) break;
     const stepN = vlen(step), vN = vlen(v0);
     const damp = stepN > 0.5 * vN ? (0.5 * vN) / stepN : 1; // guard against wild Newton steps near flybys
     v0 = vadd(v0, vscale(step, damp));

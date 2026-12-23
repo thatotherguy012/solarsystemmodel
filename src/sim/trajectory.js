@@ -3,12 +3,21 @@
 // setTimeout) so interaction stays smooth, and results are cached in memory keyed by the leg geometry (so editing an
 // object's notes, colour, or anything else that does not move the endpoints never recomputes a leg).
 import { vsub, vlen } from '../astro/vec3.js';
-import { cachePerturbers, makeAccel, targetTransfer, brachistochroneGravityAudit, integrate } from '../astro/nbody.js';
+import { cachePerturbers, makeAccel, targetTransfer, brachistochroneGravityAudit, integrate, meterWork, WorkLimitError } from '../astro/nbody.js';
 import { planManeuver } from '../astro/maneuver.js';
 import { getPerturbers } from './ephemeris.js';
 
 const MAX_RESULTS = 400;
 const MAX_JOBS = 96;
+/**
+ * The most gravity evaluations one job may make: about one second of work. Measured needs of honest trips: a torch
+ * trip to Mars 3,600; a 0.001 g trip to Neptune 142,000; a ballistic trip to Neptune 26,000; four years of drift at
+ * most 280,000 (its own step limit). A job that asks for more is not an honest trip (the one that froze the tool for
+ * a minute asked for 38 million): it is stopped, and the leg keeps the solution it has without gravity, marked
+ * approximate. Counted in work, not in time, so the answer does not depend on the speed of the machine.
+ */
+export const JOB_WORK_LIMIT = 300000;
+const overLimit = (err) => err instanceof WorkLimitError;
 
 /** key -> result (Map order = LRU order) */
 const results = new Map();
@@ -47,8 +56,15 @@ export const stateKey = (r, v) => `${fx(r, 11)}|${fx(v, 13)}`;
 export function computeBallistic(p) {
   const t = now();
   const cached = cachePerturbers(getPerturbers(), p.t0, p.t1);
-  const accel = makeAccel(cached, { endpointIds: p.endpointIds });
-  const tgt = targetTransfer(accel, p.P0, p.t0, p.P1, p.t1, p.v1, { track: cached, endpointIds: p.endpointIds });
+  const accel = meterWork(makeAccel(cached, { endpointIds: p.endpointIds }), JOB_WORK_LIMIT);
+  let tgt;
+  try {
+    tgt = targetTransfer(accel, p.P0, p.t0, p.P1, p.t1, p.v1, { track: cached, endpointIds: p.endpointIds });
+  } catch (err) {
+    if (!overLimit(err)) throw err;
+    // (the leg then flies its two-body path, as it does when the targeting does not converge)
+    return { kind: 'ballistic', ok: false, error: 'more work than a trip should need', workLimit: true, ms: now() - t };
+  }
   const soi = new Map(cached.map((c) => [c.id, c.soiAu]));
   const closest = Object.entries(tgt.closest)
     .map(([id, c]) => ({ id, jd: c.jd, distAu: c.distAu, soiAu: soi.get(id) }))
@@ -67,7 +83,7 @@ export function computeBallistic(p) {
 export function computeAudit(p) {
   const t = now();
   const cached = cachePerturbers(getPerturbers(), p.t0, p.t0 + p.T);
-  const accel = makeAccel(cached, { endpointIds: p.endpointIds });
+  const accel = meterWork(makeAccel(cached, { endpointIds: p.endpointIds }), JOB_WORK_LIMIT);
   const r = brachistochroneGravityAudit(p.P0, p.P1, p.t0, p.T, p.a, accel);
   return { kind: 'audit', ok: true, ...r, aProfile: p.a, ms: now() - t };
 }
@@ -83,8 +99,16 @@ export function computeThrust(p) {
   const t = now();
   const span = Math.max(1.5 * p.Tkin, p.Tkin + 1);
   const cached = cachePerturbers(getPerturbers(), p.t0, p.t0 + span);
-  const gravity = makeAccel(cached, { endpointIds: p.endpointIds });
-  const sol = planManeuver(p.mode, p.P0, p.V0, p.t0, p.targetFn, p.a, gravity);
+  const gravity = meterWork(makeAccel(cached, { endpointIds: p.endpointIds }), JOB_WORK_LIMIT);
+  let sol;
+  try {
+    sol = planManeuver(p.mode, p.P0, p.V0, p.t0, p.targetFn, p.a, gravity);
+  } catch (err) {
+    if (!overLimit(err)) throw err;
+    // over the limit: the trip keeps its solution without gravity, marked approximate (as when the refinement fails)
+    const kin = planManeuver(p.mode, p.P0, p.V0, p.t0, p.targetFn, p.a, null);
+    sol = { ...kin, approximate: true, gravityRefined: false, refineFailure: 'more work than a trip should need' };
+  }
   const ok = !!sol.ok || (sol.approximate && Number.isFinite(sol.T));
   return { kind: 'thrust', ok, sol: ok ? sol : null, gravityRefined: !!sol.gravityRefined, refineFailure: sol.refineFailure ?? null, ms: now() - t };
 }
@@ -100,8 +124,14 @@ export function computeDrift(p) {
   const t = now();
   const span = p.span ?? DRIFT_SPAN_DAYS;
   const cached = cachePerturbers(getPerturbers(), p.t0, p.t0 + span);
-  const accel = makeAccel(cached, {});
-  const res = integrate(accel, p.r0, p.v0, p.t0, p.t0 + span, { rtol: 1e-10, hMax: 5, maxSteps: 40000, track: cached });
+  const accel = meterWork(makeAccel(cached, {}), JOB_WORK_LIMIT);
+  let res;
+  try {
+    res = integrate(accel, p.r0, p.v0, p.t0, p.t0 + span, { rtol: 1e-10, hMax: 5, maxSteps: 40000, track: cached });
+  } catch (err) {
+    if (!overLimit(err)) throw err;
+    return { kind: 'drift', ok: false, error: 'more work than a drift should need', workLimit: true, ms: now() - t }; // (two-body from there)
+  }
   const samples = res.samples;
   return { kind: 'drift', ok: samples.length > 1, samples, t1: samples[samples.length - 1].jd, impacts: res.impacts, ms: now() - t };
 }

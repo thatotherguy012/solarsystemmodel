@@ -221,7 +221,9 @@ export function refineRendezvousWithGravity(P0, V0, jd0, targetFn, a, gravity, k
     const acc1 = (r, jd) => vadd(gravity(r, jd), vscale(u1, a));
     const acc2 = (r, jd) => vadd(gravity(r, jd), vscale(u2, a));
     const s1 = integrate(acc1, P0, V0, jd0, jd0 + t1, { rtol, hMax: 2 });
+    if (s1.failed) return null; // (a run that did not reach its end is no trajectory: see integrate)
     const s2 = integrate(acc2, s1.r, s1.v, jd0 + t1, jd0 + T, { rtol, hMax: 2 });
+    if (s2.failed) return null;
     const samples = s1.samples.concat(s2.samples.slice(1));
     return { r: s2.r, v: s2.v, samples, t1, t2, T, u1, u2 };
   };
@@ -257,6 +259,7 @@ export function refineInterceptWithGravity(P0, V0, jd0, targetFn, a, gravity, ki
     const u = vscale(w, 1 / (a * T));
     const acc = (r, jd) => vadd(gravity(r, jd), vscale(u, a));
     const s = integrate(acc, P0, V0, jd0, jd0 + T, { rtol, hMax: 2 });
+    if (s.failed) return null;
     return { r: s.r, v: s.v, samples: s.samples, T, u };
   };
   const F = (w) => { const res = run(w); if (!res) return null; return vsub(res.r, targetFn(jd0 + res.T).r); };
