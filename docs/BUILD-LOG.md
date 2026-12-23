@@ -1384,3 +1384,51 @@ two-versions question, a full browser storage, and the message for saved text th
 
 **Size:** light edition 2,655,304 bytes (limit 3 MB; 45,305 more than before). Full edition 88 files, 203,079,588 bytes.
 
+## Second hostile review: the upgrade message and the inspector (2026-12-22)
+
+A second reviewer checked the small-body work on frozen copies. The positions and the saved stories held (131 fresh
+comparisons with JPL; every object, event and note intact, a byte-exact copy kept, the upgrade running once). What failed
+was what the owner is told. Each finding was reproduced in headless Edge on the frozen builds before anything was changed,
+with two stories really saved by the older builds; those stories are now `tests/fixtures/old-stories.json`.
+
+| Finding | Now |
+|---|---|
+| "Departure dates were not moved" was false: a 29-minute stop at Ceres became no stop, and its departure moved unsaid | The stop stays 29 minutes, the departure moves with the arrival, and it is listed with its old and new date. The sentence about departures is made from what happened in this story |
+| "The app never deletes it" was said of a copy that the next upgrade replaces | The message says which copy it offers. The first is kept for good; a later one stays until the next correction, and is among the newest 8 earlier copies of its kind |
+| After the first time, changes went unnamed (a ship with its engines cut: 2.9 million km) | Whatever changed is named every time; from the second time on without the long explanation |
+| Only events within a minute of an old arrival were listed, and one match silenced the advice | Every event within a day of a date that moved, or between its old and new date, with how far it moved and on which side of it the event was and is. The advice always stands |
+| "It can be imported again" suggested a way back to the old dates | The message says the old copy is a record. **Save this list** writes the old and new dates to a text file |
+| Bennu and Apophis: "a guess" and "at most 0.02° off" in one panel | The orbit rows give the body's own checked years, and "at most" only where JPL has no doubt worth a word (50-odd bodies). A test compares them with the Position line for all 73 at 134 dates |
+| 24 moons "from 1900 to 2300"; Hyperion 4.5° and 4.4°; a trip "2 s earlier"; Encke's sentence | One set of figures (Saturn's moons to 2249, Neptune's and Pluto's to 2199, Himalia to 2198; Hyperion 4.5°), held together by a test; trips under a minute counted in one line; Encke in plain words |
+
+**Found on the way:**
+
+- What changed is now read off by **comparing the story before and after** (`differences` in `src/sim/migrate.js`), not
+  collected while solving. The old way mixed up a trip made twice on one route (it was listed once, with the wrong old
+  date), and called trips "changed" that a later upgrade had left exactly as they were.
+- When a departure moves, what follows can be left **before** it. An engine cut two hours after leaving stays two hours
+  after leaving. An arrival typed by hand is not rewritten, but named as one that no longer works. Both used to give a
+  route that ran backwards, without a word.
+- A stop that keeps its departure but loses more than half its length says so.
+- The finer rounding (4.41° is 4.5°, no longer 5°) showed Saturn on 2000-01-01 at 0.3203° beside "within 0.32°": the
+  measurements lie days apart and the peak fell between two. 1 % is added for that.
+
+**For other code that opens an older story:** `showMoonNotice(app, { ...report, original: { text, label, fileName } })`.
+"Download the old copy" then hands over `text` exactly, and the message says "gives you `label`".
+
+The scenario format is still version 1 and the marker still 3: nothing already corrected is corrected again.
+
+### Tests and size (copied from the runs, on the code as committed)
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0: eight scripts, all "ALL ... PASSED" |
+| `npm run test:numeric` | 250 unit tests pass, 0 fail (235 before) |
+| Click-through tests in Chrome, the three groups one after the other | 156 passed: 74 from the source files, 74 from disk, 8 on the full edition with test maps |
+| `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %, headless) | 11 passed (1.1 min), on a full edition built outside the project (`SSM_REAL_FILE`): the owner's `full-edition/` was left as it is |
+| The new and changed tests on the code of `93487ff` | 13 unit tests and 7 click-through tests fail there, as they should |
+
+Looked at in headless Edge at 1536 x 730 and 125 %: the message after the first upgrade (from both older builds) and after a
+later one, and the inspector for Bennu and Apophis in Full. Not run: the click-through tests in Edge and Firefox.
+
+**Size:** light edition 2,663,663 bytes (limit 3 MB). Full edition 88 files, 203,087,946 bytes.

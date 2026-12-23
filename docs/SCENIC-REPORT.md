@@ -33,7 +33,7 @@ in `docs/screenshots/scenic/`, ten from the ground and from ships in `docs/scree
 | Real (checked against NASA JPL) | Illustrative (marked so in the app) |
 |---|---|
 | Planets' positions (1900 to 2300: Mercury to Mars within 0.06°, Jupiter 0.2°, Saturn 0.36°, Uranus 0.28°, Neptune 0.1°), true sizes, each world's tilt and spin | Any surface nobody has photographed, including the unseen parts of Pluto, Charon and Triton; every surface in the light edition |
-| Moons: 24 of 28 within 0.65° from 1900 to 2300; Ariel 1.2°, Himalia 2.4°, Hyperion 4.5°, Nereid briefly up to 13°. The 73 named asteroids, dwarf planets and comets: within 0.02° of JPL's orbits from 1900 to 2300 | Earth's clouds (one fixed pattern), the Sun's spots, where Jupiter's Red Spot sits |
+| Moons: 24 of 28 within 0.65° from 1900 to 2300 (Saturn's checked only to 2249, Neptune's and Pluto's to 2199, Himalia to 2198); Ariel 1.2°, Himalia 2.4°, Hyperion 4.5°, Nereid briefly up to 13°. The 73 named asteroids, dwarf planets and comets: within 0.02° of JPL's orbits from 1900 to 2300 | Earth's clouds (one fixed pattern), the Sun's spots, where Jupiter's Red Spot sits |
 | Sunlight, shadows, eclipses, Saturn's ring edges, 9,096 real stars | The ground under your feet: real colour, generated shape |
 | From a place: directions, sizes, phases, and sunrise, sunset and eclipse times (also in polar night) | The colours of a sky; the haze of Mars, Venus, Titan, Pluto and Triton rests partly on estimates, and the inspector says which |
 
@@ -54,16 +54,19 @@ JPL itself does not know.
 - **The moons moved to where they really are** (Titan was 175° out of place in 2187, Io 169°). The first time you
   open the new version, one message lists every trip whose arrival moved, every trip to a moon that keeps its dates
   but has new burns, every recorded course change that moved, your objects at the seven dwarf planets that were
-  given their measured sizes, and any story event that sits on an old arrival time. Trips between planets are
-  untouched. I could not see your scenario (it lives in your browser), so I cannot list them here.
+  given their measured sizes, and every story event within a day of a date that moved. Departures stay where they
+  were, except where a ship would now arrive after it was to leave: it then leaves later, its stop stays as long as
+  it was, and the message lists it. Trips between planets are untouched. **Save this list** keeps the old and the
+  new dates side by side in a text file. I could not see your scenario (it lives in your browser), so I cannot list them here.
 - **Your scenario as it was is kept**, and the message has a **Download the old copy** button; it is also under
   **Scenario ▾**. If the browser has no room to keep it, nothing is written over it until you have been offered
-  the file.
+  the file. The old copy is a record: opened in this version, its trips are worked out again and get the new dates.
 - **The asteroids, dwarf planets and comets moved too**, some by hundreds of millions of kilometres. The same message
   lists the trips to them that changed. If you have already had the message about the moons, you get one more, about
   these only.
 - **If you open the old tool again**, it saves in the old form and the new one corrects it again. That is safe, and
-  the copy from before each correction is kept.
+  the message names what changed each time. The copy from before the very first correction is kept for good; the one
+  from before the latest is replaced the next time.
 - A base saved before today has no place on its world: the first **View from here** asks you to click one.
 
 ## 5. What did not get done, and why
@@ -87,8 +90,8 @@ JPL itself does not know.
 
 | | |
 |---|---|
-| Size | Light edition 2,609,999 bytes (limit 3 MB). Full edition 88 files, 203.0 MB (limit 400); largest file 13.7 MB (limit 40) |
+| Size | Light edition 2,663,663 bytes (limit 3 MB). Full edition 88 files, 203.1 MB (limit 400); largest file 13.7 MB (limit 40) |
 | Speed on your screen (Edge, GTX 1080, 1536 × 730 view at 125 %) | 60 frames a second, which is the screen's own limit, in Earth's close-up; the reviewers measured 60 in twelve views. Target 60 |
-| Tests | After the small worlds were corrected and the "Position:" line added: 8 validation scripts, 195 unit tests and 110 click-through tests passed in Chrome. Before that, on the version of the review: Edge 102 passed, Firefox 102 passed, from disk against the real light-edition file 47 passed. These use small test maps and software drawing, so they run anywhere |
+| Tests | After the second review of the small worlds: 8 validation scripts, 250 unit tests and 156 click-through tests passed in Chrome. Before that, on the version of the review: Edge 102 passed, Firefox 102 passed, from disk against the real light-edition file 47 passed. These use small test maps and software drawing, so they run anywhere |
 | On the real full edition | 10 of 10 passed: the full edition as you open it, with its real maps, in Edge, on the GTX 1080, at 1536 × 730 and 125 % |
 | Against JPL | Rotation within 0.11° on the brief's test rows. Jupiter from Europa 12.167° wide, 81.58% lit (JPL 12.167°, 81.57%). Sun from Olympus Mons within 0.01°. Sunrise after Tromsø's polar night within 22 minutes (the app measures latitude from Earth's centre and has no bending of light) |

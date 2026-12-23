@@ -740,7 +740,10 @@ The brief is `docs/SCENIC_EDITION_BRIEF.md`; decisions and measurements are in `
   is marked in the inspector. Haumea is drawn as an ellipsoid turning with its body frame.
 - **Scenario documents** carry an optional `"ephemeris": 3`. A document without it was saved with the old moon
   orbits and the old small bodies, one with 2 with the old small bodies only: see `src/sim/migrate.js` (backup to
-  `ssm.scenario.v1.before-scenic`, re-solving of trips that involve a corrected world, one message).
+  `ssm.scenario.v1.before-scenic`, re-solving of trips that involve a corrected world, one message). What changed is
+  found by comparing the document before and after; `src/ui/upgradeList.js` words it, for the message
+  (`showMoonNotice`) and for the text file it saves. Code that opens an older story can hand the message the original
+  text: `report.original = { text, label, fileName }`.
 
 **Stage 1: beautiful from orbit.** Two looks, switched in the view bar and remembered per browser
 (`store.look`): **Chart** is the v3 look, untouched; **Scenic** draws worlds at true size with real light.
