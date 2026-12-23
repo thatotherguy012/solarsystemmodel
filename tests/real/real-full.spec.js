@@ -344,3 +344,82 @@ test('the story file in the delivered edition: save to a file, close, open again
   expect(await label()).toBe('Example scenario · NOT saved');
   expect(problems).toEqual([]);
 });
+
+test('undo and deleting in the delivered edition: the question, the line with Undo, Ctrl+Z; nothing new lies over the view', async ({ app }) => {
+  // the pair of buttons sits in the top bar, in one row with the rest, at his window size
+  const box = (sel) => app.locator(sel).boundingBox();
+  const bar = await box('#topbar'), undo = await box('#btn-undo'), redo = await box('#btn-redo'), add = await box('#btn-add'), help = await box('#btn-help'), view = await box('#viewport');
+  expect(bar.height).toBeLessThan(60);
+  expect(undo.y + undo.height).toBeLessThanOrEqual(view.y);
+  expect(redo.x + redo.width).toBeLessThanOrEqual(add.x + 1);
+  expect(help.x + help.width).toBeLessThanOrEqual(1536);
+  expect(Math.abs(help.y - add.y)).toBeLessThan(3);
+  await expect(app.locator('#btn-undo')).toBeDisabled();
+  // delete the example's Gateway Station from the list
+  const before = await app.evaluate(() => JSON.stringify(window.__ssm.store.get().objects));
+  const row = app.locator('#object-list .row.custom', { hasText: 'Gateway Station' });
+  await row.hover();
+  await row.locator('[data-del]').click();
+  const dialog = app.locator('dialog.modal');
+  await expect(dialog.locator('h2')).toHaveText('Delete Gateway Station?');
+  await expect(dialog).toContainText('Nothing else depends on Gateway Station, so nothing else changes.');
+  await expect(dialog).toContainText('You can bring it back with Undo (Ctrl+Z).');
+  await dialog.locator('[data-a="ok"]').click();
+  const line = app.locator('.toast.has-action', { hasText: 'Deleted Gateway Station' });
+  await expect(line).toBeVisible();
+  // the line is at the bottom of the view, clear of the view's own controls (the look switch, the chips, the View menu)
+  const lineBox = await line.boundingBox();
+  for (const sel of ['#look-switch', '#toggle-chips', '#view-menu-btn']) { const b = await box(sel); expect(lineBox.y, `the line is below ${sel}`).toBeGreaterThan(b.y + b.height); }
+  expect((await state(app, 'objects')).map((o) => o.name)).not.toContain('Gateway Station');
+  await expect(app.locator('#btn-undo')).toHaveAttribute('title', 'Undo: delete Gateway Station (Ctrl+Z)');
+  await app.locator('#canvas-host').hover();
+  await app.keyboard.press('Control+z');
+  expect(await app.evaluate(() => JSON.stringify(window.__ssm.store.get().objects))).toBe(before);
+  await expect(line).toHaveCount(0);
+  await app.keyboard.press('Control+y');
+  expect((await state(app, 'objects')).map((o) => o.name)).not.toContain('Gateway Station');
+  await app.locator('#btn-undo').click();
+  expect(await app.evaluate(() => JSON.stringify(window.__ssm.store.get().objects))).toBe(before);
+});
+
+test('the case that froze the tool for a minute, in the delivered edition: a station deleted under a ship sent off from it', async ({ app }) => {
+  const T = civilToJd(2026, 12, 27);
+  await app.evaluate((T) => {
+    const { store, history } = window.__ssm;
+    const base = { color: '#5aa9ff', notes: '', tags: [], existsFromJd: null, existsUntilJd: null, showPath: true };
+    store.set({ jd: T, playing: false, selection: null, focus: 'sun', objects: [
+      { ...base, id: 'st', name: 'Hub Station', type: 'station', motion: { kind: 'orbit', parent: 'earth', aKm: 42164, e: 0, iDeg: 0, omDeg: 0, wDeg: 0, m0Deg: 0, epochJd: T } },
+      { ...base, id: 'sh', name: 'Docked Ship', type: 'ship', drive: { kind: 'torch', accelG: 0.3 }, motion: { kind: 'colocated', parent: 'st', label: 'Docked' } },
+    ], events: [] });
+    history.clear();
+  }, T);
+  await app.locator('#object-list .row.custom', { hasText: 'Docked Ship' }).click();
+  await app.locator('#canvas-host').hover();
+  await app.keyboard.press('g');
+  await app.locator('#object-list .row[data-id="mars"]').click();
+  await expect(app.locator('.toast.has-action', { hasText: 'Course set' })).toBeVisible();
+  await app.waitForTimeout(1500);
+  const row = app.locator('#object-list .row.custom', { hasText: 'Hub Station' });
+  await row.hover();
+  await row.locator('[data-del]').click();
+  await expect(app.locator('dialog.modal .delete-deps li')).toHaveText(['Docked Ship has a trip that starts from it: the trip keeps its dates and uses the place where Hub Station would have been.']);
+  await app.locator('dialog.modal [data-a="ok"]').click();
+  // the page goes on answering: sampled for six seconds, it never keeps a question waiting for three
+  let worst = 0;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 6000) {
+    const a = Date.now();
+    await app.evaluate(() => new Promise((r) => setTimeout(r, 0)));
+    worst = Math.max(worst, Date.now() - a);
+    await app.waitForTimeout(100);
+  }
+  expect(worst, `the page went without answering for ${worst} ms (it was 76,000)`).toBeLessThan(3000);
+  expect(JSON.stringify(await state(app, 'objects'))).not.toContain('"st"');
+  expect(await app.evaluate(() => window.__ssm.store.get().ctx.problems.size)).toBe(0);
+  // and it opens again in seconds
+  const t1 = Date.now();
+  await reloadApp(app);
+  expect(Date.now() - t1 - 1500, 'reopening (it was 115,000 ms)').toBeLessThan(20_000);
+  expect((await state(app, 'objects')).map((o) => o.name)).toEqual(['Docked Ship']);
+  await expect(app.locator('dialog.modal')).toHaveCount(0);
+});
