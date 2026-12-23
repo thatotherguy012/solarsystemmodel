@@ -172,6 +172,8 @@ const urlParams = new URLSearchParams(location.search);
 if (import.meta.env.DEV || urlParams.has('test')) {
   window.__ssm = {
     store, app, applyScenario, exampleScenario, edition: EDITION, api: { getBodyFrame, getPosition, getBody, lonLatToDirection, directionToLonLat },
+    // the message after an upgrade, as any part of the tool that opens an older story may call it
+    showUpgradeMessage: (report) => showMoonNotice(app, report),
     // "View from here": start it from an exact place, leave it, set its options (the tests stand on chosen spots)
     beThere: { enter: enterBeThere, exit: exitBeThere, setOptions: setBeThereOptions },
   };

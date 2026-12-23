@@ -3,6 +3,7 @@
 // dwarf planet or a comet are re-solved, and one plain message lists the changed arrivals. A scenario saved between the
 // two corrections (the moons first, the small bodies later) goes the same way for its small bodies.
 import { test, expect, openApp, reloadApp, state, objectByName } from './helpers.js';
+import { readFileSync } from 'node:fs';
 import { civilToJd } from '../../src/astro/time.js';
 
 const T0 = civilToJd(2187, 3, 1);
@@ -51,10 +52,10 @@ test('an old save is backed up, its moon trip re-solved, and the change announce
   await expect(items.first()).toContainText('was 2187-03-12');
   // the kept copy is offered as a file, in plain words (the first delivery showed a storage key instead)
   await expect(dialog).not.toContainText('ssm.scenario');
-  await expect(dialog).toContainText('never deletes it');
+  await expect(dialog).toContainText('This browser keeps the old copy for good');
+  await expect(dialog).toContainText('never deletes or replaces it');
   const [copy] = await Promise.all([page.waitForEvent('download'), dialog.locator('[data-a="copy"]').click()]);
   expect(copy.suggestedFilename()).toBe('my-story-before-position-correction.json');
-  const { readFileSync } = await import('node:fs');
   expect(readFileSync(await copy.path(), 'utf8')).toBe(OLD_DOC);
   await expect(dialog).not.toContainText('Mule');
   await dialog.locator('[data-a="ok"]').click();
@@ -115,7 +116,6 @@ test('an existing first copy is kept, and the text now being replaced is kept be
   expect(await page.evaluate(() => localStorage.getItem('ssm.scenario.v1.before-scenic.latest'))).toBe(OLD_DOC);
   // the button gives the text just replaced; the first copy is on offer beside it
   const [copy] = await Promise.all([page.waitForEvent('download'), dialog.locator('[data-a="copy"]').click()]);
-  const { readFileSync } = await import('node:fs');
   expect(readFileSync(await copy.path(), 'utf8')).toBe(OLD_DOC);
   const [first] = await Promise.all([page.waitForEvent('download'), dialog.locator('[data-a="first"]').click()]);
   expect(readFileSync(await first.path(), 'utf8')).toBe('{"first":"copy"}');
@@ -137,7 +137,7 @@ test('with the storage full, nothing is written over the old scenario until its 
   const dialog = page.locator('dialog.modal', { hasText: 'The moons and the small worlds have moved' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('could not be kept');
-  await expect(dialog).not.toContainText('never deletes it');
+  await expect(dialog).not.toContainText('never deletes');
   expect(await page.evaluate(() => localStorage.getItem('ssm.scenario.v1.before-scenic'))).toBeNull();
   // the old text is still what the storage holds, also after the clock has moved (autosave is held back)
   await page.evaluate(() => { const s = window.__ssm.store; s.set({ jd: s.get().jd + 1 }); });
@@ -145,7 +145,6 @@ test('with the storage full, nothing is written over the old scenario until its 
   expect(await page.evaluate(() => localStorage.getItem('ssm.scenario.v1'))).toBe(OLD_DOC);
   // the old text can be saved as a file from the message
   const [copy] = await Promise.all([page.waitForEvent('download'), dialog.locator('[data-a="copy"]').click()]);
-  const { readFileSync } = await import('node:fs');
   expect(readFileSync(await copy.path(), 'utf8')).toBe(OLD_DOC);
   // once the message is closed, saving goes on (make room first, as a user would have to)
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('fill.')) localStorage.removeItem(k); });
@@ -174,10 +173,10 @@ test('the message lists what it changed without moving a date: coasting trips, c
   await expect(dialog).toContainText('Seven dwarf planets');
   await expect(dialog.locator('li', { hasText: 'Eris Low Station' })).toContainText('Eris');
   // the event that sat on Kestrel's old arrival time is named with the new arrival
-  await expect(dialog.locator('li', { hasText: 'Kestrel reaches Titan' })).toContainText('is still at 2187-03-12');
-  await expect(dialog.locator('li', { hasText: 'Kestrel reaches Titan' })).toContainText('Kestrel now reaches Titan at 2187-03-16');
+  await expect(dialog.locator('li', { hasText: 'Kestrel reaches Titan' })).toContainText('Kestrel reaches Titan, 2187-03-12');
+  await expect(dialog.locator('li', { hasText: 'Kestrel reaches Titan' })).toContainText('Kestrel now arrives at Titan on 2187-03-16');
   // and the paragraph about the copy comes before the lists, not below them
-  const order = await dialog.evaluate((el) => { const t = el.textContent; return [t.indexOf('never deletes it'), t.indexOf('worked out again')]; });
+  const order = await dialog.evaluate((el) => { const t = el.textContent; return [t.indexOf('gives you your story exactly as it was'), t.indexOf('worked out again, because')]; });
   expect(order[0]).toBeGreaterThan(0);
   expect(order[0]).toBeLessThan(order[1]);
 });
@@ -238,13 +237,123 @@ test('the inspector says what a small body follows, and warns where JPL itself i
     await show(id, T0);
     await expect(inspector).toContainText('follows NASA JPL, 1900–2300');
   }
+  // Bennu's orbit ends in 2135: the row says so too (it said "1900–2300 (at most 0.02° off)" below "a guess")
+  await show('bennu', T0);
+  await expect(inspector).toContainText('the place shown is a guess');
+  await expect(inspector).toContainText('follows NASA JPL, 1900–2135');
+  await expect(inspector).not.toContainText('at most');
   await show('vesta', T0);
   await expect(inspector).not.toContainText('Position uncertain');
   await show('apophis', T0);
   await expect(inspector).toContainText('Position uncertain');
   await expect(inspector).toContainText('not certain where Apophis will be after about 2106');
   await expect(inspector.locator('[data-f="position"]')).toHaveCount(1);
+  await expect(inspector).not.toContainText('at most');
   await inspector.locator('.tab[data-tab="orbit"]').click();
-  await expect(inspector).toContainText('Never more than 0.02° from JPL');
+  await expect(inspector).toContainText('JPL itself is certain of it to half a degree only until about 2106');
+  await expect(inspector).not.toContainText('Never more than');
+  // where nothing is in doubt the figure stands, and it is the one of the Position line
+  await show('ceres', T0);
+  await expect(inspector).toContainText('within about 0.01°');
+  await expect(inspector).toContainText('Never more than 0.01° from JPL');
   expect(problems).toEqual([]);
+});
+
+// ------------------------------------------------------------------ defects found by the second hostile review
+
+/** Stories that older builds of this tool really saved (made by clicking through those builds). */
+const STORIES = JSON.parse(readFileSync(new URL('../fixtures/old-stories.json', import.meta.url), 'utf8'));
+const seed = (page, items) => page.addInitScript((all) => {
+  if (localStorage.getItem('__seeded')) return;
+  localStorage.setItem('__seeded', '1');
+  for (const [k, v] of Object.entries(all)) localStorage.setItem(k, v);
+}, items);
+const upgradeMessage = (page) => page.locator('dialog.modal', { hasText: 'moved to their real positions' });
+const download = async (page, button) => { const [d] = await Promise.all([page.waitForEvent('download'), button.click()]); return { name: d.suggestedFilename(), text: readFileSync(await d.path(), 'utf8') }; };
+
+test('a story from the last build: the departure that moved, the events near a moved date, and the list as a file', async ({ page, appUrl }) => {
+  await seed(page, { 'ssm.scenario.v1': STORIES.small });
+  await openApp(page, appUrl);
+  const dialog = upgradeMessage(page);
+  await expect(dialog).toBeVisible();
+  // 29 minutes at Ceres stay 29 minutes, and the departure is listed beside the arrivals
+  await expect(dialog.locator('li', { hasText: 'Quickturn, leaving Ceres' })).toContainText('now departs 2187-03-10 23:10 UTC (was 2187-03-10 17:15 UTC, 5.91 h later). It stops there for 29 min');
+  await expect(dialog.locator('[data-f="departures"]')).toHaveText(/^No other departure was moved, so/);
+  const stop = (await objectByName(page, 'Quickturn')).motion.stops[1];
+  expect(Math.abs((stop.departJd - stop.arriveJd) * 1440 - 28.8)).toBeLessThan(0.01);
+  // the strike, six hours after the old landing, is four minutes after the new one: said, and the advice stays
+  await expect(dialog.locator('li', { hasText: 'Strike begins six hours after Ilya lands' })).toContainText('Ceres Runner now arrives at Ceres on 2187-03-10 22:41 UTC, 5.91 h later. The event was 5.98 h after it and is now 4 min after it.');
+  await expect(dialog.locator('[data-f="events-advice"]')).toContainText('check its date');
+  // two seconds are not worth a line
+  await expect(dialog.locator('li', { hasText: 'Near Now' })).toHaveCount(0);
+  await expect(dialog.locator('[data-f="small"]')).toHaveText('1 other trip moved by less than a minute.');
+  // the copy is a record, and the message says so; the list of dates can be kept as a file
+  await expect(dialog).toContainText('opening or importing an old copy gives the new dates again');
+  await expect(dialog).not.toContainText('it can be imported again');
+  const list = await download(page, dialog.locator('[data-a="list"]'));
+  expect(list.name).toBe('the-long-fall-book-2-belt-draft-old-and-new-dates.txt');
+  expect(list.text).toContain('Ceres Runner, Earth → Ceres: now arrives 2187-03-10 22:41 UTC (was 2187-03-10 16:46 UTC, 5.91 h later).');
+  expect(list.text).toContain('Quickturn, leaving Ceres: now departs 2187-03-10 23:10 UTC (was 2187-03-10 17:15 UTC, 5.91 h later).');
+  expect(list.text).toContain('Near Now, Earth → Vesta');
+});
+
+test('a later upgrade names what it changed, every time, and says truly which copy is kept for good', async ({ page, appUrl }) => {
+  // after the first upgrade the older build was opened again: a coasting trip was added, and a ship's engines were cut
+  await seed(page, { 'ssm.scenario.v1': STORIES.later, 'ssm.scenario.v1.before-scenic': STORIES.small, 'ssm.ui.moonNoticeShown': '1', 'ssm.ui.smallBodyNoticeShown': '1' });
+  await openApp(page, appUrl);
+  const dialog = upgradeMessage(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('li', { hasText: 'Second Thoughts' })).toContainText('million km from where it was recorded');
+  await expect(dialog.locator('li', { hasText: 'Slow Ceres' })).toContainText('still arrives 2188-04-01');
+  // the trips that were right already are not listed, and the long explanation is not told twice
+  await expect(dialog).not.toContainText('Ceres Runner, Earth');
+  await expect(dialog).not.toContainText('88 million km');
+  // this time the copy on offer is not the permanent one
+  await expect(dialog).toContainText('until the next time an older story has to be corrected here');
+  await expect(dialog).toContainText('The copy from before the very first correction is kept for good');
+  await expect(dialog).not.toContainText('keeps the old copy for good');
+  expect((await download(page, dialog.locator('[data-a="copy"]'))).text).toBe(STORIES.later);
+  expect((await download(page, dialog.locator('[data-a="first"]'))).text).toBe(STORIES.small);
+});
+
+test('a later upgrade that changes nothing of the user\'s says so in passing', async ({ page, appUrl }) => {
+  const doc = JSON.parse(STORIES.later);
+  doc.objects = doc.objects.filter((o) => ['Ceres Runner', 'Mars Shuttle', 'Rheasilvia Camp'].includes(o.name));
+  await seed(page, { 'ssm.scenario.v1': JSON.stringify(doc), 'ssm.scenario.v1.before-scenic': STORIES.small, 'ssm.ui.moonNoticeShown': '1', 'ssm.ui.smallBodyNoticeShown': '1' });
+  await openApp(page, appUrl);
+  await expect(page.locator('.toast', { hasText: 'Nothing in your trips changed' })).toBeVisible();
+  await expect(page.locator('dialog.modal')).toHaveCount(0);
+});
+
+test('importing an old copy: the message says that the old dates do not come back, and offers the list', async ({ page, appUrl }) => {
+  await openApp(page, appUrl);
+  await page.locator('#scenario-menu-btn').click();
+  await page.locator('#scenario-menu [data-act="import"]').click();
+  await page.locator('dialog input[type=file]').setInputFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from(STORIES.small) });
+  await page.locator('dialog [data-a="merge"]').click();
+  const dialog = upgradeMessage(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('opening or importing an old copy gives the new dates again');
+  await expect(dialog.locator('li', { hasText: 'Quickturn, leaving Ceres' })).toHaveCount(1);
+  await expect(dialog.locator('[data-a="copy"]')).toHaveCount(0); // (the person has the file)
+  expect((await download(page, dialog.locator('[data-a="list"]'))).text).toContain('Arrivals that moved');
+});
+
+test('"Download the old copy" hands over whatever text the caller gives, to the last character, and says what it is', async ({ page, appUrl }) => {
+  await openApp(page, appUrl);
+  const text = '{ "version": 1,\r\n  "name": "Zoë’s Book",   "objects": [] }\n';
+  const report = { from: 2, source: 'import', touched: 1, changes: [{ object: 'Kestrel', leg: 0, from: 'Earth', to: 'Ceres', oldJd: T0, newJd: T0 + 1 }], original: { text, label: 'the file “Book 2.solarsystem.json” as it was before it was opened here' } };
+  const show = (r) => page.evaluate((x) => window.__ssm.showUpgradeMessage(x), r);
+  await show(report);
+  const dialog = upgradeMessage(page);
+  await expect(dialog).toContainText('Download the old copy gives you the file “Book 2.solarsystem.json” as it was before it was opened here.');
+  await expect(dialog).not.toContainText('This browser keeps');
+  await expect(dialog.locator('[data-a="first"]')).toHaveCount(0);
+  const plain = await download(page, dialog.locator('[data-a="copy"]'));
+  expect(plain.text).toBe(text);
+  expect(plain.name).toBe('zos-book-before-position-correction.json');
+  await dialog.locator('[data-a="ok"]').click();
+  // with a file name of the caller's own
+  await show({ ...report, original: { ...report.original, fileName: 'Book 2 before.solarsystem.json' } });
+  expect((await download(page, dialog.locator('[data-a="copy"]'))).name).toBe('Book 2 before.solarsystem.json');
 });

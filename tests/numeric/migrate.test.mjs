@@ -2,6 +2,7 @@
 // alone. Generation 1 (v0.3.0): the moons and the small bodies have moved since. Generation 2: the small bodies only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { buildCatalog } from '../../src/data/catalog.js';
 import { initEphemeris } from '../../src/sim/ephemeris.js';
 import { createContext, solveThrustLegNow, solveBrachistochroneTime, legData, legState } from '../../src/sim/custom.js';
@@ -117,10 +118,9 @@ test('the example scenario of v0.3.0: only Ardent, which goes on to Ceres, is lo
   const before = validateScenario(JSON.parse(JSON.stringify(ex))).scenario, mig = migrateScenario(validateScenario(ex).scenario);
   assert.equal(mig.migrated, true);
   assert.equal(mig.touched, 1);
-  for (const c of [...mig.changes, ...mig.kept]) assert.deepEqual([c.object, c.from, c.to], ['Ardent', 'Mars', 'Ceres']);
-  assert.equal(mig.changes.length + mig.kept.length, 1);
-  for (const c of mig.changes) assert.ok(Math.abs(c.newJd - c.oldJd) < 1 / 1440, 'by less than a minute');
-  for (const [i, o] of mig.scenario.objects.entries()) if (o.id !== 'ex-ardent') assert.deepEqual(o, before.objects[i], o.name);
+  // (in 2027 the old Ceres was still in its right place: the arrival comes out the same to the second, so nothing is listed)
+  assert.deepEqual([mig.changes, mig.kept, mig.moved], [[], [], []]);
+  for (const [i, o] of mig.scenario.objects.entries()) assert.deepEqual(o, before.objects[i], o.name);
 });
 
 test('a document from between the two corrections: trips to asteroids, dwarf planets and comets are re-solved', () => {
@@ -214,4 +214,88 @@ test('what moves without a date moving is reported too: a recorded course change
   assert.ok(Math.abs(mig.events[0].newJd - truth) < 1e-6);
   // the event itself is not moved
   assert.equal(mig.scenario.events[0].jd, truth + 0.4);
+});
+
+// ------------------------------------------------------------------ defects found by the second hostile review
+
+/** Earth to Ceres to Mars with a stop of `stopDays` at Ceres, saved with Ceres on its old path (arrival 5.9 h too early). */
+function quickturn(stopDays, more = []) {
+  const real = arrival('earth', 'ceres'), old = real - 5.9 / 24;
+  const ship = { ...base, id: 'q1', name: 'Quickturn', motion: { kind: 'route', profile: 'thrust', accelG: 0.3, stops: [
+    { ref: 'earth', arriveJd: null, departJd: T0 }, { ref: 'ceres', arriveJd: old, departJd: old + stopDays, leg: thrust }, ...(more.length ? more : [{ ref: 'mars', arriveJd: old + 10.7, departJd: null, leg: thrust }])] } };
+  return { real, old, ship };
+}
+const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} is not ${b}`);
+
+test('a stop that the new arrival overtakes keeps its length, and the departure that moved is reported', () => {
+  const MIN29 = 29 / 1440, { real, old, ship } = quickturn(MIN29);
+  const mig = migrateScenario(middleDoc([ship])), s = mig.scenario.objects[0].motion.stops;
+  near(s[1].arriveJd, real);
+  near(s[1].departJd - s[1].arriveJd, MIN29); // (it used to become nothing)
+  near(s[2].arriveJd, solveThrustLegNow(s[1], { ref: 'mars' }, s[1].departJd, thrust, ctx0).arriveJd);
+  const c = mig.changes.find((x) => x.to === 'Ceres');
+  near(c.departs.oldJd, old + MIN29); near(c.departs.newJd, s[1].departJd);
+  near(c.stop.oldDays, MIN29); near(c.stop.newDays, MIN29);
+});
+
+test('a departure that is still possible stays where it is, and a ship that passes through goes on passing through', () => {
+  const long = quickturn(10), a = migrateScenario(middleDoc([long.ship]));
+  assert.equal(a.scenario.objects[0].motion.stops[1].departJd, long.old + 10);
+  assert.equal(a.changes[0].departs, undefined);
+  near(a.changes[0].stop.newDays, 10 - 5.9 / 24, 1e-4);
+  const none = quickturn(0), b = migrateScenario(middleDoc([none.ship])), s = b.scenario.objects[0].motion.stops[1];
+  assert.equal(s.departJd, s.arriveJd);
+  near(b.changes[0].departs.newJd, none.real);
+});
+
+test('when a departure moves, an engine cut after it moves with it, and an arrival typed by hand that is now too early is named', () => {
+  const at = quickturn(0.02), cut = at.old + 0.02 + 2 / 24, wp = { ref: null, kind: 'waypoint', x: 1, y: 1, z: 0, vx: 0, vy: 0, vz: 0, arriveJd: cut, departJd: null, aborted: { ref: 'mars', arriveJd: at.old + 10.7, departJd: null, leg: thrust } };
+  const a = migrateScenario(middleDoc([quickturn(0.02, [wp]).ship])), s = a.scenario.objects[0].motion.stops;
+  near(s[2].arriveJd - s[1].departJd, 2 / 24);
+  near(a.moved[0].oldJd, cut); near(a.moved[0].jd, s[2].arriveJd);
+  const typed = { ref: 'mars', arriveJd: at.old + 0.2, departJd: null, leg: { profile: 'linear' } };
+  const b = migrateScenario(middleDoc([quickturn(0.02, [typed]).ship]));
+  assert.equal(b.scenario.objects[0].motion.stops[2].arriveJd, at.old + 0.2, 'what was typed is not rewritten');
+  assert.equal(b.kept.length, 1);
+  assert.ok(b.kept[0].leavesJd > b.kept[0].jd);
+});
+
+test('the same trip made twice on one route is reported twice, each with its own old date', () => {
+  const real = arrival('earth', 'ceres'), stops = [{ ref: 'earth', arriveJd: null, departJd: T0 }, { ref: 'ceres', arriveJd: real - 0.2, departJd: T0 + 20, leg: thrust }, { ref: 'earth', arriveJd: T0 + 30, departJd: T0 + 60, leg: thrust }, { ref: 'ceres', arriveJd: T0 + 70, departJd: null, leg: thrust }];
+  const mig = migrateScenario(middleDoc([{ ...base, id: 'f1', name: 'Ferry', motion: { kind: 'route', profile: 'thrust', accelG: 0.3, stops } }]));
+  const there = mig.changes.filter((c) => c.from === 'Earth' && c.to === 'Ceres');
+  assert.equal(there.length, 2);
+  near(there[0].oldJd, real - 0.2); near(there[1].oldJd, T0 + 70);
+});
+
+test('every event within a day of a date that moved, or between its old and its new date, is reported with that date', () => {
+  const { real, old, ship } = quickturn(29 / 1440);
+  const ev = (id, jd) => ({ id, jd, title: id, notes: '', color: '#ffcc66' });
+  const mig = migrateScenario(middleDoc([ship], [ev('lands', old), ev('strike', old + 0.25), ev('eve', old - 0.9), ev('next day', real + 0.95), ev('before', old - 1.1), ev('after', real + 1.1)]));
+  const about = (id) => mig.events.filter((e) => e.id === id && e.to === 'Ceres').map((e) => e.what);
+  for (const id of ['lands', 'strike', 'eve', 'next day']) assert.deepEqual(about(id), ['arrival', 'departure'], id);
+  assert.deepEqual(about('before'), []);
+  const strike = mig.events.find((e) => e.id === 'strike');
+  near(strike.oldJd, old); near(strike.newJd, real);
+  // an arrival that moves by days: what was between the two dates has changed sides
+  const late = torch('c1', 'Dawn II', 'ceres', real - 5), mig2 = migrateScenario(middleDoc([late], [ev('between', real - 2.5)]));
+  assert.equal(mig2.events.length, 1);
+});
+
+test('nothing of the user\'s changes without being named, and nothing is named that did not change', () => {
+  const stories = JSON.parse(readFileSync(new URL('../fixtures/old-stories.json', import.meta.url), 'utf8'));
+  for (const key of ['small', 'oldest', 'later']) {
+    const sc = validateScenario(JSON.parse(stories[key])).scenario, mig = migrateScenario(sc), named = new Set([...mig.changes, ...mig.kept, ...mig.moved].map((c) => c.object));
+    sc.objects.forEach((o, k) => {
+      const changed = JSON.stringify(o) !== JSON.stringify(mig.scenario.objects[k]);
+      if (changed) assert.ok(named.has(o.name), `${key}: ${o.name} changed and is not named`);
+      // (trips with fixed dates are named though their record is the same: their path is another one)
+      if (!changed && named.has(o.name)) assert.ok(mig.kept.some((c) => c.object === o.name && !['thrust'].includes(o.motion.profile)), `${key}: ${o.name} did not change`);
+    });
+    assert.deepEqual(mig.scenario.events, sc.events);
+  }
+  // the ship whose engines were cut in the older build after the first upgrade
+  const later = migrateScenario(validateScenario(JSON.parse(stories.later)).scenario);
+  assert.deepEqual(later.moved.map((c) => c.object), ['Second Thoughts']);
+  assert.deepEqual(later.changes, []);
 });

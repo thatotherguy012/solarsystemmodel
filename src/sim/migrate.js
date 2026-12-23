@@ -11,12 +11,14 @@
 //   - Before such a document from browser storage is used, it is copied once, unchanged, to
 //     `ssm.scenario.v1.before-scenic`. That copy is never overwritten or deleted by the app.
 //   - The legs that depend on a corrected world are then re-solved, and the caller is told what changed so it can
-//     show one plain message.
+//     show one plain message. What it is told is read off by comparing the document before with the document after
+//     (`differences`), so nothing of the user's can change without being named.
 import { hasBody, getBody } from './ephemeris.js';
 import {
   createContext, legSpec, legData, legState, isWaypoint, isHold, nameOfStop, solveThrustLegNow, solveBrachistochroneTime, MAX_DEPTH, referencedIds,
 } from './custom.js';
 import { computeTrajectoryNow } from './trajectory.js';
+import { AU_KM } from '../astro/constants.js';
 
 /** Generation of positions written into scenario documents (see above). */
 export const EPHEMERIS_VERSION = 3;
@@ -69,22 +71,34 @@ export function readFirstBackup() {
   } catch { return null; }
 }
 
-/**
- * Hand the kept copy to the user as a file. It is the old scenario exactly as it was saved, so it can be imported
- * again (Scenario, Import) or kept. Returns the file name, or null when there is no copy.
- */
-export function downloadBackup(first = false) {
-  const raw = first ? readFirstBackup() : readBackup();
-  if (raw == null || typeof document === 'undefined') return null;
-  let name = 'scenario';
-  try { name = String(JSON.parse(raw).name || 'scenario').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'scenario'; } catch { /* keep the default */ }
-  const file = `${name}-before-position-correction${first ? '-first' : ''}.json`;
-  const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
+/** A scenario's name as the beginning of a file name. */
+export const fileStem = (name) => String(name || 'scenario').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'scenario';
+
+/** Hand a text to the user as a file, exactly as it is. Returns the file name, or null outside a browser. */
+export function downloadText(file, text, type = 'application/json') {
+  if (typeof document === 'undefined') return null;
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const a = document.createElement('a');
   a.href = url; a.download = file;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
   return file;
+}
+
+/** The file name under which the text of a scenario from before the correction is handed over. */
+export function oldCopyName(raw, first = false) {
+  let name = 'scenario';
+  try { name = JSON.parse(raw).name; } catch { /* keep the default */ }
+  return `${fileStem(name)}-before-position-correction${first ? '-first' : ''}.json`;
+}
+
+/**
+ * Hand the kept copy to the user as a file: the old scenario exactly as it was saved. It is a record: opened in this
+ * version, its trips are worked out again. Returns the file name, or null when there is no copy.
+ */
+export function downloadBackup(first = false) {
+  const raw = first ? readFirstBackup() : readBackup();
+  return raw == null ? null : downloadText(oldCopyName(raw, first), raw);
 }
 
 /** Has the long "... have moved" message been shown in this browser? (It is a one-time message per correction.) */
@@ -135,15 +149,20 @@ function stopDependsOnMoved(s, ctx, from, depth = 0) {
 }
 
 const SECOND = 1 / 86400;
+/** A recorded point in space that moved by less than this (km) has not moved. */
+const POINT_KM = 1;
 
 /**
  * Re-solve the route of one object from its first leg that depends on a corrected world. Everything after that leg
  * is re-solved in order, because each leg starts where the previous one ended.
+ *
+ * Departures stay where they are, with one exception: when the new arrival is no longer before the departure that
+ * follows it, the ship leaves later, after a stop as long as it was (29 minutes stay 29 minutes). A course change or an
+ * engine cut that would then lie before the departure keeps its distance in time from it in the same way.
  * @param {number} from generation of positions the document was saved with
- * @returns {{object:Object, changes:{object:string, from:string, to:string, oldJd:number, newJd:number}[], kept:{object:string, from:string, to:string, jd:number}[]}|null}
- *   null when nothing depends on a corrected world. `changes`: legs whose arrival moved. `kept`: legs that begin or
- *   end at a corrected world and keep their dates (a coasting transfer, an arrival typed by hand): the dates stand, but
- *   the leg now meets that world somewhere else, so its path, speeds and burns are different.
+ * @returns {{object:Object, kept:number[]}|null} null when nothing depends on a corrected world. `kept`: the legs (by
+ *   number) that begin or end at a corrected world and keep their dates (a coasting transfer, an arrival typed by hand):
+ *   the dates stand, but the leg now meets that world somewhere else, so its path, speeds and burns are different.
  */
 function resolveRoute(obj, ctx, from) {
   const m = obj.motion;
@@ -155,13 +174,18 @@ function resolveRoute(obj, ctx, from) {
   if (first < 0) return null;
   const stops = structuredClone(m.stops);
   const work = { ...obj, id: `${obj.id}`, motion: { ...m, stops } };
-  const changes = [], kept = [], moved = [];
+  const kept = [];
   for (let i = first; i < stops.length - 1; i++) {
     const A = stops[i], B = stops[i + 1];
     if (A.departJd == null) break;
     const affected = stopDependsOnMoved(A, ctx, from) || stopDependsOnMoved(B, ctx, from);
     const spec = legSpec(work.motion, i);
     if (isWaypoint(B)) {
+      const later = A.departJd - (m.stops[i].departJd ?? A.departJd);
+      if (later > 0 && B.arriveJd != null && B.arriveJd > m.stops[i].departJd && B.arriveJd <= A.departJd) {
+        B.arriveJd += later;
+        if (B.departJd != null) B.departJd += later;
+      }
       // a course change or engine cut: the recorded state must lie on the leg that was being flown
       if ((B.aborted || spec.profile === 'drift') && B.arriveJd != null && B.arriveJd > A.departJd) {
         const leg = legData(work, i, ctx);
@@ -169,11 +193,9 @@ function resolveRoute(obj, ctx, from) {
         if (leg.nbodyParams) computeTrajectoryNow('ballistic', leg.nbodyParams);
         if (leg.driftParams) computeTrajectoryNow('drift', leg.driftParams);
         const st = legState(leg, B.arriveJd);
-        if (st?.r?.every(Number.isFinite) && st?.v?.every(Number.isFinite)) {
-          // a recorded course change or engine cut lies on the leg that was being flown: with the world at its
-          // corrected place that point is somewhere else, and the user is told (it used to move without a word)
-          const km = Math.hypot(st.r[0] - B.x, st.r[1] - B.y, st.r[2] - B.z) * 149597870.7;
-          if (km > 100) moved.push({ object: obj.name, jd: B.arriveJd, km, toward: B.aborted ? nameOfStop(B.aborted, ctx) : null });
+        // (a point that has not moved is left as it was recorded, to the last digit)
+        if (st?.r?.every(Number.isFinite) && st?.v?.every(Number.isFinite) && Math.hypot(st.r[0] - B.x, st.r[1] - B.y, st.r[2] - B.z) * AU_KM >= POINT_KM) {
+          // with the world at its corrected place that point is somewhere else (the user is told: see differences)
           [B.x, B.y, B.z] = st.r; [B.vx, B.vy, B.vz] = st.v;
         }
       }
@@ -189,31 +211,89 @@ function resolveRoute(obj, ctx, from) {
       if (Number.isFinite(T) && T > 0) newArrive = A.departJd + T;
     }
     if (newArrive == null || Math.abs(newArrive - B.arriveJd) < SECOND) {
-      if (affected) kept.push({ object: obj.name, from: nameOfStop(A, ctx), to: nameOfStop(B, ctx), jd: B.arriveJd });
+      // (an arrival the tool works out itself, and that comes out the same, is a trip on which nothing changed: it was
+      // corrected before, and an older copy of the tool only saved it again)
+      if (affected && newArrive == null) kept.push(i);
       continue;
     }
-    const old = B.arriveJd;
-    const passThrough = B.departJd != null && B.departJd === old;
+    if (B.departJd != null) {
+      // (a ship that passes through without stopping has a stop of no length, and keeps that too)
+      const stop = B.departJd - B.arriveJd;
+      if (stop <= 0 || B.departJd <= newArrive) B.departJd = newArrive + Math.max(0, stop);
+    }
     B.arriveJd = newArrive;
-    if (passThrough || (B.departJd != null && B.departJd < newArrive)) B.departJd = newArrive;
-    changes.push({ object: obj.name, from: nameOfStop(A, ctx), to: nameOfStop(B, ctx), oldJd: old, newJd: newArrive });
   }
-  return { object: { ...obj, motion: { ...m, stops } }, changes, kept, moved };
+  return { object: { ...obj, motion: { ...m, stops } }, kept };
+}
+
+/**
+ * What is different in one of the user's routes after the correction, found by comparing the two.
+ * @returns {{changes:Object[], moved:Object[]}} see migrateScenario
+ */
+function differences(before, after, ctx) {
+  const changes = [], moved = [];
+  if (before === after || before.motion?.kind !== 'route') return { changes, moved };
+  const was = before.motion.stops, now = after.motion.stops;
+  for (let i = 1; i < was.length; i++) {
+    const a = was[i], b = now[i];
+    if (isWaypoint(a)) {
+      const km = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) * AU_KM;
+      const c = { object: before.name, jd: b.arriveJd, km, toward: a.aborted ? nameOfStop(a.aborted, ctx) : null };
+      if (a.arriveJd != null && Math.abs(b.arriveJd - a.arriveJd) >= SECOND) c.oldJd = a.arriveJd;
+      if (km >= POINT_KM || c.oldJd != null) moved.push(c);
+      continue;
+    }
+    if (a.arriveJd == null || Math.abs(b.arriveJd - a.arriveJd) < SECOND) continue;
+    const c = { object: before.name, leg: i - 1, from: nameOfStop(now[i - 1], ctx), to: nameOfStop(b, ctx), oldJd: a.arriveJd, newJd: b.arriveJd };
+    if (a.departJd != null) {
+      c.stop = { oldDays: a.departJd - a.arriveJd, newDays: b.departJd - b.arriveJd, departJd: b.departJd };
+      if (Math.abs(b.departJd - a.departJd) >= SECOND) c.departs = { oldJd: a.departJd, newJd: b.departJd };
+    }
+    changes.push(c);
+  }
+  return { changes, moved };
+}
+
+const MINUTE = 1 / 1440;
+/** The story events within a day of an arrival or a departure that moved by a minute or more, or between its two dates. */
+function eventsNear(events, changes, moved) {
+  const out = [];
+  for (const ev of events ?? []) {
+    const near = (oldJd, newJd) => Math.abs(newJd - oldJd) >= MINUTE && ev.jd >= Math.min(oldJd, newJd) - 1 && ev.jd <= Math.max(oldJd, newJd) + 1;
+    for (const c of changes) {
+      const about = { id: ev.id, title: ev.title, jd: ev.jd, object: c.object, to: c.to };
+      if (near(c.oldJd, c.newJd)) out.push({ ...about, what: 'arrival', oldJd: c.oldJd, newJd: c.newJd });
+      // (where a ship passes through without stopping, its departure is its arrival)
+      if (c.departs && c.stop.oldDays > 0 && near(c.departs.oldJd, c.departs.newJd)) out.push({ ...about, what: 'departure', oldJd: c.departs.oldJd, newJd: c.departs.newJd });
+    }
+    for (const c of moved) if (c.oldJd != null && near(c.oldJd, c.jd)) out.push({ id: ev.id, title: ev.title, jd: ev.jd, object: c.object, to: c.toward, what: 'course change', oldJd: c.oldJd, newJd: c.jd });
+  }
+  return out;
 }
 
 /**
  * Bring a validated scenario saved with older positions up to date.
  * @param {Object} sc validated scenario (see scenario.js validateScenario)
- * @returns {{scenario:Object, migrated:boolean, from:number, changes:Object[], kept:Object[], touched:number}} `from`: the
- *   generation it was saved with; `changes`: legs whose arrival moved; `kept`: legs at a corrected world that keep their
- *   dates (see resolveRoute); `touched`: routes that depend on a corrected world
+ * @returns {{scenario:Object, migrated:boolean, from:number, changes:Object[], kept:Object[], moved:Object[], resized:Object[],
+ *   events:Object[], touched:number}}
+ *   `from`: the generation it was saved with;
+ *   `changes`: every leg whose arrival moved by a second or more: { object, leg, from, to, oldJd, newJd }, with
+ *     `stop` { oldDays, newDays, departJd } when the ship goes on from there, and `departs` { oldJd, newJd } when that
+ *     departure had to move as well;
+ *   `kept`: legs at a corrected world that keep their dates (see resolveRoute): { object, leg, from, to, jd }; with
+ *     `leavesJd` when that date can no longer be kept, because the ship now leaves after it;
+ *   `moved`: recorded course changes and engine cuts that now lie elsewhere: { object, jd, km, toward }, with `oldJd`
+ *     when the date had to move too;
+ *   `resized`: the user's objects at a dwarf planet whose size was corrected: { object, worlds };
+ *   `events`: story events near a date that moved: { id, title, jd, object, to, oldJd, newJd,
+ *     what: 'arrival'|'departure'|'course change' }, one for each such date;
+ *   `touched`: how many routes depend on a corrected world
  */
 export function migrateScenario(sc) {
   const from = sc.ephemeris >= 1 ? sc.ephemeris : 1;
   if (from >= EPHEMERIS_VERSION) return { scenario: sc, migrated: false, from, changes: [], kept: [], moved: [], resized: [], events: [], touched: 0 };
   let objects = sc.objects;
-  const changes = new Map(), kept = new Map(), moved = new Map();
-  let touched = new Set();
+  const kept = new Map(), touched = new Set();
   // Two passes: a ship that follows another ship sees that ship's re-solved route in the second pass.
   for (let pass = 0; pass < 2; pass++) {
     for (let k = 0; k < objects.length; k++) {
@@ -223,19 +303,23 @@ export function migrateScenario(sc) {
       if (!res) continue;
       touched.add(objects[k].id);
       objects = objects.map((o, j) => (j === k ? res.object : o));
-      for (const c of res.changes) {
-        const key = `${objects[k].id}|${c.from}|${c.to}`;
-        const prev = changes.get(key);
-        changes.set(key, prev ? { ...c, oldJd: prev.oldJd } : c);
-      }
-      for (const c of res.kept) kept.set(`${objects[k].id}|${c.from}|${c.to}`, c);
-      for (const c of res.moved) { const key = `${objects[k].id}|${c.jd}`, prev = moved.get(key); moved.set(key, prev ? { ...c, km: prev.km + c.km } : c); }
+      kept.set(k, res.kept);
     }
   }
-  const list = [...changes.values()].filter((c) => Math.abs(c.newJd - c.oldJd) >= SECOND);
-  // a leg whose arrival moved in one pass is a change, not a kept date
-  const retimed = new Set([...changes.entries()].filter(([, c]) => Math.abs(c.newJd - c.oldJd) >= SECOND).map(([key]) => key));
-  const keptList = [...kept.entries()].filter(([key]) => !retimed.has(key)).map(([, c]) => c);
+  const ctx = createContext(objects), changes = [], moved = [], keptList = [];
+  objects.forEach((o, k) => {
+    const d = differences(sc.objects[k], o, ctx);
+    changes.push(...d.changes); moved.push(...d.moved);
+    // a leg whose arrival moved in one pass is a change, not a kept date
+    if (!kept.has(k)) return;
+    const s = o.motion.stops, old = sc.objects[k].motion.stops;
+    for (let leg = 0; leg < s.length - 1; leg++) {
+      const backwards = (stops) => stops[leg].departJd != null && stops[leg + 1].arriveJd != null && stops[leg + 1].arriveJd <= stops[leg].departJd;
+      const impossible = backwards(s) && !backwards(old);
+      if (d.changes.some((c) => c.leg === leg) || !(impossible || kept.get(k).includes(leg))) continue;
+      keptList.push({ object: o.name, leg, from: nameOfStop(s[leg], ctx), to: nameOfStop(s[leg + 1], ctx), jd: s[leg + 1].arriveJd, ...(impossible ? { leavesJd: s[leg].departJd } : {}) });
+    }
+  });
   // Generation 2 also gave seven dwarf planets their measured sizes. Nothing saved is rewritten for that, but what is
   // shown changes: a station keeps its orbit and is now a different height above a smaller world, and a coasting
   // trip there ends with a different burn. Name the user's objects that are at one of them.
@@ -244,13 +328,8 @@ export function migrateScenario(sc) {
     const at = referencedIds(o).filter((id) => RESIZED_DWARFS.has(id));
     if (at.length) resized.push({ object: o.name, worlds: [...new Set(at)].map((id) => getBody(id)?.name ?? id) });
   }
-  // Story events are never moved. One that sits exactly on an old arrival time most likely marks that arrival.
-  const events = [];
-  for (const ev of sc.events ?? []) {
-    const c = list.find((x) => Math.abs(ev.jd - x.oldJd) <= 1 / 1440);
-    if (c) events.push({ title: ev.title, jd: ev.jd, object: c.object, to: c.to, newJd: c.newJd });
-  }
-  return { scenario: { ...sc, objects, ephemeris: EPHEMERIS_VERSION }, migrated: true, from, changes: list, kept: keptList, moved: [...moved.values()], resized, events, touched: touched.size };
+  // Story events are never moved: those near a date that did move are named, for the user to look at.
+  return { scenario: { ...sc, objects, ephemeris: EPHEMERIS_VERSION }, migrated: true, from, changes, kept: keptList, moved, resized, events: eventsNear(sc.events, changes, moved), touched: touched.size };
 }
 
 /** The last migration report from loading the autosave, handed to the UI once. */
