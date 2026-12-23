@@ -96,7 +96,8 @@ export function initStoryFileUi(app, stored) {
     if (s.status === 'refused') {
       out.push({
         id: 'refused', tone: 'bad',
-        html: `<p><b>Not saving to ${esc(s.fileName ?? '')}.</b> The browser was not allowed to write to it. Nothing is lost: your changes are still kept in this browser, but not in the file.</p>`,
+        html: `<p><b>Not saving to ${esc(s.fileName ?? '')}.</b> The browser was not allowed to write to it. Nothing is lost: your changes are still kept in this browser, but not in the file.</p>
+          <p class="muted small">Try again and choose <b>Allow</b> when the browser asks. If it does not ask again, close this tab and open the tool once more.</p>`,
         actions: [{ label: 'Try again', primary: true, run: () => keepSaving() }, { label: 'Download a copy', run: doExport }, { label: 'Stop using this file', run: () => stopUsingFile() }],
       });
     }
@@ -203,6 +204,7 @@ export function initStoryFileUi(app, stored) {
       const res = await saveToFile();
       if (res.cancelled) return;
       const s = storyFile.get();
+      if (!res.ok && res.message != null) { showProblem('No file could be chosen', `<p>The browser did not open its Save dialog, or refused the place chosen. It said: “${esc(res.message || '(nothing)')}”</p><p>Nothing was changed. Your story is still kept in this browser; <b>Scenario ▾, Download a copy</b> gives you a file in any case.</p>`); return; }
       if (res.ok) {
         app.toast(`Saved to ${s.fileName}. Every change is written there from now on.`, 'success', 7000);
         if (!res.remembered) app.toast('This browser could not remember the file for next time: choose it again with Scenario ▾, Open a story file…', 'error', 12000);

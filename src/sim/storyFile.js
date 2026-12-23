@@ -364,13 +364,15 @@ async function meetFile() {
 
 /**
  * "Save to a file…": ask where, write the story there, and remember the file. Must follow a click.
- * @returns {Promise<{ok:boolean, cancelled?:boolean, remembered?:boolean}>}
+ * @returns {Promise<{ok:boolean, cancelled?:boolean, remembered?:boolean, message?:string}>} message: why no file could be
+ *   chosen at all. A write that fails after a file was chosen is in the state (status 'failed').
  */
 export function saveToFile() {
   return serial(async () => {
     const doc = serializeScenario();
     let h;
-    try { h = await fileAccess.pickSave(exportFileName(doc.name)); } catch (err) { set({ fileProblem: { kind: failureKind(err), message: String(err?.message ?? '') } }); return { ok: false }; }
+    // (the dialog itself could not be shown, or the browser refused the place chosen: said by the caller, in words)
+    try { h = await fileAccess.pickSave(exportFileName(doc.name)); } catch (err) { return { ok: false, message: String(err?.message ?? err ?? '') }; }
     if (!h) return { ok: false, cancelled: true };
     fileHandle = h; folderHandle = null; synced = null; wanted = null;
     mirrored.clear();

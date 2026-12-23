@@ -2,7 +2,8 @@
 // Run with `npm run test:real` (see playwright.real.config.js). Every test here exists because the ordinary tests,
 // on synthetic maps and a software renderer, passed while the real thing looked broken or did not work as told.
 import { existsSync, readFileSync } from 'node:fs';
-import { test, expect, state, pixelAt, lookAtSurface, settle, drawnLines, selectObject, cameraAtRest, clickGlobe } from '../e2e/helpers.js';
+import { test, expect, state, pixelAt, lookAtSurface, settle, drawnLines, selectObject, cameraAtRest, clickGlobe, openApp, reloadApp } from '../e2e/helpers.js';
+import { installPretendDisk } from '../e2e/fake-disk.js';
 import { civilToJd } from '../../src/astro/time.js';
 
 test.beforeEach(({}, testInfo) => {
@@ -261,4 +262,61 @@ test('close on Earth the sharpest maps load once and the view goes idle (no map 
   // and the view is idle: no frames are drawn with nothing happening
   const idle = await app.evaluate(() => new Promise((res) => { const v = window.__ssm.app.view; const n0 = v.perf().rendered; setTimeout(() => res(v.perf().rendered - n0), 3000); }));
   expect(idle, 'frames drawn in three idle seconds').toBeLessThanOrEqual(6);
+});
+
+// ------------------------------------------------------------------ the story file (added 2026-12-22)
+
+test('the story file in the delivered edition: save to a file, close, open again, keep saving', async ({ page, appUrl }) => {
+  // The disk is a pretend one (a test cannot operate the Save dialog or the browser's own question: see
+  // tests/e2e/fake-disk.js). What this shows is that the delivered file has the whole of it, and that at this window
+  // size and scaling the label and the notice sit where they should.
+  const problems = [];
+  page.on('pageerror', (err) => problems.push(`uncaught: ${err.message}`));
+  page.on('console', (msg) => { if (msg.type() === 'error') problems.push(`console.error: ${msg.text()}`); });
+  const disk = await installPretendDisk(page);
+  await openApp(page, appUrl);
+  const chip = page.locator('#story-file-chip');
+  const FILE = '/docs/Example scenario.solarsystem.json';
+
+  // first sight: one quiet label, no notice
+  await expect(chip).toHaveText('In this browser only');
+  await expect(page.locator('.story-notice')).toHaveCount(0);
+  const fits = () => page.evaluate(() => {
+    const bar = document.getElementById('topbar'), c = document.getElementById('story-file-chip').getBoundingClientRect();
+    return { overflow: bar.scrollWidth - bar.clientWidth, chipRight: c.right, actionsLeft: document.querySelector('#topbar .actions').getBoundingClientRect().left, searchWidth: document.getElementById('search').getBoundingClientRect().width };
+  });
+  let f = await fits();
+  expect(f.overflow).toBeLessThanOrEqual(0);
+
+  // Scenario, Save to a file…
+  disk.nextSave = FILE;
+  await page.locator('#scenario-menu-btn').click();
+  await page.locator('#scenario-menu [data-act="file-save"]').click();
+  await expect(chip).toHaveText(/^Example scenario\.solarsystem\.json · saved \d\d:\d\d$/);
+  expect(JSON.parse(disk.text(FILE)).version).toBe(1);
+  f = await fits();
+  expect(f.overflow, 'the top bar still fits with the file\'s name in it').toBeLessThanOrEqual(0);
+  expect(f.chipRight).toBeLessThanOrEqual(f.actionsLeft);
+  expect(f.searchWidth, 'the search box is still usable').toBeGreaterThan(120);
+
+  // close and open again: the browser's permission is gone, as in Edge
+  disk.newVisit();
+  await reloadApp(page, 4000);
+  const waiting = page.locator('.story-notice[data-notice="waiting"]');
+  await expect(waiting).toBeVisible();
+  await expect(chip).toHaveText('Example scenario.solarsystem.json · not saving yet');
+  const box = await waiting.boundingBox(), bar = await page.locator('#topbar').boundingBox();
+  expect(box.y, 'the notice is under the top bar').toBeGreaterThanOrEqual(bar.y + bar.height);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(1536);
+  await waiting.getByRole('button', { name: 'Keep saving to Example scenario.solarsystem.json' }).click();
+  await expect(waiting).toHaveCount(0);
+  await expect(chip).toContainText('· saved');
+
+  // and a change made now reaches the file
+  await page.locator('#scenario-name').click();
+  await page.locator('.scenario-name-input').fill('Carried on');
+  await page.locator('.scenario-name-input').press('Enter');
+  await expect.poll(() => JSON.parse(disk.text(FILE)).name).toBe('Carried on');
+  expect(problems).toEqual([]);
 });
