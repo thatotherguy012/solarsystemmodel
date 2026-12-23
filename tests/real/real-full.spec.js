@@ -275,6 +275,9 @@ test('the story file in the delivered edition: save to a file, close, open again
   page.on('console', (msg) => { if (msg.type() === 'error') problems.push(`console.error: ${msg.text()}`); });
   const disk = await installPretendDisk(page);
   await openApp(page, appUrl);
+  // A delivered edition built with --no-story-file has none of this (tests/e2e/no-story-file.spec.js checks that it
+  // has none): then there is nothing to try here.
+  test.skip(await page.evaluate(() => document.documentElement.dataset.storyFile === 'off'), 'this edition was built without the story file');
   const chip = page.locator('#story-file-chip'), line = page.locator('#story-line');
   const label = async () => {
     await page.waitForFunction(() => document.getElementById('story-file-chip')?.dataset.ready === '1');

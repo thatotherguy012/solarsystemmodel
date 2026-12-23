@@ -15,6 +15,7 @@ import {
   chooseFolder, listCopies, copyText, replaceStory, keepPresentStory, keepMineBeforeLoadingOther, keepThisTabInstead,
 } from '../sim/storyFile.js';
 import { exportScenario, readDamaged, releaseDamaged, storedText } from '../sim/scenario.js';
+import { STORY_FILE_ON } from '../sim/fileAccess.js';
 import { copiesFolderName, baseName, shortName, KEEP_DAYS, KEEP_BEFORE } from '../sim/storyRules.js';
 import { store } from '../sim/store.js';
 import { openModal, confirmModal, h } from './modal.js';
@@ -73,12 +74,17 @@ export function initStoryFileUi(app, stored) {
   chip.className = 'story-chip';
   chip.innerHTML = '<span class="story-chip-name"></span><span class="story-chip-state"></span>';
   slot.appendChild(chip);
-  document.getElementById('scenario-name')?.after(slot);
+  // A build without the story file (STORY_FILE_ON false) has no label for it and no menu items: nothing on the page
+  // leads to a file. What is wrong with the browser's own saving is still said, by the line below, which then stays.
+  document.documentElement.dataset.storyFile = STORY_FILE_ON ? 'on' : 'off';
+  if (STORY_FILE_ON) document.getElementById('scenario-name')?.after(slot);
+  else for (const act of ['file-save', 'file-open']) document.querySelector(`#scenario-menu [data-act="${act}"]`)?.remove();
   const chipName = chip.querySelector('.story-chip-name'), chipState = chip.querySelector('.story-chip-state');
 
   // ---------------------------------------------------------------- the slim line, in the row of notes under the toolbar
   const line = h('<div id="story-line" class="tip-strip story-line" role="alert" hidden><span class="story-line-text"></span><span class="tip-actions"><button class="pill-btn" data-f="act"></button><button class="icon-btn small" data-f="aside" title="Put this aside. The label at the top keeps saying how things stand." aria-label="Put this aside">✕</button></span></div>');
   (document.querySelector('.overlay-top') ?? document.body).appendChild(line);
+  if (!STORY_FILE_ON) line.querySelector('[data-f=aside]').hidden = true; // (no label to carry the state once the line is put aside)
   /** the trouble that was put aside (its id): the line comes back only for a different one */
   let aside = null;
 
@@ -282,6 +288,8 @@ export function initStoryFileUi(app, stored) {
     },
     /** Can this browser save straight to a file? (The import dialog words its advice by this.) */
     supported: () => storyFile.get().supported,
+    /** True in a build made without the story file (the dialogs then say nothing of files this build cannot reach). */
+    off: !STORY_FILE_ON,
     /** The story file's state as it is now (for the tests, which read it through window.__ssm.app.storyFile). */
     state: () => storyFile.get(),
   };
@@ -319,9 +327,9 @@ export function initStoryFileUi(app, stored) {
   // ---------------------------------------------------------------- another tab has the newer story
   function openBehind() {
     const body = h(`<div class="story-dialog">
-      <p><b>This story was saved from another tab or window after this one loaded it.</b> So that the newer story is not overwritten, this tab has stopped saving: neither the browser's copy nor your story file is written from here.</p>
+      <p><b>This story was saved from another tab or window after this one loaded it.</b> So that the newer story is not overwritten, this tab has stopped saving: ${STORY_FILE_ON ? 'neither the browser\'s copy nor your story file is' : 'the browser\'s copy is not'} written from here.</p>
       <p><b>Load the newer story</b> brings this tab up to date. What this tab has is kept among the earlier copies first.</p>
-      <p class="muted small">Work in one tab only. (An older copy of the tool open in another tab does not know this rule and can still overwrite the browser's copy; your story file is then not touched without a question.)</p>
+      <p class="muted small">Work in one tab only. (An older copy of the tool open in another tab does not know this rule and can still overwrite the browser's copy${STORY_FILE_ON ? '; your story file is then not touched without a question' : ''}.)</p>
     </div>`);
     const foot = h('<div class="btn-row"><button class="btn" data-a="close">Not now</button><span class="spacer"></span><button class="btn" data-a="mine" title="What the other tab saved is kept among the earlier copies first">Keep this tab\'s version instead</button><button class="btn primary" data-a="load">Load the newer story</button></div>');
     const m = openModal({ title: 'Another tab has saved this story', body, footer: foot, className: 'story-modal' });
@@ -465,7 +473,7 @@ export function initStoryFileUi(app, stored) {
         : s.supported
           ? `<p>Your story is kept <b>inside this browser only</b>. It is safe from day to day, but clearing the browser's data, or a full or damaged browser store, can take it away.</p>
              <p>Choose <b>Save to a file…</b> to keep it in a file of your own as well. Every change is then written to that file, and the file can be copied, backed up or taken to another computer.</p>`
-          : `<p>Your story is kept <b>inside this browser only</b>. This browser cannot write straight to a file of yours (Microsoft Edge and Google Chrome can). Use <b>Download a copy</b> regularly to keep a file you control; clearing this browser's data deletes the story.</p>`}
+          : `<p>Your story is kept <b>inside this browser only</b>. ${STORY_FILE_ON ? 'This browser cannot write straight to a file of yours (Microsoft Edge and Google Chrome can). ' : ''}Use <b>Download a copy</b> regularly to keep a file you control; clearing this browser's data deletes the story.</p>`}
       <p class="muted small">${s.folderName ? `Earlier copies of the story are kept in this browser and as files in “${esc(copiesFolderName(s.fileName))}”, beside the story file.` : s.copies ? `Earlier copies (one for each of the ${KEEP_DAYS} most recent days the story changed, and the ${KEEP_BEFORE} most recent copies made before a story was replaced) are kept inside this browser.` : 'This browser is not letting the tool keep earlier copies.'}</p>
     </div>`);
     const foot = h(`<div class="btn-row story-about-actions">

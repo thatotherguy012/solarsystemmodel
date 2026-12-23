@@ -51,7 +51,7 @@ export function openImport(app) {
       <button class="btn" data-a="new">New empty scenario…</button>
       <button class="btn" data-a="example">Load example scenario…</button>
     </div>
-    <p class="muted small">Your work is autosaved in this browser. ${app.storyFile?.supported() ? 'To keep it in a file of your own as well, use Scenario ▾, Save to a file…' : 'This browser cannot write to a file of yours: use Scenario ▾, Download a copy, to keep one.'}</p>
+    <p class="muted small">Your work is autosaved in this browser. ${app.storyFile?.supported() ? 'To keep it in a file of your own as well, use Scenario ▾, Save to a file…' : `${app.storyFile?.off ? 'Use' : 'This browser cannot write to a file of yours: use'} Scenario ▾, Download a copy, to keep ${app.storyFile?.off ? 'a file of your own as well' : 'one'}.`}</p>
   </div>`);
   const foot = h(`<div class="btn-row"><span class="spacer"></span><button class="btn" data-a="close">Close</button>
     <button class="btn" data-a="merge" disabled>Merge into current</button><button class="btn primary" data-a="replace" disabled>Replace current</button></div>`);

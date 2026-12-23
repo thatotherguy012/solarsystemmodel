@@ -9,6 +9,13 @@
 // Where the browser has no file functions (Firefox), `supported()` is false and nothing here is called.
 
 const hasWindow = typeof window !== 'undefined';
+/**
+ * False in a build made with `--no-story-file` (scripts/build-edition.mjs). Such a build cannot reach a file of the
+ * user's: `fileAccess` below then answers "not supported" to everything, whatever the browser can do and whatever a
+ * test supplies, so no file handle is read, asked for or written; the interface shows no menu item and no label for it
+ * (src/ui/storyFileUi.js). The story is kept in the browser, with its earlier copies, exactly as in every build.
+ */
+export const STORY_FILE_ON = import.meta.env?.VITE_STORY_FILE !== 'off';
 const TYPES = [{ description: 'Solar system story', accept: { 'application/json': ['.json'] } }];
 const cancelled = (err) => err?.name === 'AbortError';
 
@@ -90,7 +97,11 @@ function testDouble() {
 }
 
 /** The file functions in use: the browser's own, or a test's stand-in. */
-export const fileAccess = testDouble() ?? real;
+export const fileAccess = STORY_FILE_ON ? (testDouble() ?? real) : {
+  // every file function refuses; nothing above this file can get a handle out of it
+  ...Object.fromEntries(Object.keys(real).map((k) => [k, async () => { throw Object.assign(new Error('This build of the tool does not use files.'), { name: 'NotSupportedError' }); }])),
+  supported: () => false, folders: () => false, name: () => '',
+};
 
 // ---------------------------------------------------------------------------------------------- IndexedDB
 

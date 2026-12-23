@@ -21,7 +21,7 @@ import {
   storyIdentity, setStoryIdentity, currentStamp, getFileBase, setFileBase, behindOtherTab, storedText, noteOtherTabSaved, takeOverFromOtherTab,
 } from './scenario.js';
 import { migrateScenario } from './migrate.js';
-import { fileAccess, remembered, copyStore } from './fileAccess.js';
+import { fileAccess, remembered, copyStore, STORY_FILE_ON } from './fileAccess.js';
 import {
   contentKey, fingerprint, newStoryId, storyOf, sameStamp, judgeVersions, dayOf, dayCopyVerdict, planCopies, copiesFolderName, copyFileName,
   parseCopyFileName, failureKind,
@@ -708,7 +708,8 @@ export function stopUsingFile() {
     fileHandle = null; folderHandle = null; seen = null; wanted = null; landing = []; pendingSave = null;
     mirrored.clear();
     setFileBase(null);
-    await remembered.del('file'); await remembered.del('folder'); await remembered.del('synced');
+    // (a build without the story file never looks at what an earlier build remembered, and so never forgets it either)
+    if (STORY_FILE_ON) { await remembered.del('file'); await remembered.del('folder'); await remembered.del('synced'); }
     set({ fileName: null, folderName: null, status: 'none', busy: null, fileProblem: null, question: null, savedAt: null });
     return true;
   });

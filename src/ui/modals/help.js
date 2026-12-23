@@ -5,6 +5,7 @@ import { storyToolsHelpHtml } from '../storyTools.js';
 import { mapCreditsHtml } from '../mapCredits.js';
 import { getBody } from '../../sim/ephemeris.js';
 import { EDITION } from '../../edition.js';
+import { STORY_FILE_ON } from '../../sim/fileAccess.js';
 
 const EDITION_NOTE = EDITION === 'full'
   ? 'This is the <b>full edition</b>: real maps of the planets and larger moons load as you approach them (at most three of the largest are kept in memory at once). <b>View ▾ → Venus: radar surface</b> swaps the clouds of Venus, which is what an eye sees, for the surface as the Magellan radar mapped it.'
@@ -12,10 +13,12 @@ const EDITION_NOTE = EDITION === 'full'
 
 export function openHelp() {
   const fetched = (iso) => (iso ? iso.slice(0, 10) : 'unknown');
+  // In a build without the story file no menu item "Open a story file…" exists: Help does not name it either.
+  const said = (html) => (STORY_FILE_ON ? html : html.replaceAll('<b>Open a story file…</b>, ', ''));
   openModal({
     title: 'Help',
     wide: true,
-    body: `<div class="help">
+    body: said(`<div class="help">
       <section>
         <h3>Navigating</h3>
         <ul>
@@ -151,7 +154,12 @@ export function openHelp() {
       </section>
       <section>
         <h3>Saving, and where your story is kept</h3>
-        <p><b>Inside the browser, always.</b> Every change is saved in this browser within a few seconds. That copy belongs to this browser on this computer: clearing the browser's data, or a full or damaged browser store, can take it away. The small label beside the scenario's name says where the story is kept: <b>In this browser only</b>, or the name of your story file and when it was last saved.</p>
+        ${STORY_FILE_ON ? '' : `<p><b>Inside the browser.</b> Every change is saved in this browser within a few seconds. That copy belongs to this browser on this computer: clearing the browser's data, or a full or damaged browser store, can take it away. So keep a file of your own as well: <b>Scenario ▾ → Download a copy</b> gives you the story as it is now, and <b>Scenario ▾ → Import</b> loads such a file (merge or replace). Do that regularly, and whenever you have done work you would not want to lose.</p>
+        <p><b>Earlier copies.</b> The tool keeps your story as you left it on each of the 14 most recent days on which it changed, and a copy whenever a story is about to be replaced (the 20 most recently kept of those). <b>Scenario ▾ → Go back to an earlier copy…</b> lists them by date; opening one first keeps the present story as a copy too. They live inside the browser, like the story itself. A copy from before the positions of moons, asteroids and comets were corrected is a record: opened here, its trips are worked out again and it gives the new dates.</p>
+        <p><b>If saving fails</b> (the browser's storage is full) one line under the view's toolbar says so, and <b>What to do…</b> on that line gives the way out: download a copy. If the saved story cannot be read when the tool opens, it is not replaced by the example: the tool keeps the text, says what happened, and offers the earlier copies.</p>
+        <p><b>One tab at a time.</b> If the same story is saved from another tab, this tab stops saving, so as not to overwrite the newer story, says so, and offers to load it.</p>
+        <p class="muted small">The file is scenario format version 1: <code>{ version, name, savedAt, story, objects, events, view }</code> (see the README).</p>`}
+        ${!STORY_FILE_ON ? '' : `<p><b>Inside the browser, always.</b> Every change is saved in this browser within a few seconds. That copy belongs to this browser on this computer: clearing the browser's data, or a full or damaged browser store, can take it away. The small label beside the scenario's name says where the story is kept: <b>In this browser only</b>, or the name of your story file and when it was last saved.</p>
         <p><b>In a file of your own, if you choose one.</b> <b>Scenario ▾ → Save to a file…</b> asks where. From then on every change to the story is also written to that file (<code>&lt;name&gt;.solarsystem.json</code>). It is an ordinary file: copy it, back it up, keep it in a synced folder. While only the clock or the view moves it is rewritten at most once a minute.</p>
         <p><b>Each time you open the tool</b> the label reads <b>Keep saving to …</b>. Click it. The browser then asks “Allow this site to edit …?”: choose <b>Allow</b>. (In Microsoft Edge the highlighted button is the other one, “Don't Allow”.) Edge asks this every time the tool is opened from disk; if your browser does not ask, saving simply carries on. Until you allow it, your changes are kept in the browser, and the file is brought up to date the moment you do.</p>
         <p><b>The file is never overwritten on a guess.</b> The story carries a count of its versions, in the file and in the browser. The tool writes the file without asking only when the file holds exactly the version your story on screen grew out of. In every other case it asks which to use: the file was changed on another computer, this browser's copy fell behind or was put back by another tab, an older copy of the tool saved it, or what is on screen is only the example. The one that is not chosen is kept as a copy first, and if that copy cannot be made nothing is replaced. The example, and a different story, are never written into your story file.</p>
@@ -160,7 +168,7 @@ export function openHelp() {
         <p><b>Earlier copies.</b> The tool keeps your story as you left it on each of the 14 most recent days on which it changed, and a copy whenever a story is about to be replaced (the 20 most recently kept of those). <b>Scenario ▾ → Go back to an earlier copy…</b> lists them by date; opening one first keeps the present story as a copy too. They live inside the browser. Click the label, then <b>Keep the earlier copies in its folder too…</b>, to have them written as ordinary files beside the story file as well. A copy from before the positions of moons, asteroids and comets were corrected is a record: opened here, its trips are worked out again and it gives the new dates.</p>
         <p><b>If saving fails</b> (the browser's storage is full; the file is open in another program, read-only, gone, or the write does not finish; the browser was not allowed to write) the label says <b>NOT saved</b> and one line under the view's toolbar says why. <b>What to do…</b> on that line, or a click on the label, gives the ways out. The line can be put aside with its ✕; the label keeps saying how things stand. If the saved story cannot be read when the tool opens, it is not replaced by the example: the tool keeps the text, says what happened, and offers the earlier copies and your story file.</p>
         <p><b>One tab at a time.</b> If the same story is saved from another tab, this tab stops saving, so as not to overwrite the newer story, says so, and offers to load it. An older copy of the tool open in another tab does not know this rule and can still overwrite the browser's copy; your story file is then not touched without a question.</p>
-        <p><b>Other browsers.</b> Firefox cannot write straight to a file of yours: there the story is kept in the browser only, so use <b>Scenario ▾ → Download a copy</b> regularly. <b>Scenario ▾ → Import</b> loads such a file (merge or replace); the same menu starts a new or the example scenario. The file is scenario format version 1: <code>{ version, name, savedAt, story, objects, events, view }</code> (see the README).</p>
+        <p><b>Other browsers.</b> Firefox cannot write straight to a file of yours: there the story is kept in the browser only, so use <b>Scenario ▾ → Download a copy</b> regularly. <b>Scenario ▾ → Import</b> loads such a file (merge or replace); the same menu starts a new or the example scenario. The file is scenario format version 1: <code>{ version, name, savedAt, story, objects, events, view }</code> (see the README).</p>`}
       </section>
       <section>
         <h3>Data &amp; credits</h3>
@@ -173,6 +181,6 @@ export function openHelp() {
         <h3>Maps &amp; picture credits</h3>
         ${mapCreditsHtml((id) => getBody(id)?.name ?? id)}
       </section>
-    </div>`,
+    </div>`),
   });
 }

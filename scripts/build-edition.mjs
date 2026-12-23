@@ -2,6 +2,9 @@
 //
 //   node scripts/build-edition.mjs --edition light [--out standalone]
 //   node scripts/build-edition.mjs --edition full  [--out full-edition]
+//   ... --no-story-file   a build that cannot reach a file of the user's at all (see src/sim/fileAccess.js, STORY_FILE_ON):
+//                         no "Save to a file…", no "Open a story file…", no label for it, no remembered file looked at.
+//                         The story is kept in the browser, with its earlier copies, as in every build.
 //
 //   light  -> <out>/SolarSystem.html, nothing else: no images, opens by double-click.
 //   full   -> <out>/SolarSystem.html next to <out>/maps/ (which must already hold the packed maps and
@@ -23,6 +26,7 @@ const edition = arg('edition', 'light');
 if (!['light', 'full'].includes(edition)) { console.error('--edition must be light or full'); process.exit(2); }
 const outDir = resolve(ROOT, arg('out', edition === 'full' ? 'full-edition' : 'standalone'));
 const quiet = process.argv.includes('--quiet');
+const storyFile = !process.argv.includes('--no-story-file');
 
 let manifest = null;
 if (edition === 'full') {
@@ -42,6 +46,7 @@ await build({
   logLevel: quiet ? 'warn' : 'info',
   define: {
     'import.meta.env.VITE_EDITION': JSON.stringify(edition),
+    'import.meta.env.VITE_STORY_FILE': JSON.stringify(storyFile ? 'on' : 'off'),
     __SSM_MAP_MANIFEST__: JSON.stringify(manifest),
   },
   build: {
@@ -84,4 +89,7 @@ if (edition === 'light') {
   console.log(`full edition: ${outDir}  ${count} files, ${(total / MB).toFixed(1)} MB (limit 400 MB); largest ${biggest.name} ${(biggest.bytes / MB).toFixed(1)} MB (limit 40 MB); HTML ${(htmlBytes / MB).toFixed(2)} MB`);
   writeFileSync(join(outDir, 'SIZE.txt'), `files ${count}\ntotal bytes ${total}\nlargest ${biggest.name} ${biggest.bytes}\nhtml ${htmlBytes}\n`);
 }
+// Which kind of build this is, said plainly and last, so that one can never be taken for the other.
+console.log(storyFile ? 'story file: ON (Save to a file… and Open a story file… are in this build)'
+  : 'story file: OFF. This build cannot reach a file of the user\'s: no "Save to a file…", no "Open a story file…", no label for it. The story is kept in the browser only.');
 if (problems.length) { console.error(`SIZE LIMIT EXCEEDED: ${problems.join('; ')}`); process.exit(1); }
