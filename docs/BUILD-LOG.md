@@ -1426,7 +1426,7 @@ The scenario format is still version 1 and the marker still 3: nothing already c
 | `npm run test:numeric` | 250 unit tests pass, 0 fail (235 before) |
 | Click-through tests in Chrome, the three groups one after the other | 156 passed: 74 from the source files, 74 from disk, 8 on the full edition with test maps |
 | `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %, headless) | 11 passed (1.1 min), on a full edition built outside the project (`SSM_REAL_FILE`): the owner's `full-edition/` was left as it is |
-| The new and changed tests on the code of `93487ff` | 13 unit tests and 7 click-through tests fail there, as they should |
+| The new and changed tests on the code of `93487ff` | 14 unit tests and 7 click-through tests fail there, as they should |
 
 Looked at in headless Edge at 1536 x 730 and 125 %: the message after the first upgrade (from both older builds) and after a
 later one, and the inspector for Bennu and Apophis in Full. Not run: the click-through tests in Edge and Firefox.
