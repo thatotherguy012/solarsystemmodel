@@ -1661,6 +1661,11 @@ two faults, in the old tool and the new alike: deleting a station that a ship wa
 sent on a torch trip, froze the tool for 69 seconds and made every later opening take minutes; and a scenario file in
 which two ships chase each other never opened at all.
 
+**Revised the same day.** A fourth hostile review tested this work as first delivered (commit `e34e6c6`) and
+overturned four things in it: the rule for deleting, the softened pull inside the Sun, the limit on the work of one
+job, and the Undo button on a line. They are described as they now are in the next section, "Fourth hostile review".
+The rule for deleting below is the revised rule. The passages of this section that no longer hold are marked.
+
 ### The freeze: measured, then the cause
 
 Reproduced first, on the built light edition of `d668767`, opened from disk in headless Microsoft Edge at
@@ -1714,18 +1719,21 @@ overflow errors swallowed, still rising.
   that point on are the circle. This is exact: it refuses nothing that can be worked out. A shuttle that left a liner
   and is later fetched by it works; a convoy of eight, each chasing the one in front, works; twelve things docked
   one at the next work (the old count stopped at four).
-- Such objects are **set aside**: kept in the story and saved with it exactly as they are, marked ⚠ in the list,
+- Such objects are **set aside**: kept in the story and saved with it, marked ⚠ in the list,
   not drawn, and never worked out from or to. Nothing is placed at `[0, 0, 0]` for want of a place. The story says
   which objects and why when it is opened, and again only when another one becomes so.
 - A course (G, T, Set course…) or an edit in the form that would close a circle is refused with the reason, by
   trying it in a copy of the story first (`problemIfSaved`).
 
-**2. The integrator cannot spin.** Inside the Sun's radius the pull is that of the matter below, as it already was
+**2. The integrator cannot spin.** (The softened pull described in the next sentence was taken out again after the
+fourth review: it changed trips that had been worked out before. The stops on numbers that are not finite stayed.)
+Inside the Sun's radius the pull is that of the matter below, as it already was
 inside the planets: finite everywhere, zero at the centre. `integrate` stops at once, and says so (`failed`), when a
 position, a speed, a pull or an error estimate is not a finite number. Outside the Sun nothing changed: the baseline
 test and all eight validation scripts give the same numbers.
 
-**3. A limit on the work of one job.** 300,000 gravity evaluations, about a second (`JOB_WORK_LIMIT` in
+**3. A limit on the work of one job.** (Replaced after the fourth review: 300,000 was far below what honest trips
+need, and cut them off without a word. See the next section.) 300,000 gravity evaluations, about a second (`JOB_WORK_LIMIT` in
 `src/sim/trajectory.js`). Measured needs of honest trips: torch to Mars 3,566; torch at 0.01 g to Neptune 27,110;
 torch at 0.001 g to Neptune 141,746; a ballistic trip to Neptune 26,247; four years of drift at most 280,000 (its own
 step limit). Over the limit a torch leg keeps its solution without gravity, marked approximate, as it already does
@@ -1734,20 +1742,43 @@ of the machine. `thrustSetup` no longer swallows a stack overflow.
 
 ### The rule for deleting
 
-**Deleting a thing removes only that thing. Everything else stays where it was and goes where it was going, and
-nothing is left that refers to the deleted thing.** (`src/sim/dependants.js`; all three delete buttons ask the same
-question through `src/ui/deleteObject.js`.)
+**Deleting a thing removes only that thing, and nothing else moves: every other object is, at every date, where it
+was before the delete, to the precision of the arithmetic. Nothing is left that refers to the deleted thing.**
+(`src/sim/dependants.js`; all three delete buttons ask the same question through `src/ui/deleteObject.js`.)
+
+What stands in for the deleted thing is **its whole motion**, copied to wherever it was referred to: an orbit, a
+place on a world, a fixed point, or a whole trip with its stops and dates if the deleted thing was a ship. "Where
+Gateway Station was" therefore means where Gateway Station *would be* at that date. The copy is worked out by the
+very code that worked the object out (as an object of its own that is in no list), so the figures are the same to
+the last bit.
 
 | What depended on it | What becomes of it |
 |---|---|
-| Placed at it (docked, on it) | Takes over its motion, as a thing on its own: a ship docked at a station in orbit round Earth stays on that orbit. Exact at every date. |
-| A trip that starts from it, stops at it or ends at it | The stop keeps the deleted thing's own motion as its place (a `hold` stop, which may now stand anywhere in a route, with `was` = the deleted thing's name: "where Gateway Station was"). The dates, the path and the burns are the same. Exact. |
+| Placed at it (docked, on it) | Takes over its motion, whole, as a thing on its own. A ship docked at a station in orbit round Earth stays on that orbit; a ship riding a ship that has a trip takes over that trip. |
+| A trip that starts from it, stops at it or ends at it | The stop keeps the deleted thing's motion as its place (a `hold` stop, which may stand anywhere in a route, with `was` = the deleted thing's name: "where Gateway Station was"). Dates and path are unchanged, also during a stay and after arriving. |
+| Kept a fixed distance from it | Goes on keeping it, from the same place: its orbit gets `parent: null`, `parentMotion` (the deleted thing's motion) and `parentWas` (its name). |
 | A leg that was cut short on its way to it | The part already flown stays as it is (the planned destination is rewritten the same way). |
-| The deleted thing was itself under way | What rode it takes over its route. A trip to it ends at a snapshot of its position and speed at the moment of arrival (a `waypoint` stop with `was`): the arrival comes out within two seconds and the path within 2,000 km in the tests. From there the ship coasts. One that flew through it drifts on with its own speed, as before. A stay with it becomes two snapshots, at arrival and at departure, so the trip onwards is the same trip. |
+| A place kept earlier, whose own motion involved it | Rewritten inside, in the same way. |
+| The deleted thing was itself set aside | It has no place to hand on: what depended on it gets "no place (was X)" and stays set aside until it is edited. The question says exactly that. |
 
-Known and stated in the question: something that held a fixed distance from the deleted thing takes its place and
-loses the gap (kept only beside a fixed point in space); a ship that had joined a deleted moving ship no longer
-follows that ship's later course.
+The question says the same thing the same way in every case, and nothing in it is an exception: "is docked at it: it
+will stay on the same orbit round Earth, as a ship on its own", "has a trip that ends at it: the trip keeps its dates
+and uses the place where Bulldog would have been", "keeps a fixed distance from it: it will keep that distance from
+the place where Gateway Station would have been".
+
+A trip to a kept place is a trip like any other: in the form it is a stop like any other, and editing the trip solves
+its arrival again. The background job of such a trip is named after what its target does (where it is when the ship
+leaves and when it arrives), not after who the target is, so the answer already worked out before the delete goes on
+being used and the ship does not fall back to its rougher path for a moment.
+
+**When the deleted thing's own motion involves the deleted thing.** A gig leaves its hauler; the hauler later flies
+to the gig; a yawl flies to the hauler. Delete the gig: the hauler's last stop keeps the gig's course, which starts
+"from the hauler". Delete the hauler: a copy of her course that still said "from the hauler" would point at nothing.
+Such a copy is given a name (`keptId`, or `parentKeptId` in an orbit: `gone:` and a figure made from the object's id
+and motion), and inside itself it says that name where it said the object's id. A thing that was docked at her takes
+her course over with itself in her place. The story's context knows every named kept place in it
+(`ctx.kept`); a name that nothing in the story holds is a missing reference like any other. An id that begins with
+`gone:` is never an object of the story, and `referencedIds` does not list such names (`keptRefsOf` does).
 
 So that an older copy of the tool does something sensible with such a story (the owner's launcher still opens an
 earlier build, on purpose), a kept place also carries `x, y, z`: where it is at the stop's own date. This version
@@ -1775,9 +1806,10 @@ centre of the Sun.
 - **Typing.** In a text field Ctrl+Z is the browser's own. Everything typed during one visit to the notes box is
   one step; typed and taken back in the box, it leaves none. While a form is open Ctrl+Z belongs to the form; the
   list of events is the exception, because it redraws itself. While "View from here" is on, undo waits.
-- **The line after a change** ("Deleted Gateway Station · Undo", "Course set … · Undo") undoes exactly that step
-  if it is still the latest. For a course change with later changes after it, the button puts those ships' courses
-  back as a step of its own, which is what it did before. The line goes when its step has been undone.
+- **The line after a change** ("Deleted Gateway Station · Undo", "Course set … · Undo") undoes exactly that step,
+  and only while it is the latest: as soon as anything else is done the button is taken off the line (the words
+  stay their time) and Ctrl+Z is the way. (As first delivered, the button on a course change put those ships' courses
+  back although other things had changed since; it could write a ship back docked at a station deleted in between.)
 - **On screen:** two curved arrows in the top bar, before "+ Add", each saying in its tooltip what it will do. No
   new bar. `index.html` and `src/styles.css` are unchanged; the buttons and their few rules come from
   `src/ui/historyUi.js` and `src/styles-undo.css`.
@@ -1849,4 +1881,288 @@ Not run: the click-through tests in Edge and Firefox. Not done: a check by hand 
 works at this computer; everything here ran headless).
 
 **Size:** light edition 2,734,834 bytes (2,703,556 before; limit 3 MB). Full edition, as built in the scratch
+folder: 88 files, 203.2 MB.
+
+## Fourth hostile review: undo and safe deleting put right (2026-12-23)
+
+Two reviewers tested the work of the section above as it was first delivered (commit `e34e6c6`): one the machinery
+(findings R5-1 to R5-9), one what the owner sees and whether trips still give the same answers (F1 to F13). The
+history itself held up (the reviewer's own driver: 18 runs of 160 actions, about 2,300 steps and 400 deletes, no
+difference). What did not hold up is below, each with its cause and what happens now. Every finding was reproduced
+first with the reviewer's own script, then fixed, and is covered by a test that fails on `e34e6c6`.
+
+### What the fix guarantees
+
+1. **"Nothing else moves" is exactly true.** After a delete every other object is, at every date, where it was
+   before, to the precision of the arithmetic: while parked with the deleted thing, riding it, on the way to it,
+   staying with it and after arriving at it. What stands in for a deleted thing is its whole motion (the rule is in
+   the section above). No point, no straight line, no snapshot.
+2. **A trip to "where X was" behaves like a trip to X.** Editing it solves its arrival again.
+3. **No Undo out of order.** The Undo button on a line works only while its step is the latest; after that it is
+   gone from the line and Ctrl+Z is the way. Nothing is ever written back that refers to something not in the story.
+4. **No honest trip changes its answer.** Every trip the build before undo (`2a2d369`) had worked out comes out the
+   same, to the last bit.
+5. **Gravity is what it was** wherever it was a number. The simple two-body path never leaves its orbit.
+6. **Circles are found exactly.** A sound chase is accepted; a real circle is refused with the true reason.
+7. **Typing is never thrown away**, and the events list undoes only its own changes.
+8. **Set-aside objects are handled everywhere**: the question before deleting one, the camera, measuring, the
+   commands, the edit form, the message.
+
+### Each finding, its cause, and what happens now
+
+**R5-1 (and F10). Deleting a ship that was merely parked moved the ships staying with it by up to 81 million km,
+while the question said "nothing else moves".** Cause: the rule took anything that had a trip for a ship under way,
+and replaced a stop at it by a snapshot of one point (a stay by two points joined by a straight line); something
+that kept a fixed distance lost the gap, which the question admitted two lines below its own promise. Now: the
+stand-in is the deleted thing's whole motion, worked out as the object itself was. The reviewer's cases, his
+scripts `t1.mjs` and `t5.mjs`, give 0 km at every date measured; `tests/numeric/delete-rule.test.mjs` holds them
+(Lancer staying with the parked Bulldog; a ship that ended its trip at a ship parked at a station round Earth, and
+round Europa; a ship waiting aboard one; an escort 500 km off a station and off a ship under way), and the random
+test measures every other object at dozens of dates around every delete it makes.
+
+**R5-2. After a destination was deleted, editing that trip saved a wrong arrival date and the ship jumped 81 million
+km.** Cause: the kept stop was handed through the form untouched, with its old date. Now: a kept place is a stop
+like any other in the form ("Where Gateway was", arrival "solved from the drive"), and `resolveRoute` solves the
+trip against the stand-in. Moving the departure 40 days later is no longer refused.
+
+**R5-3 (and F1, F11). The Undo button on "Course set…" could leave the ship pointing at a deleted station**, and
+after a reload nothing could put it right. Cause: that button put the ship's old course back as a step of its own,
+whatever had happened since. Now: a line's button acts only while its step is the latest step of the history
+(`history.isLatest`), and is taken off the line the moment anything else is done, so no line offers what it cannot
+do; the words stay their time. Ctrl+Z steps back in order.
+
+**R5-4 (and F2, F3). The limit on work changed the arrival of gentle torch trips by weeks to more than a year, and
+lost long coasting trips, without a word.** Earth to Pluto at 0.0007 g arrived 229 days early; a 145-year coast to
+Eris lost its solution. Cause: the limit (300,000 evaluations of gravity) had been set from four measured trips, and
+was far below what honest trips need. Now: the limit is 100,000,000, a last net; the most an honest trip was
+measured to need is 3,282,411 (a 300-year coast from Earth to Neptune, the heaviest of the reviewer's 1,392 trips).
+Runs that cannot end are stopped by their causes instead (below). If the limit is ever reached, the ship says so in
+words on its inspector, in the Simple view too; nothing changes to another kind of solution silently.
+
+**R5-5. Some ordinary coasting trips put the ship billions of AU away.** Two causes. (a) The softened pull inside
+the Sun: with another pull there, the solver of a trip whose path passes through the Sun landed elsewhere or
+nowhere (2 of 228 ordinary departures failed; 41 of the second reviewer's 1,392 trips changed, torch arrivals by 25
+to 340 days). The Sun is a point mass again at every point where that is a number, to the last bit; at its exact
+centre the value is not a number, as it never was, and the integrator stops on that at once. (b) The simple
+two-body path itself (`propagateUniversal`), which the tool draws when the full solution is not there: on an orbit
+that all but falls into the Sun its Newton iteration ran away and the result was used as it stood (511 billion AU,
+or not a number; this is older than undo, and the build before only avoided it because its solver succeeded). Now,
+when the iteration has not settled and its answer is not within a millionth of the time asked for, the time along
+the orbit is found by halving an interval, which cannot fail. Wherever the iteration settles, or all but settles,
+its answer is used unchanged, to the bit.
+
+**R5-6. A sound chase was refused as "a circle"**, and an older story with one opened with both ships set aside.
+Hound is at the Moon; Fox flies past it; two hours later Hound gives chase. Cause: the solver of a torch trip tries
+arrival dates far later than the true one; at such a date the other ship is already chasing, its trip asks where
+the first ship is, and that is the trip in hand. The guard took the question for a trip that needs itself. Now such
+a question gets a provisional answer (the ship as if it had not yet left on that leg, which is where it really is
+before the leg begins), everything worked out on top of it is kept nowhere, and when the leg has its solution, only
+what the solution really rests on is asked once more. If that needs the leg itself, it is a circle; if not, the leg
+is sound. The same holds for a ship asked about after a leg still being worked out. All nine of the reviewer's
+chases are accepted and solved; a real circle (two trips that end at each other, started so that each waits for the
+other) is still refused, and the reason given is the fault itself, said once: "with this course, Bravo's trip ends
+at Alpha and Alpha's trip ends at Bravo, so each waits for the other".
+
+**R5-7 (and F4). In the events list Ctrl+Z threw away what was being typed, its lines were drawn behind the
+dialog, and it could undo something behind the list, unseen.** Now: while an event is being edited there, the key
+belongs to that edit. With nothing being edited, Ctrl+Z in the list takes back only changes to events made in that
+list since it was opened; when there is nothing more of its own it says "Nothing more to undo in this list. Close
+it to undo other changes." The short lines at the bottom of the window are shown inside whichever dialog is open
+(a dialog is drawn above everything else on the page), so "Deleted the event … · Undo" can be read and clicked.
+
+**R5-8. Deleting something already set aside asked a nonsensical question and could leave the other object worse.**
+Now the rule asks first whether the deleted thing has a place to hand on (it works its trip out for that, if that
+had not been done yet). If it has none, what depended on it gets "no place (was X)" and stays set aside, and the
+question says exactly that. Nothing is placed at itself; nothing is left pointing at the deleted object.
+
+**R5-9 (and F5). Selecting, following or measuring from a set-aside object used the centre of the Sun.** Now:
+selecting one never changes what the camera follows; a followed object that becomes set aside is let go of from
+where the camera is; the view is never placed at a thing that has no place; Follow, Measure, Plan and "View from
+here" are not offered for it; Go to, Intercept, Cut engines and Set course… are greyed, in the inspector and in the
+command bar, with the reason on hover; the G and T keys say the reason.
+
+**F6. The advice "edit it and choose where it is" led to a form that said something false.** The form now opens on
+what is wrong: the section with the motion and the stops open, a line at the top with the reason, the list where
+its place was chosen showing nothing as chosen (it showed the first entry, "Olympus Base", where the ship had never
+been), and words under it: "It was at something that is no longer in the story. Choose where it is now." A stop
+that has lost its place says "This stop was Gateway Station, which is no longer in the story. Choose another place
+for it, or remove the stop." (the name when it is known). No internal code is shown anywhere.
+
+**F7.** When another message is up, the message about what is set aside waits for it to close and then appears in
+full. **F8.** After a slider, a tick box or a drop-down, Ctrl+Z works. **F9.** When anything depends on what is
+being deleted, the question starts on Cancel and Enter does not delete. **F13.** In the message each name is said
+once; a step that renames says both names ("rename Kestrel to Mercy Killing"); making an event and giving it its
+title is one step.
+
+**F12. Undo could move the camera and the selection.** Now undo and redo never make the view jump. When the thing
+that is followed goes (deleted, or taken away by an undo), the camera stays exactly where it is: the Sun is followed
+from there. When an undo brings back the thing that was followed, selected or measured to when it went, it is
+followed, selected and measured to again, provided the view is still as that step left it (he has not chosen
+something else since). The history keeps, with each step, what the step took from the view, and gives it back when
+the step goes the other way (`src/sim/history.js`); the camera's own place is never stored.
+
+**Decision 11. A path that passes through the Sun or a world says so.** 41 of the 1,392 trips pass through the
+inside of the Sun (the tool treats the Sun and the worlds as points). Their dates stay what they were. What is new:
+the leg carries a plain line on the inspector (Simple and Full, both looks) and in the route form: "⚠ This path
+passes through the Sun. The tool works the trip out as if nothing were in the way, so the dates stand. To go round,
+leave on another date or change the drive." The check (`legPassesThrough` in `src/sim/legPhysics.js`) looks at the
+Sun, the planets, the dwarf planets and their moons where the path comes near, and at a small body only when the
+leg starts or ends in its neighbourhood. A world the leg starts or ends at, or within two of its radii, is not
+named: the tool does not work out the climb from a surface or out of a low orbit, and a ship leaving a base for the
+far side of its world would otherwise say this every time. (That is a decision of this work, not the reviewers'.)
+
+### What stops a run that cannot end, now that the low limit is gone
+
+- **A number that is not finite** stops the integrator at once (as before).
+- **Steps refused, or forced, without end** stop it too (`MAX_REFUSALS`, `MAX_FORCED` in `src/astro/nbody.js`):
+  neither can happen while the numbers are finite and the ship is getting anywhere.
+- **A trial trip twenty times as long as the trip is not worked out** (`longestTrial` in `src/astro/maneuver.js`).
+  When the search for a torch trip's solution goes wrong, its next guess can be a trip a thousand years long, and
+  working that out cost 400,000 steps to learn that it is no better. Such a guess is refused unworked, exactly as a
+  guess with a worse result always was. Solved trips take at most two and a half times as long under gravity as
+  without it (542 solved torch trips), so this touches none of them.
+- **A ship caught by a world.** Found by the random test as soon as the low limit was gone: two edits took 35 and
+  55 seconds. A ship that leaves from another ship, itself parked at a planet with a trip of its own, starts at that
+  planet's very centre with the planet's whole pull on it (the planet is not known as its departure world). At 0.3 g
+  it cannot climb away from Earth; it swings to and fro through the planet for ever, and every trial of the solver
+  cost thousands of steps. This is older than undo: the build of `2a2d369` had not finished the same trip after 150
+  million evaluations and nearly three minutes. Now a ship that has been within one world's reach (its sphere of
+  influence; not its own departure or arrival world) for 50,000 evaluations in a row, or for 3 million over the
+  whole job when it started inside that world, is caught: the job says the trip could not be worked out under
+  gravity, which is what it came to before, and the ship flies its solution without gravity. The two cases take 40
+  to 85 ms. The pull itself is not changed by a bit. (Not done, and listed as a follow-up: treating that planet as
+  the ship's departure world, which would let such a trip be solved under gravity. It would also change, slightly,
+  trips of ships with stronger engines that the build before did solve, so it needs the owner's word.)
+
+### Trips: the same answers as before undo
+
+The second reviewer's `jobs.mjs` works out 1,392 trips (torch from 0.3 g down to 0.0003 g to eight destinations, as
+rendezvous and as intercept; coasting trips between seventeen pairs of worlds, the duration chosen by the tool and
+set from 1 to 300 years; from four years: 1950, 2026, 2187, 2290). Run against the build of `2a2d369` and against
+this one, all figures compared as text (duration, arrival, solved or not and why, miss at the end, iterations,
+steps, the ship's position half way, delta-v or departure velocity):
+
+| | Trips | The same as the build before undo |
+|---|---|---|
+| The reviewed commit `e34e6c6` (the reviewer's figures) | 1,392 | 1,309; of the 83 that differed and had been solved before: 37 lost to the limit, 41 through the Sun, 2 solved differently, 3 in rounding |
+| This build | 1,392 | **1,392** (the build before had solved 1,037 of them; all 1,037 are identical) |
+
+`tests/numeric/trip-table.test.mjs` holds all 83 of those trips and a sample of 61 others to a table made from
+`2a2d369` (`tests/fixtures/trips-2a2d369.json`, made by `scripts/make-trip-table.mjs` with the same function the
+test uses, `tests/lib/trip-job.mjs`; the table agrees row for row with the reviewer's own record of the old build).
+
+### What running the reviewers' scripts again found, after the fixes above
+
+All of the first reviewer's scripts and most of the second's were run again, headless, against this work (the Node
+scripts against the source, the browser scripts against a light and a full build). They confirmed the findings above
+as fixed, and found four things still wrong, which were then put right:
+
+- **Two ships whose courses involve each other, deleted one after the other, left a third pointing at nothing**
+  (6 of 384 deletes of the reviewer's random driver; the question had promised the third ship its place). The copy
+  of the second ship's course still named that ship. Such a copy now carries a name and says that name instead (the
+  rule above, "When the deleted thing's own motion involves the deleted thing"). The random driver then gives, over
+  60 seeds, 7,588 steps and 1,340 deletes: no failure line, nothing moved, nothing set aside.
+- **One trip came out differently after a delete** (72 seconds at arrival; 16.7 million km a year on, the ship
+  drifting by then). Not the delete: any change to the story did it. A ship's place at a date is remembered, and
+  what was remembered was not dropped at once when the worked-out answer of a trip arrived (the page dropped it a
+  frame later). A chaser's trip set up in between took its target's place at the chaser's own departure date from
+  before that answer, and was worked out as a slightly different trip, until the next change to the story. Places
+  remembered are now dropped the moment any trip's answer arrives (`jdCache` in `src/sim/custom.js`).
+- **A kept stop handed to the route solver as it is stored** (the reviewer's `t4.mjs`; the form no longer does this)
+  kept its old date. The solver now treats it as the stop it is and solves its arrival again.
+- **The store itself would still write a course that referred to something not in the story**, if handed one
+  (`setMotions`). It leaves such a course out now, whoever hands it in.
+
+Also changed after the rerun: while a dialog is open, the short lines are shown at the top of the window, clear of
+the dialog's own buttons (one lay across the two buttons of the set-aside message).
+
+What the rerun showed and is left as it is, each for its reason:
+
+- **A story that the reviewed commit had already saved with a stale arrival date** (the reviewer's `u2b.mjs`) still
+  shows the jump at that date until the trip is edited, which now solves it again. Only stories saved by `e34e6c6`
+  after that particular edit hold such a date; the owner's launcher never ran that build.
+- **In the events list, Ctrl+Z pressed with the keyboard outside the boxes takes back the last thing typed in a
+  box** of the event being edited. That is the browser's own undo of typing, as in every text box and every form;
+  its own redo (Ctrl+Y) brings the text back, and nothing in the story moves.
+- **The line "This path passes through the Sun" appears when the trip has been worked out under gravity**, which
+  for a gentle trip in a story just opened can take some seconds (the work is done in the background, one trip at
+  a time). Until then the leg says "Refining…", as it always did.
+- One value of the second reviewer's 74,070 differs from the build before undo: a torch leg that the solver could
+  not refine now says why (`refineFailure`: "shooting did not converge") where the older build had no such field.
+  Its dates and figures are the same.
+
+### Changes to the files shared with the story-file work
+
+One line in this round, in `src/sim/scenario.js`, `remapRefs`: `if (m.parentMotion) m.parentMotion =
+remapRefs(m.parentMotion, map);` (when an import is merged and ids are changed, the motion kept for something that
+held a fixed distance from a deleted object is remapped like every other motion). As delivered in `e34e6c6` and
+unchanged since: `src/sim/scenario.js`: (1) `history` added to
+the import from `./store.js`; (2) in `remapRefs`, the kept motion of a cut leg's planned destination is remapped
+when an import is merged; (3) `history.clear();` at the end of the replace branch of `applyScenario`, with its
+two-line comment. `src/ui/modals/importExport.js`: (1) `history` imported; (2 to 4) the lines after New, Example
+and an Import that replaces say where the story from before is; (5) a merge is wrapped in one named step. The five
+story-file files were not touched. Fields this version does not know are dropped when a story is loaded
+(`validateScenario`; the story-file work is carrying them through); the sentence about set-aside objects no longer
+says "exactly as they are".
+
+### What was looked at
+
+A full edition built in a scratch folder outside the project (`full-edition/` was not touched), opened from disk in
+headless Edge on the GTX 1080 at 1536 x 730 and 125 %, and pictures taken and looked at: first sight (the two arrows
+sit before "+ Add", greyed); Gateway Station followed and deleted (the question; then the camera still by Earth
+where the station was, 105,410 km out, "Sun · Re-centre on the Sun" in the bar, and the line "Deleted Gateway Station"
+with its Undo button); Undo on the line (the station back, followed and selected again); the events list with a
+deleted event (its line and Undo button at the top of the window, above the list); a ship docked at something that
+is not in the story (the message; the inspector with Go to, Intercept, Cut engines and Set course… greyed; the form
+open on "Starting location" with nothing shown as chosen and the words "It was at something that is no longer in the
+story. Choose where it is now."); Zephyr at 0.002 g from Earth to Uranus (arrives 2188-03-06 as in the build before
+undo, with "This path passes through the Sun…" under its trip in the Simple inspector). No error in the console.
+
+### Tests (copied from the runs, on the code as committed)
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0: eight scripts, all "ALL ... PASSED" |
+| `npm run test:numeric` | 412 unit tests pass, 0 fail, 73 s (388 at `e34e6c6`). `history.test.mjs` 22, `delete-rule.test.mjs` 13, `set-aside.test.mjs` 20, `trip-table.test.mjs` 7 (new), `undo-random.test.mjs` 41 |
+| The randomised test with 200 seeds (`SSM_SEEDS=200`) | 201 pass, 0 fail (4 min 18 s) |
+| Click-through tests in Chrome, the three groups one after the other | 243 passed: 117 from the source files, 117 from disk, 9 on the full edition with test maps (106, 106 and 9 at `e34e6c6`; `tests/e2e/undo-round4.spec.js` adds 11 to each of the first two) |
+| `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %, headless) | 13 passed (1.4 min), on a full edition built outside the project |
+| The reviewer's 1,392 trips against the build of `2a2d369` | 1,392 identical (run again after the last change to the source) |
+| The same tests on the reviewed commit `e34e6c6` | unit: of the 288 tests run there with these test files, 81 fail (every test named for a finding, every seed of the grown random test, every group of the trip table); browser: all 11 tests of `undo-round4.spec.js` fail against that commit's light edition |
+
+**The randomised test as it now is** (`tests/numeric/undo-random.test.mjs`). From a rich story (the example; ships
+docked at a station and at a ship under way; chasers; a leg cut short; a ship docked at a ship that is parked at a
+station round a moon; a gig, its hauler and a yawl whose courses involve one another; hidden objects; a field this
+version does not know) each seed makes 70 edits, every fourth seed 160, through the same actions the screen uses.
+Between the edits it undoes and redoes in bursts, and after each one the saved text must be exactly the text of
+that point; a new edit after an undo drops what could have been redone; the long runs fill the history (100 steps),
+and each new step then pushes the oldest out. **Around every delete the place of every other object is measured at
+some thirty dates** (spread over years, and the very dates at which anything concerned arrives or leaves, and just
+around them), before and after: nothing may have moved by a millimetre; in four deletes out of ten the delete is
+undone and redone on the spot and the places measured again; in the first three seeds every trip concerned is also
+worked out in full on both sides. Each seed works out two honest trips of the table made with the build before undo
+and compares every figure. At the end everything is undone to the letter and redone to the letter. After every
+step nothing may refer to an object that is not in the story, every named kept place must be there, and nothing may
+be set aside.
+
+**The reviewers' scripts on this work.** First reviewer, Node (run again after the last change): `t1`, `t5` every
+line "moved 0.000e+0 km" and "0 / 0 / 0", "undo exact true" (before: up to 218,793,195 km); `t2` 9 of 9 chases
+accepted, the chase story opens with nothing set aside (before: 5 refused); `t3` true questions, nothing dangling,
+and the store refuses the stale course; `t4`, `t4b` the stored arrival is the flown one (before: three days apart,
+a jump of 81,190,821 km); `t6`, `t7` 228 departures, 0 bad, 0 blown up (before: 2 and 1); `t8`, `t9` 195 gentle
+torch trips, 195 identical to the build before undo (before: 184; 29 cut off by the limit); `t10` unchanged;
+`phys`/`cmp` 547 of 550 identical (before: 517), the three others being coasts that neither build can target and
+whose older simple path had points at 10^12 AU and beyond; `rnd` (60 seeds, 7,588 steps, 1,340 deletes) no failure
+line and nothing moved. First reviewer, browser, and the second reviewer's scripts (`ev`, `t1` to `t7`, `t9`, `t10`,
+`t5b`, `both`, `both2`, `cu`, `ab`, `state`, `ui`), on a light and a full build: each finding seen fixed, with the
+four exceptions and the four things left as they are that are set out above; no console error from the new builds.
+These browser scripts were run before the last four fixes (named kept places, the place remembered for a date, the
+stored kept stop, the store's refusal) and the move of the lines to the top of the window; the tool's own 243
+click-through tests and the 13 on the real edition were run after them.
+
+Not run: the click-through tests in Edge and Firefox; the second reviewer's `br`, `globe`, `time`, `t8`, `solo`,
+`solo2`. Not done: a check by hand in a visible window (the owner works at this computer; everything here ran
+headless).
+
+**Size:** light edition 2,754,422 bytes (2,734,834 at `e34e6c6`; limit 3 MB). Full edition, as built in the scratch
 folder: 88 files, 203.2 MB.
