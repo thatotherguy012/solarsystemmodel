@@ -6,7 +6,7 @@ import { vlen, vsub } from '../astro/vec3.js';
 import { formatJd } from '../astro/time.js';
 import { getBody, allBodies, hasBody } from './ephemeris.js';
 import {
-  positionOf, velocityOf, existsAt, nameOf, routePhase, legData, stopFrameBody, orbitMotionElements, terminalDrift, legSpec, isSetAside,
+  positionOf, velocityOf, existsAt, nameOf, routePhase, legData, stopFrameBody, orbitMotionElements, terminalDrift, legSpec, isSetAside, parentName,
 } from './custom.js';
 import { computeMilestones, stopName, legFlipJd } from './milestones.js';
 import { thrustSummary } from './legPhysics.js';
@@ -138,10 +138,10 @@ export function objectStatus(obj, jd, ctx, speedUnit = 'kms') {
         parts.push(`period ${P < 1 ? `${(P * 24).toFixed(2)} h` : `${P.toFixed(2)} d`}`);
       }
       if (parts.length) extra = ` (${parts.join(', ')})`;
-      return `In orbit around ${nameOf(m.parent, ctx)}${extra}`;
+      return `In orbit around ${parentName(m, ctx)}${extra}`;
     }
     case 'colocated': {
-      const p = nameOf(m.parent, ctx);
+      const p = parentName(m, ctx);
       const label = (m.label || '').trim();
       if (/^surface$/i.test(label)) return `On the surface of ${p}`;
       if (label) return `${label}, at ${p}`;

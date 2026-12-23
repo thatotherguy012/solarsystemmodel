@@ -174,6 +174,7 @@ function remapRefs(motion, map) {
   const m = structuredClone(motion);
   const r = (id) => (id != null && map.has(id) ? map.get(id) : id);
   if (m.kind === 'orbit' || m.kind === 'colocated') m.parent = r(m.parent);
+  if (m.parentMotion) m.parentMotion = remapRefs(m.parentMotion, map); // (the place kept for something that held a fixed distance)
   if (m.kind === 'route') {
     m.stops = m.stops.map((s) => {
       const out = { ...s, ref: r(s.ref) };

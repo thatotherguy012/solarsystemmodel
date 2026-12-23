@@ -387,9 +387,18 @@ export function perturberIdFor(ref, lookupCustom = null, depth = 0) {
   if (PERTURBER_IDS.has(ref)) return ref;
   const b = bodies.get(ref);
   if (b) return b.type === 'moon' && PERTURBER_IDS.has(b.parent) ? b.parent : null;
-  const m = lookupCustom?.(ref)?.motion;
+  return perturberOfMotion(lookupCustom?.(ref)?.motion, lookupCustom, depth);
+}
+/**
+ * The same for a motion. Something placed at the kept motion of a deleted object (`parentMotion`, src/sim/custom.js)
+ * follows that motion as it followed the object: one more step in the chain.
+ */
+function perturberOfMotion(m, lookupCustom, depth) {
   if (!m) return null;
-  if (m.kind === 'orbit' || m.kind === 'colocated') return perturberIdFor(m.parent, lookupCustom, depth + 1);
+  if (m.kind === 'orbit' || m.kind === 'colocated') {
+    if (m.parent || !m.parentMotion) return perturberIdFor(m.parent, lookupCustom, depth + 1);
+    return depth + 1 > 4 ? null : perturberOfMotion(m.parentMotion, lookupCustom, depth + 1);
+  }
   if (m.kind === 'lagrange') return perturberIdFor(m.primary === 'sun' ? m.secondary : m.primary, lookupCustom, depth + 1);
   return null;
 }

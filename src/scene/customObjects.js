@@ -1,7 +1,7 @@
 // Custom objects: fixed-screen-size markers, labels with type glyphs, orbit ellipses and route paths. §6.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { existsAt, positionOf, customPath, orbitMotionElements, referencedIds, routeAnchor, isFlybyStop, legSpec, pathSignature, TYPE_GLYPHS, isSetAside } from '../sim/custom.js';
+import { existsAt, positionOf, customPath, orbitMotionElements, referencedIds, routeAnchor, isFlybyStop, legSpec, pathSignature, TYPE_GLYPHS, isSetAside, parentPosition } from '../sim/custom.js';
 import { sampleOrbit, getBody } from '../sim/ephemeris.js';
 import { surfacePoint } from '../sim/observer.js';
 import { makeDynamicLine, setLinePoints, ringTexture } from './util.js';
@@ -291,7 +291,7 @@ export function createCustomObjects(scene, opts = {}) {
             setLinePoints(e.orbitLine, sampleOrbit(el, mu, jd, 360).points);
             e.orbitBuilt = { jd };
           }
-          const pp = positionOf(m.parent, jd, ctx) ?? [0, 0, 0];
+          const pp = parentPosition(m, jd, ctx) ?? [0, 0, 0]; // (also when it circles the kept place of a deleted object)
           e.orbitLine.position.set(pp[0] - F[0], pp[1] - F[1], pp[2] - F[2]);
           e.orbitLine.material.opacity = o.id === selection ? 0.95 : 0.6;
         }

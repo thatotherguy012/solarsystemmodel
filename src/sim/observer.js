@@ -27,7 +27,7 @@ import { surfaceOf } from '../data/surfaces.js';
 import { getBody, getState, getStateUncached, getBodyFrame, getMu, getPerturbers } from './ephemeris.js';
 import {
   customState, routePhase, legData, legState, legSolution, legNbody, legThrustRefined, driftResult, driftState,
-  terminalDrift, stopStateOf, stopFrameBody, stopFrameBodyOf, isWaypoint, isHold, isFlybyStop, existsAt, nameOf, MAX_DEPTH,
+  terminalDrift, stopStateOf, stopFrameBody, stopFrameBodyOf, isWaypoint, isHold, isFlybyStop, existsAt, nameOf, MAX_DEPTH, isKeptPlace, standInOf,
 } from './custom.js';
 import { stopGravity, defaultParkAltKm } from './legPhysics.js';
 
@@ -558,6 +558,10 @@ function stopObserver(obj, stop, jd, ctx, st, depth) {
     const other = ctx.byId.get(stop.ref);
     if (!other) return fail('missing', `${name}: the stop it is waiting at (${stop.ref}) is missing`);
     return relabel(objectObserver(other, jd, ctx, st, depth + 1), name, id, 'docked at');
+  }
+  if (isKeptPlace(stop)) {
+    // the place of something deleted since: stood at exactly as that thing was stood at
+    return relabel(objectObserver(standInOf(stop.motion, stop.was), jd, ctx, st, depth + 1), name, id, 'at');
   }
   if (isHold(stop)) {
     if (!stop.motion) return fail('missing', `${name}: its starting place was not recorded`);

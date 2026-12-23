@@ -4,7 +4,7 @@ import { vlen } from '../astro/vec3.js';
 import { formatJd } from '../astro/time.js';
 import { getBody } from '../sim/ephemeris.js';
 import {
-  nameOf, nameOfStop, routePhase, legData, terminalDrift, velocityOf, existsAt, isWaypoint, isHold, legSpec, problemOf,
+  nameOf, nameOfStop, routePhase, legData, terminalDrift, velocityOf, existsAt, isWaypoint, isHold, legSpec, problemOf, parentName, isKeptPlace,
 } from '../sim/custom.js';
 import { thrustSummary } from '../sim/legPhysics.js';
 import { fmtKmS, fmtDuration } from './format.js';
@@ -19,9 +19,9 @@ const inText = (jd, now) => (jd >= now ? `in ${fmtDuration(jd - now)}` : `${fmtD
 /** Status of a non-route motion. */
 function motionText(m, ctx) {
   switch (m?.kind) {
-    case 'orbit': return getBody(m.parent) ? `In orbit around ${nameOf(m.parent, ctx)}` : `Holding formation with ${nameOf(m.parent, ctx)}`;
+    case 'orbit': return getBody(m.parent) ? `In orbit around ${nameOf(m.parent, ctx)}` : `Holding formation with ${parentName(m, ctx)}`;
     case 'colocated': {
-      const at = nameOf(m.parent, ctx);
+      const at = parentName(m, ctx);
       if (m.label === 'Surface') return `On the surface of ${at}`;
       if (m.label === 'Docked') return `Docked at ${at}`;
       if (m.label === 'In orbit (unspecified)') return `In orbit around ${at}`;
@@ -36,7 +36,7 @@ function motionText(m, ctx) {
 
 function stopText(stop, ctx) {
   if (stop.ref) return `Parked at ${nameOf(stop.ref, ctx)}`;
-  if (stop.was && isWaypoint(stop)) return `Where ${stop.was} was`;
+  if (stop.was && (isWaypoint(stop) || isKeptPlace(stop))) return `Parked ${nameOfStop(stop, ctx)}`; // "Parked where Bulldog was"
   if (isHold(stop)) return motionText(stop.motion, ctx);
   if (isWaypoint(stop)) return 'Holding at a course-change point';
   return 'Holding position in space';
@@ -112,7 +112,7 @@ export function tripFacts(o, jd, ctx) {
   else if ((ph.kind === 'before' || ph.kind === 'parked') && ph.stop < m.stops.length - 1 && m.stops[ph.stop].departJd != null) i = ph.stop;
   if (i == null) return null;
   const leg = legData(o, i, ctx);
-  const out = { to: nameOfStop(leg.toStop, ctx), profile: leg.profile, departJd: leg.t0, arriveJd: leg.t1, mode: leg.mode };
+  const out = { to: nameOfStop(leg.toStop, ctx), profile: leg.profile, departJd: leg.t0, arriveJd: leg.t1, mode: leg.mode, leg };
   if (leg.profile === 'thrust') {
     const t = thrustSummary(leg);
     if (t && !t.failed) Object.assign(out, { arriveJd: t.arriveJd, peak: t.peakSpeed, dv: t.deltaV, closing: t.closingSpeed, accelG: t.accelG });
