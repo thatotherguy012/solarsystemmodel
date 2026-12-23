@@ -63,6 +63,8 @@ function shift(model, jd, days) {
  *   missed?: { year: number, days: number },     that return, and how many days off the orbit is at the Sun
  *   jets?: { year: number, days: number },       a comet too far ahead for a figure to tell all: as far back in time,
  *                                                JPL's orbit missed this return by so many days
+ *   unstated?: { returned: boolean },             a comet for which JPL states no uncertainty, on a date after its last
+ *                                                observed return; returned: it has passed the Sun again since then
  *   arc?: [number, number],                      a comet: the years of observations behind JPL's present orbit
  * }} null for the Sun and for anything that is not a natural body
  */
@@ -99,6 +101,11 @@ export function positionAccuracy(id, jd) {
       out.because = past && past.days >= stated ? 'return' : 'jpl';
       if (out.because === 'return') out.missed = { year: past.year, days: d.missed[past.year] };
     }
+  }
+  // JPL states no uncertainty (Halley): said for every date after the last return that was observed
+  if (d.sigma === null && d.returns && !past && jd > d.returns.at(-1)[0]) {
+    const last = Math.max(...Object.keys(d.missed).map(Number)), period = (2 * Math.PI) / smallBodyEllipse(model, jd).n;
+    out.unstated = { returned: jd > civilToJd(last, 7, 1) + 0.95 * period };
   }
   // a comet ahead of its last observed return: how did the same orbit do as many years before its observations began?
   if (d.arc && d.returns && !past && jd > d.returns.at(-1)[0]) {

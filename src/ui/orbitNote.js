@@ -25,7 +25,7 @@ export function orbitModelLine(b) {
   const text = `follows NASA JPL, ${ORBIT_YEARS[0]}–${ORBIT_YEARS[1]}`;
   // "at most ... off" only where that is all there is to say: this app's own distance from JPL's orbit means little
   // where JPL is itself unsure of the orbit, and it must not stand below a "Position:" line that says otherwise
-  if (!d) return { text, extra: `at most ${roundUp(b.fit.worstDeg)}° off, seen from the Sun` };
+  if (!d) return { text, extra: `at most ${roundUp(b.fit.worstDeg)}° off in those years, seen from the Sun` };
   if (d.arc) return { text, extra: `the orbit JPL worked out from observations of ${d.arc[0]} to ${d.arc[1]}; how far to trust it is in the line “Position:”` };
   if (sure && (sure[0] || sure[1])) return { text, extra: `JPL itself is sure of it only ${sureWhen(sure)}` };
   return { text, extra: 'how far to trust it is in the line “Position:”' };
@@ -44,7 +44,7 @@ export function roundUp(x) {
 const kmText = (km) => { const n = roundUp(km); return n >= 1e6 ? `${Number((n / 1e6).toPrecision(3)).toLocaleString('en-US')} million km` : `${n.toLocaleString('en-US')} km`; };
 const figure = (a) => `${roundUp(a.deg)}° (${kmText(a.km)})`;
 /** "5 days", "a day", "15 hours" */
-const daysText = (n) => (n < 0.75 ? `${Math.max(1, Math.round(n * 24))} hours` : Math.round(n) === 1 ? 'a day' : `${Math.round(n)} days`);
+const daysText = (n) => (n < 0.75 ? (Math.round(n * 24) <= 1 ? 'an hour' : `${Math.round(n * 24)} hours`) : Math.round(n) === 1 ? 'a day' : `${Math.round(n)} days`);
 
 /** Worse than this (degrees), the note becomes a warning. */
 export const WARN_DEG = 1;
@@ -78,6 +78,12 @@ export function positionNote(id, jd) {
     return { warn: true, tip, text: `Position: could be about ${figure(a)} out on this date${a.around === 'sun' ? '' : `, seen from ${from}`}.${why}` };
   }
   if (a.jets) return { warn: true, tip, text: `Position: this comet could be days early or late on this date. Its own jets of gas push it a little at every return, and nobody can foresee by how much. Followed back in time instead, NASA JPL's orbit misses the comet's real return in ${a.jets.year} by ${daysText(a.jets.days)}.` };
+  if (a.unstated) {
+    // JPL says nothing of how certain this orbit is. Up to the next return that is worth a word; after it, a warning.
+    return a.unstated.returned
+      ? { warn: true, tip, text: `Position: follows NASA JPL's orbit to within about ${figure(a)}, but JPL gives no figure for how certain that orbit is, and the observations behind it end in ${a.arc[1]}. By this date the comet's own jets of gas can have made it early or late.` }
+      : { warn: false, tip, text: `Position: within about ${figure(a)} of NASA JPL's orbit on this date. JPL gives no figure for how certain that orbit is.` };
+  }
   return { warn: false, tip, text: `Position: within about ${figure(a)} of NASA JPL on this date${a.around === 'sun' ? '' : `, seen from ${from}`}.` };
 }
 
@@ -87,12 +93,16 @@ export function orbitModelNote(b) {
   const { sure } = b.ephem.model, d = doubtOf(b.id), limited = sure && (sure[0] || sure[1]);
   let text = `Model: the orbit NASA JPL has worked out, followed from ${ORBIT_YEARS[0]} to ${b.id === 'bennu' ? sure[1] : ORBIT_YEARS[1]} as the planets slowly change it.`;
   if (b.id === 'bennu') return `${text} JPL's orbit ends in September ${sure[1]}, when Bennu passes close to the Earth; after that the place shown is a guess.`;
-  if (!d) return `${text} Never more than ${roundUp(b.fit.worstDeg)}° from JPL as seen from the Sun.`;
+  if (!d) return `${text} In those years it is never more than ${roundUp(b.fit.worstDeg)}° from JPL, as seen from the Sun. Before and after them the app keeps it on its last known orbit, which nothing checks.`;
   if (d.arc) {
     text += ` JPL worked it out from observations of ${d.arc[0]} to ${d.arc[1]}.`;
     if (sure === null) text += ' It gives no figure for how certain it is.';
     else if (limited) text += ` It gives it as certain to half a degree ${sureWhen(sure)}, but that leaves out what the comet does itself.`;
-    text += ' A comet is pushed by its own jets of gas, differently each time it comes round, so a return long before or after those years can fall days away from the date shown.';
+    text += ' A comet is pushed by its own jets of gas, a little differently each time it comes round.';
+    // what that does to THIS comet, measured on its past returns: the same facts the "Position:" line goes by
+    const [year, off] = Object.entries(d.missed ?? {}).reduce((w, m) => (m[1] > w[1] ? m : w), [null, 0]), years = Object.keys(d.missed ?? {});
+    if (off >= 1) text += ` Followed back in time, this orbit misses the real return of ${year} by ${daysText(off)}, so a return as far ahead can fall days away from the date shown.`;
+    else if (years.length) text += ` Followed back in time, this orbit meets the real ${years.length === 1 ? `return of ${years[0]}` : `returns from ${years[0]} on`}${off < 0.02 ? '' : ` to within ${daysText(off)}`}.`;
   } else if (limited) text += ` JPL itself is certain of it to half a degree only ${sureWhen(sure)}.`;
   return `${text} How far to trust it on the date shown is in the line “Position:”.`;
 }

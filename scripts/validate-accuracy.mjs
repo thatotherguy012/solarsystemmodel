@@ -55,7 +55,7 @@ for (const b of allBodies()) {
   if (b.id === 'sun') continue;
   for (let jd = 2305447.5; jd < 2634166.5; jd += 1461.7) { // 1600 to 2500
     const a = positionAccuracy(b.id, jd), n = positionNote(b.id, jd);
-    const should = !a.checked || a.lost || a.deg > WARN_DEG || !!a.jets;
+    const should = !a.checked || a.lost || a.deg > WARN_DEG || !!a.jets || !!a.unstated?.returned;
     if (n.warn !== should || (!a.checked && /within|°/.test(n.text))) wrong.push(`${b.id} ${formatJd(jd, { time: false })}`);
     if (n.warn) warned++; else quiet++;
   }
