@@ -74,6 +74,12 @@ export function lambert(r1, r2, dt, mu, prograde = true) {
 /**
  * Propagate state (r0 AU, v0 AU/day) by dt days under mu using universal variables. Handles all conics.
  * Returns { r, v }.
+ *
+ * The time along the orbit is found by Newton's method, as it always was. On a very elongated orbit (e about 0.99:
+ * a coast that falls almost straight towards the Sun) that method can step far outside the orbit and never come
+ * back; the position it then gave was not on the orbit at all (10^11 AU from the Sun, or not a number). When it has
+ * not settled, the time is now found by halving an interval instead, which cannot fail: the time along the orbit
+ * only ever grows with the variable. Wherever Newton's method settles, its answer is used unchanged.
  */
 export function propagateUniversal(r0, v0, dt, mu) {
   if (dt === 0) return { r: r0.slice(), v: v0.slice() };
@@ -99,6 +105,13 @@ export function propagateUniversal(r0, v0, dt, mu) {
     if (!isFinite(chi)) chi = sgn * Math.sqrt(-a) * 2;
   }
   let r = r0n, psi = 0, c2 = 0.5, c3 = 1 / 6;
+  /** What is left of the time for a value of the variable: 0 at the answer, and falling as the variable grows. */
+  const left = (x) => {
+    const p = x * x * alpha;
+    const [a2, a3] = stumpff(p);
+    return sqrtMu * dt - x * x * x * a3 - (rdotv / sqrtMu) * x * x * a2 - r0n * x * (1 - p * a3);
+  };
+  let settled = false;
   for (let k = 0; k < 100; k++) {
     psi = chi * chi * alpha;
     [c2, c3] = stumpff(psi);
@@ -106,8 +119,12 @@ export function propagateUniversal(r0, v0, dt, mu) {
     const F = sqrtMu * dt - chi * chi * chi * c3 - (rdotv / sqrtMu) * chi * chi * c2 - r0n * chi * (1 - psi * c3);
     const dchi = F / r;
     chi += dchi;
-    if (Math.abs(dchi) < 1e-12 * Math.max(1, Math.abs(chi))) break;
+    if (Math.abs(dchi) < 1e-12 * Math.max(1, Math.abs(chi))) { settled = true; break; }
   }
+  // (Not settled, but within a millionth of the time: the answer the method always gave there is good to a few
+  // thousand km at the worst and is kept to the last bit, because paths drawn before were drawn with it. Only an
+  // answer that is not near the orbit's time at all is replaced.)
+  if (!settled && !(Math.abs(left(chi)) <= 1e-6 * Math.max(1, Math.abs(sqrtMu * dt)))) chi = bracketed(left, dt);
   psi = chi * chi * alpha;
   [c2, c3] = stumpff(psi);
   r = chi * chi * c2 + (rdotv / sqrtMu) * chi * (1 - psi * c3) + r0n * (1 - psi * c2);
@@ -119,6 +136,25 @@ export function propagateUniversal(r0, v0, dt, mu) {
     r: vadd(vscale(r0, f), vscale(v0, g)),
     v: vadd(vscale(r0, fdot), vscale(v0, gdot)),
   };
+}
+
+/**
+ * The root of a function that falls from left(0) = sqrt(mu) * dt through zero as its variable moves away from zero
+ * in the direction of dt: found by widening an interval until it holds the root, then halving it.
+ */
+function bracketed(left, dt) {
+  const sgn = dt < 0 ? -1 : 1;
+  const past = (x) => { const v = left(x); return !Number.isFinite(v) || sgn * v <= 0; }; // (a value too large to compute is past the root)
+  let lo = 0, hi = sgn * 1e-3;
+  for (let k = 0; k < 200 && !past(hi); k++) { lo = hi; hi *= 2; }
+  for (let k = 0; k < 200; k++) {
+    const mid = 0.5 * (lo + hi);
+    if (mid === lo || mid === hi) break;
+    if (past(mid)) hi = mid; else lo = mid;
+  }
+  // (the last step is taken from the side where the function can be computed)
+  const v = left(lo);
+  return Number.isFinite(v) ? lo : 0;
 }
 
 /**

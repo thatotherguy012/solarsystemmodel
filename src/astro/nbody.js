@@ -3,7 +3,7 @@
 // Units: AU, days, AU/day, AU^3/day^2. Frame: heliocentric ecliptic J2000.
 //
 // Perturber interface: { id, gm, radiusAu, soiAu, state(jd) -> { r, v } }  (heliocentric).
-import { GM_SUN, AU_KM } from './constants.js';
+import { GM_SUN } from './constants.js';
 import { vsub, vadd, vscale, vlen, vdot, vnorm } from './vec3.js';
 import { brachistochroneFraction } from './lambert.js';
 
@@ -12,12 +12,17 @@ export function soiRadius(aAu, gmBody, gmCentral = GM_SUN) {
   return aAu * Math.pow(gmBody / gmCentral, 0.4);
 }
 
-/** The Sun's radius (AU). Inside it the pull falls away towards the centre, as inside any ball of matter. */
-export const SUN_RADIUS_AU = 695700 / AU_KM;
-
 /** Thrown by a metered acceleration function (meterWork) when a job has done more work than an honest trip needs. */
 export class WorkLimitError extends Error {
   constructor(limit) { super(`stopped after ${limit} gravity evaluations`); this.name = 'WorkLimitError'; }
+}
+
+/**
+ * Thrown by an acceleration function made with `trapLimit` (makeAccel) when the ship has been within the reach of
+ * one world, a world that is not where its trip starts or ends, for that many evaluations in a row: it is caught there.
+ */
+export class TrappedError extends Error {
+  constructor(id) { super(`caught inside ${id}`); this.name = 'TrappedError'; this.bodyId = id; }
 }
 
 /**
@@ -86,16 +91,35 @@ export function cachePerturbers(perturbers, jd0, jd1, dtMax = 1, centralGm = GM_
  * gravity is zero inside their sphere of influence and ramps smoothly to full strength by 2 SOI radii,
  * so a leg can start/end at the body's centre without a singularity. Other bodies act in full; inside
  * a body's radius the uniform-sphere interior field is used (no singularity; impacts are flagged elsewhere).
- * The same holds inside the Sun: the pull is finite everywhere and nothing at the very centre. (The point-mass
- * formula gives 0 x infinity there, which is not a number, and one such value stalled the integrator for a minute.)
+ *
+ * The Sun is a point mass everywhere, exactly as it always was: a saved trip that passes through the Sun is nonsense,
+ * but it must stay the same nonsense, because its dates were worked out with this pull. At the exact centre the
+ * formula gives 0 x infinity, which is not a number. That is left as it is: it is the integrator that stops on a
+ * value that is not a number (see integrate), where it used to spin for a minute.
+ *
+ * `trapLimit` (0: off) stops a job whose ship is caught by a world. A ship that leaves from another ship, itself
+ * parked at a planet with a trip of its own, starts at that planet's very centre with the planet's whole pull on it
+ * (the planet is not known as its departure world). With an engine weaker than that pull it cannot climb away: it
+ * swings to and fro through the planet, for ever, and every trial of the solver cost thousands of steps to learn
+ * nothing (38 to 100 million evaluations, 20 to 55 seconds, for one such trip; the build before undo ground on for
+ * minutes). A ship that passes a world, or climbs away from one, is within its reach (its sphere of influence) for
+ * some hundreds of evaluations, a few thousand at the most. One that has been within the reach of the same world for
+ * `trapLimit` evaluations in a row is caught: TrappedError is thrown, and the job says the trip could not be worked
+ * out, which is what it came to before, only at once. The pull itself is not changed by a single bit.
+ *
+ * Some such ships do swing out of the world's reach and fall back, so that no single stay is long. For a job whose
+ * very first position is inside a world (within its radius), the evaluations within that world's reach are therefore
+ * also counted over the whole job: sixty times `trapLimit` of them (3 million: a second or two) and it is caught. A
+ * ship with an engine strong enough to climb out is clear of the world within a thousand or two evaluations of each
+ * trial, and a solved trip takes a few hundred trials at the very most.
  */
-export function makeAccel(perturbers, { endpointIds = [], centralGm = GM_SUN, centralRadiusAu = SUN_RADIUS_AU } = {}) {
+export function makeAccel(perturbers, { endpointIds = [], centralGm = GM_SUN, trapLimit = 0 } = {}) {
   const eps = new Set(endpointIds);
   const list = perturbers.map((p) => ({ ...p, endpoint: eps.has(p.id) }));
-  const kInside = -centralGm / (centralRadiusAu * centralRadiusAu * centralRadiusAu);
+  let insideId = null, insideFor = 0, first = true, homeId = null, homeFor = 0;
   return function accel(r, jd) {
     const rn = Math.hypot(r[0], r[1], r[2]);
-    const k = rn < centralRadiusAu ? kInside : -centralGm / (rn * rn * rn);
+    const k = -centralGm / (rn * rn * rn);
     let ax = k * r[0], ay = k * r[1], az = k * r[2];
     for (const p of list) {
       const pp = p.state(jd).r;
@@ -108,7 +132,15 @@ export function makeAccel(perturbers, { endpointIds = [], centralGm = GM_SUN, ce
       }
       const f = (d < p.radiusAu ? -p.gm / (p.radiusAu * p.radiusAu * p.radiusAu) : -p.gm / (d * d * d)) * w;
       ax += f * dx; ay += f * dy; az += f * dz;
+      if (trapLimit && !p.endpoint) {
+        if (first && d < p.radiusAu) homeId = p.id;
+        if (d < p.soiAu) {
+          if (insideId !== p.id) { insideId = p.id; insideFor = 0; }
+          if (++insideFor > trapLimit || (homeId === p.id && ++homeFor > 60 * trapLimit)) throw new TrappedError(p.id);
+        } else if (insideId === p.id) insideId = null;
+      }
     }
+    first = false;
     return [ax, ay, az];
   };
 }
@@ -126,11 +158,27 @@ const E1 = 71 / 57600, E3 = -71 / 16695, E4 = 71 / 1920, E5 = -17253 / 339200, E
  * Integrate r'' = accel(r, t) from jd0 to jd1 (forward only) with adaptive Dormand-Prince 5(4).
  * opts: { rtol, atol, hMax, maxSteps, track: perturbers to monitor for closest approach / impact }
  * Returns { r, v, samples: [{jd, r, v}], closest: { id: { jd, distAu } }, impacts: [{ id, jd, distAu }], steps, rejected,
- *   failed }. `failed` is null when the end time was reached; 'not-finite' when a position, a speed or a pull was not
- * a finite number (the run stops at once: such a value can never be stepped past, and the loop used to spin on it to
- * its step limit without moving forward in time); 'steps' when the step limit ran out first. r and v are then the
- * last good state.
+ *   failed }. `failed` is null when the end time was reached. It is 'not-finite' when a position, a speed or a pull
+ * was not a finite number, and 'no-progress' when the run has stopped getting anywhere (see MAX_REFUSALS and
+ * MAX_FORCED): in both cases the run stops at once, where the loop used to grind on to its step limit. It is 'steps'
+ * when the step limit ran out first; such a run goes on to give the state it reached, as it always did. r and v are
+ * the last good state. Every other run takes exactly the steps it took before these checks existed.
  */
+/**
+ * The most steps in a row that can be refused when every number is finite. Each refusal shrinks the step by a tenth
+ * at least, and a step below 1e-7 days is taken whatever its error: from the largest step (20 days) that is 182
+ * refusals. More than this means the step size is no longer a number, whatever the cause.
+ */
+const MAX_REFUSALS = 250;
+/**
+ * The most steps in a row that may be taken although their error is too large, because the step is already at its
+ * smallest (1e-7 days). That happens within about a thousand kilometres of the exact centre of the Sun, where the
+ * pull has no upper bound. A ship that passes through that point at any speed a trip has is out again within a few
+ * thousand such steps; twenty thousand in a row is a ship caught there (one that started at rest at the Sun's centre,
+ * say), and the run would only burn its step limit without resolving anything.
+ */
+const MAX_FORCED = 20000;
+
 export function integrate(accel, r0, v0, jd0, jd1, opts = {}) {
   const { rtol = 1e-10, atol = 1e-13, hMax = 20, maxSteps = 400000, endpointIds = [] } = opts;
   const eps = new Set(endpointIds);
@@ -156,7 +204,7 @@ export function integrate(accel, r0, v0, jd0, jd1, opts = {}) {
   };
   monitor(t, y);
   let k1 = f(t, y);
-  let steps = 0, rejected = 0, failed = null;
+  let steps = 0, rejected = 0, failed = null, refusals = 0, forced = 0;
   const finite6 = (a) => Number.isFinite(a[0]) && Number.isFinite(a[1]) && Number.isFinite(a[2]) && Number.isFinite(a[3]) && Number.isFinite(a[4]) && Number.isFinite(a[5]);
   if (!finite6(k1)) failed = 'not-finite';
   const tmp = new Array(6);
@@ -190,8 +238,11 @@ export function integrate(accel, r0, v0, jd0, jd1, opts = {}) {
       samples.push({ jd: t, r: [y[0], y[1], y[2]], v: [y[3], y[4], y[5]] });
       monitor(t, y);
       steps++;
+      refusals = 0;
+      if (err <= 1) forced = 0; else if (++forced > MAX_FORCED) { failed = 'no-progress'; break; }
     } else {
       rejected++;
+      if (++refusals > MAX_REFUSALS) { failed = 'no-progress'; break; }
     }
     const fac = err === 0 ? 5 : Math.min(5, Math.max(0.2, 0.9 * Math.pow(err, -0.2)));
     h = Math.min(hMax, h * fac);
@@ -199,6 +250,9 @@ export function integrate(accel, r0, v0, jd0, jd1, opts = {}) {
   }
   return { r: [y[0], y[1], y[2]], v: [y[3], y[4], y[5]], samples, closest, impacts, steps, rejected, failed };
 }
+
+/** Did a run stop because it could not go on (not because its step limit ran out)? */
+export const stalled = (run) => run.failed === 'not-finite' || run.failed === 'no-progress';
 
 /** Cubic Hermite interpolation of an integration sample list (jd increasing). Returns { r, v }. */
 export function interpolateSamples(samples, jd) {
@@ -260,7 +314,7 @@ export function targetTransfer(accel, r0, jd0, rTarget, jd1, v0guess, opts = {})
     iterations = it;
     const res = run(v0);
     const miss = vsub(res.r, rTarget);
-    const missN = res.failed ? Infinity : vlen(miss);
+    const missN = stalled(res) ? Infinity : vlen(miss);
     if (!best || missN < best.missN) best = { v0: v0.slice(), res, missN };
     if (!isFinite(missN)) break;
     if (missN < tolAu || it === maxIter) break;
@@ -270,7 +324,7 @@ export function targetTransfer(accel, r0, jd0, rTarget, jd1, v0guess, opts = {})
     for (let k = 0; k < 3; k++) {
       const vk = v0.slice(); vk[k] += dv;
       const runK = integrate(accel, r0, vk, jd0, jd1, { rtol, hMax });
-      if (runK.failed) { J[0][0] = NaN; break; }
+      if (stalled(runK)) { J[0][0] = NaN; break; }
       const rk = runK.r;
       for (let c = 0; c < 3; c++) J[c][k] = (rk[c] - res.r[c]) / dv;
     }

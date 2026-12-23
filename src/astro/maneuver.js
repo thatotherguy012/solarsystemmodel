@@ -6,7 +6,7 @@
 //
 // targetFn(jd) -> { r, v } heliocentric state of the target at jd (body or another ship).
 import { vadd, vsub, vscale, vlen, vnorm } from './vec3.js';
-import { integrate, interpolateSamples } from './nbody.js';
+import { integrate, interpolateSamples, stalled } from './nbody.js';
 
 // ---------- small dense linear algebra ----------
 function solveLinear(A, b) {
@@ -206,6 +206,20 @@ export function solveRendezvousForTime(P0, V0, jd0, targetFn, T, opts = {}) {
 
 // ---------- refinement under gravity (shooting with the N-body integrator) ----------
 /**
+ * The longest trial trip the refinement works out, in days, for a trip that takes `T` days without gravity.
+ *
+ * When the search for a solution goes wrong (the ship cannot do what is asked: it starts at the very centre of a
+ * planet whose pull is stronger than its engine, say), its next guess can be a trip a thousand times as long as the
+ * trip. Working such a guess out costs up to 400,000 steps, to learn only that it is no better; a dozen of them and
+ * the tool stood still for minutes. A guess twenty times as long as the trip is no candidate: it is refused
+ * unworked, exactly as a guess with a worse result always was (the search then halves its step). No trip that was
+ * ever solved is touched by this: under gravity the gentlest torch trips take up to two and a half times as long as
+ * without it (measured over 542 solved torch trips, 2026-12-23), and a guess beyond twenty times lands hundreds of
+ * times too far to be accepted.
+ */
+const longestTrial = (T) => 20 * T + 30;
+
+/**
  * Refine a gravity-free two-phase rendezvous so that, integrated under `gravity(r, jd)` plus the thrust profile,
  * the ship still meets the target. Unknowns are the same w1, w2. Returns a solution object like solveRendezvous
  * with `samples` (integration samples) and stateAt() based on them, plus `peakThrustRatio` (always 1 here, the thrust
@@ -214,16 +228,17 @@ export function solveRendezvousForTime(P0, V0, jd0, targetFn, T, opts = {}) {
 export function refineRendezvousWithGravity(P0, V0, jd0, targetFn, a, gravity, kinematicSolution, opts = {}) {
   const { rtol = 1e-9 } = opts;
   const guess = [...vscale(kinematicSolution.u1, a * kinematicSolution.t1), ...vscale(kinematicSolution.u2, a * kinematicSolution.t2)];
+  const tooLong = longestTrial(kinematicSolution.T);
   let lastRun = null;
   const run = (w) => {
     const { t1, t2, T, u1, u2 } = unpackW(w, a);
-    if (!isFinite(T) || T <= 0 || T > 1e6) return null;
+    if (!isFinite(T) || T <= 0 || T > 1e6 || T > tooLong) return null;
     const acc1 = (r, jd) => vadd(gravity(r, jd), vscale(u1, a));
     const acc2 = (r, jd) => vadd(gravity(r, jd), vscale(u2, a));
     const s1 = integrate(acc1, P0, V0, jd0, jd0 + t1, { rtol, hMax: 2 });
-    if (s1.failed) return null; // (a run that did not reach its end is no trajectory: see integrate)
+    if (stalled(s1)) return null; // (a run that could not go on is no trajectory: see integrate)
     const s2 = integrate(acc2, s1.r, s1.v, jd0 + t1, jd0 + T, { rtol, hMax: 2 });
-    if (s2.failed) return null;
+    if (stalled(s2)) return null;
     const samples = s1.samples.concat(s2.samples.slice(1));
     return { r: s2.r, v: s2.v, samples, t1, t2, T, u1, u2 };
   };
@@ -253,13 +268,14 @@ export function refineRendezvousWithGravity(P0, V0, jd0, targetFn, a, gravity, k
 export function refineInterceptWithGravity(P0, V0, jd0, targetFn, a, gravity, kinematicSolution, opts = {}) {
   const { rtol = 1e-9 } = opts;
   const guess = vscale(kinematicSolution.u, a * kinematicSolution.T);
+  const tooLong = longestTrial(kinematicSolution.T);
   const run = (w) => {
     const T = vlen(w) / a;
-    if (!isFinite(T) || T <= 0 || T > 1e6) return null;
+    if (!isFinite(T) || T <= 0 || T > 1e6 || T > tooLong) return null;
     const u = vscale(w, 1 / (a * T));
     const acc = (r, jd) => vadd(gravity(r, jd), vscale(u, a));
     const s = integrate(acc, P0, V0, jd0, jd0 + T, { rtol, hMax: 2 });
-    if (s.failed) return null;
+    if (stalled(s)) return null;
     return { r: s.r, v: s.v, samples: s.samples, T, u };
   };
   const F = (w) => { const res = run(w); if (!res) return null; return vsub(res.r, targetFn(jd0 + res.T).r); };

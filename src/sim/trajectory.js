@@ -3,21 +3,36 @@
 // setTimeout) so interaction stays smooth, and results are cached in memory keyed by the leg geometry (so editing an
 // object's notes, colour, or anything else that does not move the endpoints never recomputes a leg).
 import { vsub, vlen } from '../astro/vec3.js';
-import { cachePerturbers, makeAccel, targetTransfer, brachistochroneGravityAudit, integrate, meterWork, WorkLimitError } from '../astro/nbody.js';
+import { cachePerturbers, makeAccel, targetTransfer, brachistochroneGravityAudit, integrate, meterWork, WorkLimitError, TrappedError } from '../astro/nbody.js';
 import { planManeuver } from '../astro/maneuver.js';
 import { getPerturbers } from './ephemeris.js';
 
 const MAX_RESULTS = 400;
 const MAX_JOBS = 96;
 /**
- * The most gravity evaluations one job may make: about one second of work. Measured needs of honest trips: a torch
- * trip to Mars 3,600; a 0.001 g trip to Neptune 142,000; a ballistic trip to Neptune 26,000; four years of drift at
- * most 280,000 (its own step limit). A job that asks for more is not an honest trip (the one that froze the tool for
- * a minute asked for 38 million): it is stopped, and the leg keeps the solution it has without gravity, marked
- * approximate. Counted in work, not in time, so the answer does not depend on the speed of the machine.
+ * The most gravity evaluations one job may make. It is a last net, set far above anything a trip needs, and it is
+ * NOT what stops a run that cannot end: those are stopped by their causes (a number that is not finite, steps
+ * refused without end: src/astro/nbody.js integrate; a trip that needs itself: src/sim/custom.js).
+ *
+ * No trip that was worked out before this limit existed may come out differently because of it. Measured over 1,392
+ * trips (torch from 0.3 g down to 0.0003 g, coasts of up to 300 years; 2026-12-23), the most an honest trip asks for
+ * is 3,282,411 evaluations (a 300-year coast from Earth to Neptune): the limit is thirty times that. A first limit
+ * of 300,000 was far too low: it cut off gentle torch trips (0.001 g and below, over years) and long coasts (a
+ * 145-year voyage to Eris), and gave them other arrival dates without a word. tests/numeric/trip-table.test.mjs
+ * holds every one of those trips to the answer it had before.
+ *
+ * If the limit is ever reached the leg says so in words (thrust: `refineFailure: 'work-limit'`; ballistic:
+ * `workLimit`), and the inspector shows it: nothing changes to another kind of solution silently.
  */
-export const JOB_WORK_LIMIT = 300000;
+export const JOB_WORK_LIMIT = 100_000_000;
 const overLimit = (err) => err instanceof WorkLimitError;
+/**
+ * Evaluations in a row within the reach of one world (not the trip's own departure or arrival world) after which the
+ * ship is taken to be caught there (src/astro/nbody.js makeAccel): 50,000 is some seventy swings to and fro through
+ * Earth. A ship that passes a world, or climbs away from one, is within its reach for a few thousand at the most.
+ */
+export const TRAP_LIMIT = 50000;
+const caught = (err) => err instanceof TrappedError;
 
 /** key -> result (Map order = LRU order) */
 const results = new Map();
@@ -56,14 +71,16 @@ export const stateKey = (r, v) => `${fx(r, 11)}|${fx(v, 13)}`;
 export function computeBallistic(p) {
   const t = now();
   const cached = cachePerturbers(getPerturbers(), p.t0, p.t1);
-  const accel = meterWork(makeAccel(cached, { endpointIds: p.endpointIds }), JOB_WORK_LIMIT);
+  const accel = meterWork(makeAccel(cached, { endpointIds: p.endpointIds, trapLimit: TRAP_LIMIT }), JOB_WORK_LIMIT);
   let tgt;
   try {
     tgt = targetTransfer(accel, p.P0, p.t0, p.P1, p.t1, p.v1, { track: cached, endpointIds: p.endpointIds });
   } catch (err) {
+    // (caught inside a world: the leg flies its two-body path, as it did when the targeting ground to its end)
+    if (caught(err)) return { kind: 'ballistic', ok: false, error: 'the ship cannot leave the world it starts inside', trapped: err.bodyId, work: accel.count(), ms: now() - t };
     if (!overLimit(err)) throw err;
-    // (the leg then flies its two-body path, as it does when the targeting does not converge)
-    return { kind: 'ballistic', ok: false, error: 'more work than a trip should need', workLimit: true, ms: now() - t };
+    // (the leg then flies its two-body path, as it does when the targeting does not converge, and says why)
+    return { kind: 'ballistic', ok: false, error: 'the tool stopped working this trip out: it asked for more work than the limit allows', workLimit: true, work: accel.count(), ms: now() - t };
   }
   const soi = new Map(cached.map((c) => [c.id, c.soiAu]));
   const closest = Object.entries(tgt.closest)
@@ -72,7 +89,7 @@ export function computeBallistic(p) {
   return {
     kind: 'ballistic', ok: !!tgt.ok, v0: tgt.v0, vEnd: tgt.vEnd, samples: tgt.ok ? tgt.samples : null,
     missAu: tgt.missAu, iterations: tgt.iterations, steps: tgt.steps, closest, impacts: tgt.impacts,
-    correctionAuDay: vlen(vsub(tgt.v0, p.v1)), ms: now() - t,
+    correctionAuDay: vlen(vsub(tgt.v0, p.v1)), work: accel.count(), ms: now() - t,
   };
 }
 
@@ -83,7 +100,7 @@ export function computeBallistic(p) {
 export function computeAudit(p) {
   const t = now();
   const cached = cachePerturbers(getPerturbers(), p.t0, p.t0 + p.T);
-  const accel = meterWork(makeAccel(cached, { endpointIds: p.endpointIds }), JOB_WORK_LIMIT);
+  const accel = makeAccel(cached, { endpointIds: p.endpointIds });
   const r = brachistochroneGravityAudit(p.P0, p.P1, p.t0, p.T, p.a, accel);
   return { kind: 'audit', ok: true, ...r, aProfile: p.a, ms: now() - t };
 }
@@ -99,18 +116,21 @@ export function computeThrust(p) {
   const t = now();
   const span = Math.max(1.5 * p.Tkin, p.Tkin + 1);
   const cached = cachePerturbers(getPerturbers(), p.t0, p.t0 + span);
-  const gravity = meterWork(makeAccel(cached, { endpointIds: p.endpointIds }), JOB_WORK_LIMIT);
-  let sol;
+  const gravity = meterWork(makeAccel(cached, { endpointIds: p.endpointIds, trapLimit: TRAP_LIMIT }), JOB_WORK_LIMIT);
+  let sol, trapped = null;
   try {
     sol = planManeuver(p.mode, p.P0, p.V0, p.t0, p.targetFn, p.a, gravity);
   } catch (err) {
-    if (!overLimit(err)) throw err;
-    // over the limit: the trip keeps its solution without gravity, marked approximate (as when the refinement fails)
+    if (!overLimit(err) && !caught(err)) throw err;
+    // Over the limit, or caught inside a world: the trip keeps its solution without gravity, as when the refinement
+    // does not converge, and the result says which it was (the inspector puts the first in words; the second is what
+    // "did not converge" always meant for such a trip, only that it used to take minutes to say so).
     const kin = planManeuver(p.mode, p.P0, p.V0, p.t0, p.targetFn, p.a, null);
-    sol = { ...kin, approximate: true, gravityRefined: false, refineFailure: 'more work than a trip should need' };
+    if (caught(err)) trapped = err.bodyId;
+    sol = { ...kin, approximate: true, gravityRefined: false, refineFailure: trapped ? 'shooting did not converge' : 'work-limit' };
   }
   const ok = !!sol.ok || (sol.approximate && Number.isFinite(sol.T));
-  return { kind: 'thrust', ok, sol: ok ? sol : null, gravityRefined: !!sol.gravityRefined, refineFailure: sol.refineFailure ?? null, ms: now() - t };
+  return { kind: 'thrust', ok, sol: ok ? sol : null, gravityRefined: !!sol.gravityRefined, refineFailure: sol.refineFailure ?? null, workLimit: sol.refineFailure === 'work-limit', trapped, work: gravity.count(), ms: now() - t };
 }
 
 /** Days of N-body drift computed for a ship with its engines off (beyond that, two-body propagation). */
@@ -124,14 +144,9 @@ export function computeDrift(p) {
   const t = now();
   const span = p.span ?? DRIFT_SPAN_DAYS;
   const cached = cachePerturbers(getPerturbers(), p.t0, p.t0 + span);
-  const accel = meterWork(makeAccel(cached, {}), JOB_WORK_LIMIT);
-  let res;
-  try {
-    res = integrate(accel, p.r0, p.v0, p.t0, p.t0 + span, { rtol: 1e-10, hMax: 5, maxSteps: 40000, track: cached });
-  } catch (err) {
-    if (!overLimit(err)) throw err;
-    return { kind: 'drift', ok: false, error: 'more work than a drift should need', workLimit: true, ms: now() - t }; // (two-body from there)
-  }
+  const accel = makeAccel(cached, {});
+  // (bounded by its own limit of 40,000 steps, as it always was)
+  const res = integrate(accel, p.r0, p.v0, p.t0, p.t0 + span, { rtol: 1e-10, hMax: 5, maxSteps: 40000, track: cached });
   const samples = res.samples;
   return { kind: 'drift', ok: samples.length > 1, samples, t1: samples[samples.length - 1].jd, impacts: res.impacts, ms: now() - t };
 }
