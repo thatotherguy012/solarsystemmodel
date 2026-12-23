@@ -25,9 +25,11 @@ export function makeLocalStorage() {
 
 export function makeIndexedDB() {
   const dbs = new Map();
-  return {
+  const api = {
     /** empty every store (a fresh computer) */
     wipe() { for (const d of dbs.values()) for (const st of d.stores.values()) st.rows.clear(); },
+    /** names of stores whose writes fail (a browser that refuses new copies) */
+    refuse: new Set(),
     open(name) {
       const rq = {};
       queueMicrotask(() => {
@@ -37,8 +39,9 @@ export function makeIndexedDB() {
         rq.result = {
           objectStoreNames: { contains: (n) => d.stores.has(n) },
           createObjectStore: (n, opts = {}) => { d.stores.set(n, { keyPath: opts.keyPath ?? null, rows: new Map() }); },
-          transaction(storeName) {
+          transaction(storeName, mode) {
             const tx = {};
+            const refused = mode === 'readwrite' && api.refuse.has(storeName);
             const st = d.stores.get(storeName);
             const pending = [];
             const req = (fn) => { const r = {}; pending.push(() => { r.result = fn(); r.onsuccess?.(); }); return r; };
@@ -48,7 +51,7 @@ export function makeIndexedDB() {
               put: (v, k) => req(() => { st.rows.set(st.keyPath ? v[st.keyPath] : k, structuredClone(v)); }),
               delete: (k) => req(() => { st.rows.delete(k); }),
             });
-            setTimeout(() => { for (const p of pending) p(); tx.oncomplete?.(); }, 0);
+            setTimeout(() => { if (refused) { tx.onabort?.(); return; } for (const p of pending) p(); tx.oncomplete?.(); }, 0);
             return tx;
           },
         };
@@ -58,6 +61,7 @@ export function makeIndexedDB() {
       return rq;
     },
   };
+  return api;
 }
 
 /**
@@ -84,6 +88,10 @@ export function makePretendDisk() {
     nextFolder: null,
     /** an error name every write fails with (a locked file: 'InvalidStateError'), or null */
     failWrite: null,
+    /** true: a write never finishes (a stuck drive) */
+    hang: false,
+    /** an error name a write reports AFTER the text has reached the disk, or null */
+    lateError: null,
     /** the pretend disk's clock: file dates are real-looking and always move forward */
     clock: Date.now() - 86_400_000,
     writes: 0,
@@ -91,7 +99,7 @@ export function makePretendDisk() {
     change(path, text) { disk.files.set(path, { text, modified: (disk.clock += 1000) }); },
     text: (path) => disk.files.get(path)?.text ?? null,
     /** a fresh computer */
-    reset() { disk.files.clear(); disk.dirs.clear(); disk.dirs.add('/docs'); disk.grants.clear(); disk.answer = 'granted'; disk.asked = 0; disk.nextSave = disk.nextOpen = disk.nextFolder = null; disk.failWrite = null; disk.writes = 0; },
+    reset() { disk.files.clear(); disk.dirs.clear(); disk.dirs.add('/docs'); disk.grants.clear(); disk.answer = 'granted'; disk.asked = 0; disk.nextSave = disk.nextOpen = disk.nextFolder = null; disk.failWrite = null; disk.hang = false; disk.lateError = null; disk.writes = 0; },
     /** the page is closed and opened again: what was granted is gone, as in Microsoft Edge */
     newVisit() { disk.grants.clear(); },
   };
@@ -121,10 +129,12 @@ export function makePretendDisk() {
     async stat(h) { if (!granted(h)) throw domError('NotAllowedError'); return stat(h); },
     async write(h, text) {
       if (!granted(h)) throw domError('NotAllowedError', 'The request is not allowed by the user agent or the platform in the current context.');
+      if (disk.hang) await new Promise(() => {});
       if (disk.failWrite) throw domError(disk.failWrite, 'An operation that depends on state cached in an interface object was made but the state had changed since it was read from disk.');
       if (!disk.dirs.has(parent(h.path))) throw domError('NotFoundError');
       disk.files.set(h.path, { text, modified: (disk.clock += 1000) });
       disk.writes++;
+      if (disk.lateError) throw domError(disk.lateError, 'The write was reported as failed.');
       return stat(h);
     },
     async fileIn(dir, name, create = false) {
@@ -150,7 +160,11 @@ export function installPretendBrowser() {
   const { disk, access } = makePretendDisk();
   globalThis.localStorage = storage;
   globalThis.indexedDB = makeIndexedDB();
-  globalThis.window = { __ssmFileAccess: access, location: { search: '?test=1' }, addEventListener() {} };
-  globalThis.document = { addEventListener() {}, visibilityState: 'visible' };
-  return { storage, disk, access };
+  /** the page's event listeners, so that a test can fire 'visibilitychange', 'pagehide' or 'storage' */
+  const listeners = {};
+  const on = (type, fn) => { (listeners[type] ||= []).push(fn); };
+  const fire = (type, ev = {}) => { for (const fn of listeners[type] ?? []) fn(ev); };
+  globalThis.window = { __ssmFileAccess: access, location: { search: '?test=1' }, addEventListener: on };
+  globalThis.document = { addEventListener: on, visibilityState: 'visible' };
+  return { storage, disk, access, fire };
 }
