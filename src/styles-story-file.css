@@ -1,21 +1,32 @@
-/* The story file (src/ui/storyFileUi.js): the label beside the scenario's name, the notices that stay until they are
-   dealt with, and the dialogs. Kept in one file of its own so that a new layout can restyle or move it in one place. */
+/* The story file (src/ui/storyFileUi.js): one label beside the scenario's name, one slim line under the view's toolbar
+   while something is wrong, and the dialogs. Nothing here is laid over the 3D view. Kept in one file of its own so
+   that a new layout can restyle or move it in one place. */
 
-/* ---- the label in the top bar */
-.story-chip { flex: 0 1 auto; min-width: 0; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: transparent; border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--text-2); cursor: pointer; }
+/* ---- the label, in a slot of fixed width: whatever it says, the search box beside it keeps its place */
+.story-slot { flex: 0 1 300px; min-width: 170px; display: flex; align-items: center; }
+.story-chip { display: inline-flex; align-items: baseline; max-width: 100%; min-width: 0; background: transparent; border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 10px; font-size: 12px; line-height: 1.5; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .story-chip:hover { color: var(--text); border-color: #3a475c; }
+/* the file's name gives way (it is already shortened in the middle); the words after it never do */
+.story-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.story-chip-state { flex: none; }
+.story-chip-name:not(:empty) + .story-chip-state { margin-left: 0.4em; }
 .story-chip.quiet { border-color: transparent; color: var(--muted); }
 .story-chip.quiet:hover { border-color: var(--line-2); color: var(--text-2); }
 .story-chip.warn { border-color: var(--warn); color: #f5cf8b; background: rgba(240, 180, 76, 0.1); }
 .story-chip.bad { border-color: var(--err); color: #ffb3b3; background: rgba(255, 107, 107, 0.12); font-weight: 600; }
+/* "Keep saving to …": the label is the button */
+.story-chip.go { background: var(--accent-2); border-color: var(--accent); color: #fff; font-weight: 600; }
+.story-chip.go:hover { background: #3a8ee8; color: #fff; border-color: var(--accent); }
 
-/* ---- notices: over the top of the view, under the top bar; they stay until dealt with */
-.story-notices { position: fixed; top: 52px; left: 50%; transform: translateX(-50%); width: min(640px, calc(100vw - 24px)); display: flex; flex-direction: column; gap: 8px; z-index: 30; pointer-events: none; }
-.story-notice { pointer-events: auto; background: var(--bg-3); border: 1px solid var(--line-2); border-left: 4px solid var(--warn); border-radius: 8px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6); padding: 9px 12px 10px; }
-.story-notice.bad { border-left-color: var(--err); }
-.story-notice-text p { margin: 0 0 5px; }
-.story-notice-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.story-notice-actions .btn { white-space: normal; text-align: left; overflow-wrap: anywhere; }
+/* ---- the slim line: one line, in the row of notes under the toolbar (it lies in the flow, so it covers no control) */
+.story-line { max-width: 760px; }
+.story-line[hidden] { display: none; }
+.story-line .story-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.story-line.warn { background: rgba(48, 36, 12, 0.92); border-color: rgba(240, 180, 76, 0.6); color: #f5dcae; }
+.story-line.bad { background: rgba(54, 20, 24, 0.92); border-color: rgba(255, 107, 107, 0.6); color: #ffd0d0; }
+.story-line .pill-btn { color: inherit; border-color: currentColor; padding: 2px 10px; font-size: 12px; white-space: nowrap; }
+.story-line .pill-btn:hover { color: #fff; }
+#app.be-there .story-line, #app.globe-picking .story-line { display: none; }
 
 /* ---- dialogs */
 dialog.modal.story-modal { width: min(680px, 94vw); }

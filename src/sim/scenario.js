@@ -3,9 +3,92 @@ import { store, newId, DEFAULT_TOGGLES } from './store.js';
 import { createContext, resolveRoute, MOTION_KINDS, OBJECT_TYPES } from './custom.js';
 import { nowJd, parseDateToJd } from '../astro/time.js';
 import { EPHEMERIS_VERSION, backupBeforeScenic, migrateScenario, setMigrationReport } from './migrate.js';
+import { contentKey, fingerprint, newStoryId, storyOf } from './storyRules.js';
 
 export const STORAGE_KEY = 'ssm.scenario.v1';
 export const SCENARIO_VERSION = 1;
+
+// ---------------------------------------------------------------------------------------------- which version is which
+// The order of versions is recorded, never guessed (src/sim/storyRules.js has the rules, src/sim/storyFile.js uses them).
+
+/**
+ * The story on screen: its tag, its counter, and the fingerprint of the story as this page last saved or loaded it.
+ * The counter goes up by one each time the story itself is saved changed. A story last saved by an older copy of the
+ * tool has no tag (id null) until it is first written to a file.
+ */
+let identity = { id: null, rev: 0, d: null };
+/** The version of the story file that the story on screen grew out of: { id, rev, d }, or null when none is known. */
+let fileBase = null;
+/** The exact text this page last read from, or wrote to, the browser's storage (null: there was none). */
+let seenText = null;
+/** True once another tab has been found to have saved the browser's copy after this page read or wrote it. */
+let behind = false;
+
+/** A { id, rev, d } record as stored in a document, cleaned; null when it is not one. */
+function baseOf(b) {
+  if (!b || typeof b !== 'object' || typeof b.d !== 'string') return null;
+  return { ...storyOf({ story: b }), d: b.d };
+}
+/** The fingerprint of the story in a document (null: not a scenario). */
+export function fingerprintOf(doc) {
+  try { const res = validateScenario(doc); return res.ok ? fingerprint(contentKey(res.scenario)) : null; } catch { return null; }
+}
+/** The tag and counter of the story on screen, with the fingerprint of the story as it is on screen right now. */
+export function currentStamp() { return { id: identity.id, rev: identity.rev, d: fingerprintOf(serializeScenario()) }; }
+/** The story on screen as this page last saved or loaded it: { id, rev, d }. */
+export const storyIdentity = () => ({ ...identity });
+/**
+ * Say which version the story on screen is (after a file's story, or an earlier copy, has been put on screen).
+ * With `d` the fingerprint the next save compares with: the counter goes up at that save only if the story differs.
+ */
+export function setStoryIdentity({ id = null, rev = 0, d = null } = {}) { identity = { id, rev, d }; }
+export const getFileBase = () => (fileBase ? { ...fileBase } : null);
+/**
+ * Record which version of the story file the story on screen grew out of (after the file was written or read).
+ * It is put into the browser's copy at once, quietly (the story has not changed, so this is no new version), but only
+ * if that copy holds this version or a later one saved by this page. A browser copy that is older than the file (its
+ * storage was full when the file was written) must never come to say that it grew out of the file's newer version:
+ * that is the very mistake that let an old story overwrite a newer file.
+ */
+export function setFileBase(stamp) {
+  fileBase = stamp ? { id: stamp.id ?? null, rev: stamp.rev ?? 0, d: stamp.d } : null;
+  if (saveHeld || damagedHeld || behind || seenText == null) return;
+  try {
+    if (storedText() !== seenText) return; // another tab has saved: its copy is not this page's to mark
+    const doc = JSON.parse(seenText);
+    const there = storyOf(doc);
+    if (fileBase) {
+      if ((there.id ?? null) !== (fileBase.id ?? null) || there.rev < fileBase.rev) return; // the stored story is not that version or a later one
+      doc.fileBase = fileBase;
+    } else delete doc.fileBase;
+    const text = JSON.stringify(doc);
+    localStorage.setItem(STORAGE_KEY, text);
+    seenText = text;
+  } catch { /* it goes in with the next save */ }
+}
+/** Has another tab saved the browser's copy since this page read or wrote it? (This page then saves nothing.) */
+export const behindOtherTab = () => behind;
+/** What the browser's storage holds right now (the other tab's story, when this page is behind), or null. */
+export function storedText() { try { return localStorage.getItem(STORAGE_KEY) || null; } catch { return null; } } // (an empty text is nothing)
+/** Told (by the browser's storage event) that another tab has just saved. */
+export function noteOtherTabSaved() {
+  if (behind) return;
+  const now = storedText();
+  if (now != null && now !== seenText) { behind = true; tell({ behind: true }); }
+}
+/**
+ * "Keep this tab's version instead": the story on screen takes the place of what the other tab saved. The caller has
+ * kept the other one as a copy first. The counter is put past both, so that this is the later version.
+ */
+export function takeOverFromOtherTab() {
+  const other = storedText();
+  let rev = identity.rev;
+  try { rev = Math.max(rev, storyOf(JSON.parse(other)).rev); } catch { /* the other text has no counter */ }
+  identity = { ...identity, rev, d: null };
+  seenText = other;
+  behind = false;
+  return saveNow();
+}
 
 /** Serialize the current state into a scenario document. */
 export function serializeScenario(state = store.get()) {
@@ -15,6 +98,8 @@ export function serializeScenario(state = store.get()) {
     ephemeris: EPHEMERIS_VERSION,
     name: state.scenarioName,
     savedAt: new Date().toISOString(),
+    // the story's tag and counter (optional fields: older builds ignore them, and drop them when they save)
+    story: identity.id ? { id: identity.id, rev: identity.rev } : { rev: identity.rev },
     objects: state.objects,
     events: state.events,
     view: {
@@ -67,6 +152,7 @@ export function validateScenario(doc) {
     scenario: {
       version: SCENARIO_VERSION, ephemeris: Number(doc.ephemeris) >= 1 ? Math.floor(Number(doc.ephemeris)) : 1,
       name: String(doc.name ?? 'Imported scenario'), objects, events, view: doc.view ?? null,
+      story: storyOf(doc), fileBase: baseOf(doc.fileBase),
     },
   };
 }
@@ -112,6 +198,9 @@ export function applyScenario(sc, mode = 'replace') {
   }
   const v = sc.view || {};
   const objects = sc.objects;
+  // The story on screen is now this one: its tag and counter are its own. (No fingerprint yet: the next save counts
+  // as a change, unless the caller says otherwise with setStoryIdentity.)
+  identity = { ...storyOf(sc), d: null };
   let legacyLeft = false; // the left-panel state used to live in localStorage only
   try { legacyLeft = localStorage.getItem('ssm.ui.leftCollapsed') === '1'; } catch { /* ignore */ }
   store.set({
@@ -171,6 +260,7 @@ export function releaseDamaged() { if (!damagedHeld) return; damagedHeld = false
 export function loadStored() {
   let raw = null;
   try { raw = localStorage.getItem(STORAGE_KEY); } catch { return { status: 'none' }; }
+  seenText = raw || null; behind = false; fileBase = null;
   if (!raw) return { status: 'none' };
   const damaged = (reason, errors = []) => { damagedHeld = true; return { status: 'damaged', raw, reason, errors, kept: keepDamaged(raw) }; };
   let doc;
@@ -183,6 +273,10 @@ export function loadStored() {
   let kept;
   if (res.errors.length) { damagedHeld = true; kept = keepDamaged(raw); }
   const partly = res.errors.length ? { skipped: res.errors, kept } : {};
+  // the version this text is, and the version of the story file it grew out of, as they were recorded with it
+  const found = { ...res.scenario.story, d: fingerprint(contentKey(res.scenario)) };
+  const base = res.scenario.fileBase;
+  const adopt = () => { identity = { ...found }; fileBase = base; };
   try {
     let sc = res.scenario;
     if (sc.ephemeris < EPHEMERIS_VERSION) {
@@ -192,6 +286,7 @@ export function loadStored() {
       sc = mig.scenario;
       setMigrationReport({ from: mig.from, changes: mig.changes, kept: mig.kept, moved: mig.moved, resized: mig.resized, events: mig.events, touched: mig.touched, backedUp: copy.made, copyStored: copy.stored, source: 'autosave' });
       applyScenario(sc, 'replace');
+      adopt(); // (the fingerprint is that of the text as found: if the correction changed the story, the save below counts one up)
       // The saved text is replaced only once its copy is safe. With the browser's storage full the copy could not
       // be stored: nothing is written until the user has been offered it as a file (the upgrade message does that
       // and then calls releaseSaving). Until then the old text is still what the storage holds.
@@ -199,6 +294,7 @@ export function loadStored() {
       return { status: 'loaded', raw, ...partly };
     }
     applyScenario(sc, 'replace');
+    adopt();
     return { status: 'loaded', raw, ...partly };
   } catch {
     return damaged('failed');
@@ -215,22 +311,36 @@ export function releaseSaving() { if (!saveHeld) return; saveHeld = false; saveN
 /** Is saving held back just now, for either reason? */
 export const savingHeld = () => saveHeld || damagedHeld;
 
-/** Told about every attempt to save: ({ ok, error, doc }). src/sim/storyFile.js listens. */
+/** Told about every attempt to save: ({ ok, error, doc, stamp }), or ({ behind: true }). src/sim/storyFile.js listens. */
 const saveListeners = new Set();
+function tell(what) { for (const fn of saveListeners) { try { fn(what); } catch { /* a listener must never stop saving */ } } }
 /** Be told about every save, whether it worked or not. Returns a function that stops it. */
 export function onSave(fn) { saveListeners.add(fn); return () => saveListeners.delete(fn); }
 
 /**
  * Write the current scenario to localStorage now, and tell the listeners (the story file is written from there).
+ *
+ * Before writing, the storage is looked at: if it no longer holds what this page last read or wrote there, another
+ * tab has saved since, and this page writes nothing, neither here nor to the story file. It tells the listeners
+ * ({ behind: true }), which say so on screen and offer to load the newer story. (A tab that only sat there used to
+ * put its old story back over the newer one.)
  * @returns {boolean} true when the browser's storage holds it. False is never silent: a held save has its own
  *   message on screen, and a refused one is reported to the listeners, which show it (src/ui/storyFileUi.js).
  */
 export function saveNow() {
   if (saveHeld || damagedHeld) return false;
-  const doc = serializeScenario();
+  if (behind) return false;
+  const there = storedText();
+  if (there != null && there !== seenText) { behind = true; tell({ behind: true }); return false; }
+  const plain = serializeScenario();
+  const d = fingerprintOf(plain);
+  if (d !== identity.d) identity = { ...identity, rev: identity.rev + 1, d };
+  const doc = { ...plain, story: identity.id ? { id: identity.id, rev: identity.rev } : { rev: identity.rev } };
+  // (which version of the story file this grew out of goes into the same text: the two are never from different moments)
+  const text = JSON.stringify(fileBase ? { ...doc, fileBase } : doc);
   let ok = true, error = null;
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(doc)); } catch (err) { ok = false; error = err; }
-  for (const fn of saveListeners) { try { fn({ ok, error, doc }); } catch { /* a listener must never stop saving */ } }
+  try { localStorage.setItem(STORAGE_KEY, text); seenText = text; } catch (err) { ok = false; error = err; }
+  tell({ ok, error, doc, stamp: { ...identity } });
   return ok;
 }
 
@@ -274,7 +384,7 @@ export function exportScenario() {
 
 /** An empty scenario document. */
 export function emptyScenario() {
-  return { version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, name: 'Untitled scenario', objects: [], events: [], view: { jd: nowJd(), focus: 'sun', cameraDistance: 3.5 } };
+  return { version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, name: 'Untitled scenario', story: { id: newStoryId(), rev: 0 }, objects: [], events: [], view: { jd: nowJd(), focus: 'sun', cameraDistance: 3.5 } };
 }
 
 /**
@@ -338,7 +448,7 @@ export function exampleScenario(now = nowJd()) {
     { id: 'ev-opposition', jd: t + 400, title: 'Opposition watch', notes: '', color: '#5aa9ff' },
   ];
   return {
-    version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, name: 'Example scenario', objects, events,
+    version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, name: 'Example scenario', story: { id: newStoryId(), rev: 0 }, objects, events,
     view: { jd: t, focus: 'sun', selection: null, toggles: { ...DEFAULT_TOGGLES }, markerPx: 4, cameraDistance: 3.5 },
   };
 }

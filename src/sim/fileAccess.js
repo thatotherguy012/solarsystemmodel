@@ -142,6 +142,8 @@ export const remembered = {
 /** The dated copies kept inside the browser: records { id, kind, day, at, label, name, objects, events, key, text }. */
 export const copyStore = {
   all: () => run('copies', 'readonly', (s) => s.getAll()).then((list) => list ?? []),
+  /** One record, read back from the store (undefined: it is not there). */
+  one: (id) => run('copies', 'readonly', (s) => s.get(id)),
   /** Resolves to true when stored, undefined when it could not be. */
   put: (rec) => run('copies', 'readwrite', (s) => s.put(rec)),
   del: (id) => run('copies', 'readwrite', (s) => s.delete(id)),

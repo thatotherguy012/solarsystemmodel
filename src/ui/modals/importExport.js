@@ -6,22 +6,22 @@ import { openModal, confirmModal, h } from '../modal.js';
 import { esc } from '../format.js';
 import { migrateScenario } from '../../sim/migrate.js';
 import { showMoonNotice } from './moonNotice.js';
-import { keepPresentStory } from '../../sim/storyFile.js';
 
 /** Export the current scenario and confirm with a toast. */
 export function doExport(app) {
   try {
     const name = exportScenario();
-    app.toast(`Exported ${name}`, 'success');
+    app.toast(`Downloaded ${name}`, 'success');
   } catch (err) {
-    app.toast(`Export failed: ${err.message}`, 'error');
+    app.toast(`The download failed: ${err.message}`, 'error');
   }
 }
 
 /** Start a new empty scenario (after a confirmation). Returns true when done. */
 export async function newScenario(app) {
-  if (!(await confirmModal('New scenario', 'Clear all custom objects and events and start an empty scenario? The present one is kept among the earlier copies (Scenario ▾, Go back to an earlier copy…).', 'Clear'))) return false;
-  keepPresentStory('Before a new empty scenario was started');
+  if (!(await confirmModal('New scenario', `Clear all custom objects and events and start an empty scenario? The present one is kept among the earlier copies first (Scenario ▾, Go back to an earlier copy…).${app.storyFile?.fileSentence() ?? ''}`, 'Clear'))) return false;
+  // the present story is kept as a copy (checked), and the story file is let go: a different story never goes into it
+  if (app.storyFile && !(await app.storyFile.beforeReplacing('Before a new empty scenario was started'))) return false;
   applyScenario(emptyScenario(), 'replace');
   saveNow();
   app.afterScenarioLoad();
@@ -31,8 +31,8 @@ export async function newScenario(app) {
 
 /** Replace the current scenario with the example (after a confirmation). Returns true when done. */
 export async function loadExample(app) {
-  if (!(await confirmModal('Load example', 'Replace the current scenario with the example scenario (dated relative to today)? The present one is kept among the earlier copies (Scenario ▾, Go back to an earlier copy…).', 'Load example'))) return false;
-  keepPresentStory('Before the example scenario was loaded');
+  if (!(await confirmModal('Load example', `Replace the current scenario with the example scenario (dated relative to today)? The present one is kept among the earlier copies first (Scenario ▾, Go back to an earlier copy…).${app.storyFile?.fileSentence() ?? ''}`, 'Load example'))) return false;
+  if (app.storyFile && !(await app.storyFile.beforeReplacing('Before the example scenario was loaded'))) return false;
   applyScenario(exampleScenario(), 'replace');
   saveNow();
   app.afterScenarioLoad();
@@ -51,7 +51,7 @@ export function openImport(app) {
       <button class="btn" data-a="new">New empty scenario…</button>
       <button class="btn" data-a="example">Load example scenario…</button>
     </div>
-    <p class="muted small">Your work is autosaved in this browser. To keep it in a file of your own as well, use Scenario ▾, Save to a file…</p>
+    <p class="muted small">Your work is autosaved in this browser. ${app.storyFile?.supported() ? 'To keep it in a file of your own as well, use Scenario ▾, Save to a file…' : 'This browser cannot write to a file of yours: use Scenario ▾, Download a copy, to keep one.'}</p>
   </div>`);
   const foot = h(`<div class="btn-row"><span class="spacer"></span><button class="btn" data-a="close">Close</button>
     <button class="btn" data-a="merge" disabled>Merge into current</button><button class="btn primary" data-a="replace" disabled>Replace current</button></div>`);
@@ -97,8 +97,8 @@ export function openImport(app) {
   });
   foot.querySelector('[data-a=replace]').addEventListener('click', async () => {
     if (!parsed) return;
-    if (!(await confirmModal('Replace scenario', `Replace “${store.get().scenarioName}” with “${parsed.name}”? The present one is kept among the earlier copies (Scenario ▾, Go back to an earlier copy…).`, 'Replace'))) return;
-    keepPresentStory(`“${store.get().scenarioName}”, before “${parsed.name}” was imported in its place`);
+    if (!(await confirmModal('Replace scenario', `Replace “${store.get().scenarioName}” with “${parsed.name}”? The present one is kept among the earlier copies first (Scenario ▾, Go back to an earlier copy…).${app.storyFile?.fileSentence() ?? ''}`, 'Replace'))) return;
+    if (app.storyFile && !(await app.storyFile.beforeReplacing(`“${store.get().scenarioName}”, before “${parsed.name}” was imported in its place`))) return;
     applyScenario(parsed, 'replace');
     saveNow();
     app.afterScenarioLoad();
