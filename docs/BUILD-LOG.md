@@ -2074,7 +2074,23 @@ as fixed, and found four things still wrong, which were then put right:
   (`setMotions`). It leaves such a course out now, whoever hands it in.
 
 Also changed after the rerun: while a dialog is open, the short lines are shown at the top of the window, clear of
-the dialog's own buttons (one lay across the two buttons of the set-aside message).
+the dialog's own buttons (one lay across the two buttons of the set-aside message), and no more than the two newest
+of them at once (five in a row hid the titles in the events list).
+
+**A second run of the same scripts, on the pushed commit `8e1fea7`**, confirmed those four as fixed and found one
+more thing, with the second reviewer's `time.mjs`, which had been skipped for time the first time round: **the
+tool had become slower on ships with a trip.** Selecting an object took 10.9 ms (2.0 at `e34e6c6`), a key typed
+into the notes 12.8 ms (2.6), and for single ships 13 to 43 ms a key. Cause: the new look at whether a path passes
+through the Sun or a world was kept under the leg's record, and that record is made anew at every change to the
+story, so the look (15 to 30 ms) was taken again at every key. Now the answer is kept under what the path is (the
+job that works it out, or its ends and dates, and which solution is flown); the look itself is cheaper (the ship's
+places are worked out once for all the worlds, and a world whose distance from the Sun never falls within the
+path's is not looked at: 2 to 13 ms); and the first look is not taken on the click at all but a moment later, the
+screen being told when it is known (the warning for Zephyr appears 116 ms after the first click, 12 to 14 ms after
+later ones). Measured again, medians in ms for a story of 22 objects and one of 118 (older build / `e34e6c6` /
+this build): selecting 2.4, 2.6, 2.3 and 2.6, 2.5, 2.9; a key in the notes 2.6, 2.7, 2.8 and 11.3, 11.2, 11.6;
+a course by G 7.5, 9.3, 8.9 and 19.1, 18.8, 20.5; opening the edit form 19.8, 22.4, 24.2 and 29, 31.1, 34 (the
+form is 2 to 3 ms slower, at the edge of what these runs can tell apart); opening the story 780, 825, 782.
 
 What the rerun showed and is left as it is, each for its reason:
 
@@ -2123,11 +2139,11 @@ undo, with "This path passes through the Sun…" under its trip in the Simple in
 | Run | Result |
 |---|---|
 | `npm run validate` | exit 0: eight scripts, all "ALL ... PASSED" |
-| `npm run test:numeric` | 412 unit tests pass, 0 fail, 73 s (388 at `e34e6c6`). `history.test.mjs` 22, `delete-rule.test.mjs` 13, `set-aside.test.mjs` 20, `trip-table.test.mjs` 7 (new), `undo-random.test.mjs` 41 |
+| `npm run test:numeric` | 417 unit tests pass, 0 fail, 71 s (388 at `e34e6c6`). `history.test.mjs` 22, `delete-rule.test.mjs` 13, `set-aside.test.mjs` 20, `trip-table.test.mjs` 7 (new), `passes-through.test.mjs` 5 (new), `undo-random.test.mjs` 41 |
 | The randomised test with 200 seeds (`SSM_SEEDS=200`) | 201 pass, 0 fail (4 min 18 s) |
 | Click-through tests in Chrome, the three groups one after the other | 243 passed: 117 from the source files, 117 from disk, 9 on the full edition with test maps (106, 106 and 9 at `e34e6c6`; `tests/e2e/undo-round4.spec.js` adds 11 to each of the first two) |
 | `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %, headless) | 13 passed (1.4 min), on a full edition built outside the project |
-| The reviewer's 1,392 trips against the build of `2a2d369` | 1,392 identical (run again after the last change to the source) |
+| The reviewer's 1,392 trips against the build of `2a2d369` | 1,392 identical (run on the source of `8e1fea7`; what changed after that is only how the look at a path is remembered and shown, and the 144-trip table test passes on it) |
 | The same tests on the reviewed commit `e34e6c6` | unit: of the 288 tests run there with these test files, 81 fail (every test named for a finding, every seed of the grown random test, every group of the trip table); browser: all 11 tests of `undo-round4.spec.js` fail against that commit's light edition |
 
 **The randomised test as it now is** (`tests/numeric/undo-random.test.mjs`). From a rich story (the example; ships
@@ -2154,15 +2170,14 @@ torch trips, 195 identical to the build before undo (before: 184; 29 cut off by 
 `phys`/`cmp` 547 of 550 identical (before: 517), the three others being coasts that neither build can target and
 whose older simple path had points at 10^12 AU and beyond; `rnd` (60 seeds, 7,588 steps, 1,340 deletes) no failure
 line and nothing moved. First reviewer, browser, and the second reviewer's scripts (`ev`, `t1` to `t7`, `t9`, `t10`,
-`t5b`, `both`, `both2`, `cu`, `ab`, `state`, `ui`), on a light and a full build: each finding seen fixed, with the
-four exceptions and the four things left as they are that are set out above; no console error from the new builds.
-These browser scripts were run before the last four fixes (named kept places, the place remembered for a date, the
-stored kept stop, the store's refusal) and the move of the lines to the top of the window; the tool's own 243
-click-through tests and the 13 on the real edition were run after them.
+`t5b`, `both`, `both2`, `cu`, `ab`, `state`, `ui`, `nan`, `globe`, `t8`, `solo`, `solo2`, `time`), on a light and a
+full build: run twice, the second time on the pushed commit `8e1fea7`, each finding seen fixed, with what is left
+as it is set out above; no console error from the new builds. The timing script was run twice more, on the build
+with the last change. The tool's own 243 click-through tests and the 13 on the real edition were run after every
+change, the last time on the code as committed.
 
-Not run: the click-through tests in Edge and Firefox; the second reviewer's `br`, `globe`, `time`, `t8`, `solo`,
-`solo2`. Not done: a check by hand in a visible window (the owner works at this computer; everything here ran
-headless).
+Not run: the click-through tests in Edge and Firefox; the second reviewer's `br` (it needs Chrome and Firefox). Not
+done: a check by hand in a visible window (the owner works at this computer; everything here ran headless).
 
-**Size:** light edition 2,754,422 bytes (2,734,834 at `e34e6c6`; limit 3 MB). Full edition, as built in the scratch
+**Size:** light edition 2,755,693 bytes (2,734,834 at `e34e6c6`; limit 3 MB). Full edition, as built in the scratch
 folder: 88 files, 203.2 MB.
