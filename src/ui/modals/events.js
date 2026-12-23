@@ -17,7 +17,7 @@ export function openEvents(app, opts = {}) {
   const foot = h(`<div class="btn-row">
     <button class="btn" data-a="add">＋ Add event at current time</button><span class="spacer"></span>
     <button class="btn primary" data-a="close">Done</button></div>`);
-  const modal = openModal({ title: 'Story events', body, footer: foot, wide: true, onClose: () => unsub() });
+  const modal = openModal({ title: 'Story events', body, footer: foot, wide: true, allowUndo: true, onClose: () => unsub() });
   const list = body.querySelector('[data-f=list]');
 
   function render() {
@@ -52,7 +52,7 @@ export function openEvents(app, opts = {}) {
     if (a === 'jump') { store.set({ jd: e.jd }); app.toast(`Jumped to “${e.title}”`); }
     else if (a === 'edit') { editing = e.id; render(); }
     else if (a === 'cancel') { editing = null; render(); }
-    else if (a === 'del') { deleteEvent(e.id); app.toast('Event deleted'); }
+    else if (a === 'del') { deleteEvent(e.id); app.toast(`Deleted the event “${e.title}”. Ctrl+Z brings it back.`, 'info', 5000); }
     else if (a === 'save') {
       const jd = parseDateToJd(tr.querySelector('[data-e=date]').value);
       if (!Number.isFinite(jd)) { tr.querySelector('[data-e=date]').classList.add('invalid'); app.toast('Invalid date', 'error'); return; }

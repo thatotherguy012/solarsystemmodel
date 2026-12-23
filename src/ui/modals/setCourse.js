@@ -155,7 +155,7 @@ export function openSetCourse(app, id) {
     const motion = plan.apply(true);
     const eta = motion.stops[motion.stops.length - 1].arriveJd;
     modal.close();
-    applyMotions(app, [{ id, motion }], `Course set: ${plan.targetName}, ETA ${whenText(eta, s.jd)}`);
+    applyMotions(app, [{ id, motion }], `Course set: ${plan.targetName}, ETA ${whenText(eta, s.jd)}`, `set the course of ${obj.name}`);
   });
   compute();
 }

@@ -4,7 +4,7 @@ import { vlen } from '../astro/vec3.js';
 import { formatJd } from '../astro/time.js';
 import { getBody } from '../sim/ephemeris.js';
 import {
-  nameOf, nameOfStop, routePhase, legData, terminalDrift, velocityOf, existsAt, isWaypoint, isHold, legSpec,
+  nameOf, nameOfStop, routePhase, legData, terminalDrift, velocityOf, existsAt, isWaypoint, isHold, legSpec, problemOf,
 } from '../sim/custom.js';
 import { thrustSummary } from '../sim/legPhysics.js';
 import { fmtKmS, fmtDuration } from './format.js';
@@ -36,6 +36,7 @@ function motionText(m, ctx) {
 
 function stopText(stop, ctx) {
   if (stop.ref) return `Parked at ${nameOf(stop.ref, ctx)}`;
+  if (stop.was && isWaypoint(stop)) return `Where ${stop.was} was`;
   if (isHold(stop)) return motionText(stop.motion, ctx);
   if (isWaypoint(stop)) return 'Holding at a course-change point';
   return 'Holding position in space';
@@ -54,6 +55,8 @@ export function statusOf(id, jd, ctx) {
   }
   const o = ctx.byId.get(id);
   if (!o) return { text: '', kind: 'static' };
+  const problem = problemOf(id, ctx);
+  if (problem) return { text: `Set aside: ${problem.why}`, kind: 'inactive' };
   if (!existsAt(o, jd)) {
     return { text: o.existsFromJd != null && jd < o.existsFromJd ? `Does not exist yet (from ${whenText(o.existsFromJd, jd)})` : 'No longer exists', kind: 'inactive' };
   }

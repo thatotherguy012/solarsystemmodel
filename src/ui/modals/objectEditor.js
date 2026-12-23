@@ -6,15 +6,16 @@ import { AU_KM, DEG, G0_M_S2, auDay2ToMS2, auDayToKmS } from '../../astro/consta
 import { formatJd, parseDateToJd } from '../../astro/time.js';
 import { periodDays } from '../../astro/kepler.js';
 import { vdist } from '../../astro/vec3.js';
-import { store, newId, upsertObject, deleteObject, selectAndFocus } from '../../sim/store.js';
+import { store, newId, upsertObject, selectAndFocus } from '../../sim/store.js';
 import { getBody, equatorialPlane, getPosition } from '../../sim/ephemeris.js';
 import {
   OBJECT_TYPES, TYPE_GLYPHS, DRIVE_TYPES, DEFAULT_ACCEL_G, resolveRoute, positionOf, muOf, nameOf, nameOfStop, idExists,
-  driveOf, isWaypoint, isHold, legSpec,
+  driveOf, isWaypoint, isHold, legSpec, problemIfSaved,
 } from '../../sim/custom.js';
 import { onTrajectoryUpdate } from '../../sim/trajectory.js';
 import { ballisticSummary, auditSummary, thrustSummary, stopGravity } from '../../sim/legPhysics.js';
-import { openModal, confirmModal, h } from '../modal.js';
+import { openModal, h } from '../modal.js';
+import { askDeleteObject } from '../deleteObject.js';
 import { refPicker, FIXED_REF } from '../components.js';
 import { pickPlace, hasSolidSurface, placeText, normLon, worldName } from '../globePicker.js';
 import { fmtKm, fmtDist, fmtKmS, fmtG, fmtDuration, fmtSpeedKmS, fmtAu, fmtMkm, esc } from '../format.js';
@@ -217,7 +218,7 @@ export function openObjectEditor(app, id = null, prefill = null) {
   </div>`);
   if (!simpleMode) body.querySelector('[data-f=advanced]').classList.add('flat');
   const foot = h(`<div class="btn-row">
-    ${existing ? '<button class="btn danger" data-a="delete" title="Delete this object (cannot be undone)">Delete</button>' : ''}
+    ${existing ? '<button class="btn danger" data-a="delete" title="Delete this object. What depends on it is named first, and Undo brings it back.">Delete</button>' : ''}
     <span class="spacer"></span>
     <button class="btn" data-a="cancel">Cancel</button>
     <button class="btn primary" data-a="save">${existing ? 'Save' : 'Create'}</button>
@@ -528,9 +529,9 @@ export function openObjectEditor(app, id = null, prefill = null) {
           </td>`;
         if (st.raw) {
           const w = st.raw;
-          const what = isHold(w) ? esc(nameOfStop(w, store.get().ctx)) : `Course change${w.aborted ? ` <span class="muted">(was bound for ${esc(nameOfStop(w.aborted, store.get().ctx))})</span>` : ''}${w.leg?.profile === 'drift' ? ' <span class="muted">(after drifting)</span>' : ''}`;
+          const what = w.was ? `Where ${esc(w.was)} was` : isHold(w) ? esc(nameOfStop(w, store.get().ctx)) : `Course change${w.aborted ? ` <span class="muted">(was bound for ${esc(nameOfStop(w.aborted, store.get().ctx))})</span>` : ''}${w.leg?.profile === 'drift' ? ' <span class="muted">(after drifting)</span>' : ''}`;
           const speed = isWaypoint(w) ? ` · ${fmtSpeedKmS(auDayToKmS(Math.hypot(+w.vx || 0, +w.vy || 0, +w.vz || 0)))}` : '';
-          const tr = h(`<tr class="raw-stop"><td class="muted">${i + 1}</td><td>${what}<div class="muted small">recorded by a command${speed}</div></td>
+          const tr = h(`<tr class="raw-stop"><td class="muted">${i + 1}</td><td>${what}<div class="muted small">${w.was ? `kept when ${esc(w.was)} was deleted` : 'recorded by a command'}${speed}</div></td>
             <td class="mono small">${w.arriveJd != null ? jdStr(w.arriveJd) : '—'}</td><td class="mono small">${w.departJd != null ? jdStr(w.departJd) : '—'}</td>${btns}</tr>`);
           bindRowButtons(tr, i);
           tbody.appendChild(tr);
@@ -700,6 +701,12 @@ export function openObjectEditor(app, id = null, prefill = null) {
     if (Number.isFinite(from) && Number.isFinite(until) && until <= from) errors.push('“Exists until” must be after “exists from”.');
     if (!d.name.trim()) errors.push('Name is required.');
     if (DRIVE_TYPES.has(d.type) && d.driveKind === 'torch' && !(num(d.driveAccel, NaN) > 0)) errors.push('Drive acceleration must be a positive number of g.');
+    // Saved like this, could it be worked out? Not if it is placed at, or travels to, something that is set aside,
+    // or if it would close a circle (its trip ends at a ship whose own trip ends at it). Refused here, with the reason.
+    if (motion && !errors.length) {
+      const p = problemIfSaved({ ...(existing ?? {}), id: d.id, name: d.name.trim() || 'This object', type: d.type, motion }, store.get().objects);
+      if (p) errors.push(`This cannot be worked out: ${p.why}. ${p.advice}`);
+    }
     return { motion, errors, warnings, info, from, until };
   }
 
@@ -803,10 +810,6 @@ export function openObjectEditor(app, id = null, prefill = null) {
     if (d.isNew) selectAndFocus(obj.id);
   });
   foot.querySelector('[data-a=delete]')?.addEventListener('click', async () => {
-    if (await confirmModal('Delete object', `Delete “${existing.name}”? This cannot be undone.`, 'Delete')) {
-      deleteObject(existing.id);
-      modal.close();
-      app.toast(`Deleted ${existing.name}`, 'success');
-    }
+    if (await askDeleteObject(app, existing.id)) modal.close();
   });
 }

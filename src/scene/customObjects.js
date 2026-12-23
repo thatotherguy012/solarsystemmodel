@@ -1,7 +1,7 @@
 // Custom objects: fixed-screen-size markers, labels with type glyphs, orbit ellipses and route paths. §6.
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { existsAt, positionOf, customPath, orbitMotionElements, referencedIds, routeAnchor, isFlybyStop, legSpec, pathSignature, TYPE_GLYPHS } from '../sim/custom.js';
+import { existsAt, positionOf, customPath, orbitMotionElements, referencedIds, routeAnchor, isFlybyStop, legSpec, pathSignature, TYPE_GLYPHS, isSetAside } from '../sim/custom.js';
 import { sampleOrbit, getBody } from '../sim/ephemeris.js';
 import { surfacePoint } from '../sim/observer.js';
 import { makeDynamicLine, setLinePoints, ringTexture } from './util.js';
@@ -193,7 +193,8 @@ export function createCustomObjects(scene, opts = {}) {
     for (const e of entries.values()) {
       const o = e.obj;
       const pinned = o.id === selection || o.id === focus;
-      let visible = !hidden.has(o.id) && (toggles.custom || pinned) && existsAt(o, jd);
+      // (an object that is set aside has no place: it is in the list, with the reason, and not in the picture)
+      let visible = !hidden.has(o.id) && (toggles.custom || pinned) && existsAt(o, jd) && !isSetAside(o.id, ctx);
       const W = positionOf(o.id, jd, ctx) ?? [0, 0, 0];
       let rel = [W[0] - F[0], W[1] - F[1], W[2] - F[2]];
       const m = o.motion || {};

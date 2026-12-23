@@ -7,7 +7,7 @@ import { vdist } from '../../astro/vec3.js';
 import { formatJd, parseDateToJd } from '../../astro/time.js';
 import { brachistochroneTime } from '../../astro/lambert.js';
 import { store } from '../../sim/store.js';
-import { positionOf, nameOf, solveBrachistochroneTime, legData } from '../../sim/custom.js';
+import { positionOf, nameOf, solveBrachistochroneTime, legData, problemOf } from '../../sim/custom.js';
 import { onTrajectoryUpdate, cancelGroup } from '../../sim/trajectory.js';
 import { ballisticSummary, stopGravity } from '../../sim/legPhysics.js';
 import { openModal, h } from '../modal.js';
@@ -121,6 +121,8 @@ export function openPlanner(app, init = {}) {
     if (!Number.isFinite(t0)) errs.push('Departure is not a valid date (YYYY-MM-DD HH:MM).');
     if (!state.from || !state.to) errs.push('Choose both endpoints.');
     if (state.from && state.from === state.to) errs.push('From and To must differ.');
+    // an object that is set aside has no place to plan from or to
+    for (const id of [state.from, state.to]) { const p = id ? problemOf(id, ctx) : null; if (p) errs.push(`${nameOf(id, ctx)} is set aside, so no trip can be planned with it: ${p.why}. ${p.advice}`); }
     if (ballisticMode && (Number.isNaN(parkDep) || Number.isNaN(parkArr))) errs.push('Parking altitudes must be non-negative numbers of km (or blank for the default).');
     if (errs.length) { out.innerHTML = errs.map((e) => `<div class="msg err">✕ ${esc(e)}</div>`).join(''); scan.innerHTML = ''; return; }
     const P0 = positionOf(state.from, t0, ctx);

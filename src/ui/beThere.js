@@ -96,6 +96,9 @@ export async function viewFromObject(app, id) {
   const s = store.get();
   const o = s.ctx.byId.get(id);
   if (!o || !simReady(app)) return;
+  // an object that is set aside has no place to stand at
+  const problem = s.ctx.problems?.get(id);
+  if (problem) { app.toast(`${o.name} is set aside, so there is no place to view from: ${problem.why}. ${problem.advice}`, 'error', 9000); return; }
   const spec = safe(() => observer.specForObject(o)) ?? { kind: 'object', id };
   const st = safe(() => observer.observerState(spec, s.jd, s.ctx));
   if (st?.ok) { enterBeThere(spec); return; }
@@ -115,7 +118,7 @@ export async function viewFromObject(app, id) {
   // the object may have been changed or deleted while the user was choosing
   const now = store.get().ctx.byId.get(placeId);
   if (!now || now.motion?.kind !== 'colocated' || now.motion.parent !== world) return;
-  patchObject(placeId, { motion: { ...now.motion, lat: pt.lat, lon: pt.lon } });
+  patchObject(placeId, { motion: { ...now.motion, lat: pt.lat, lon: pt.lon } }, { label: `choose the place of ${now.name}` });
   app.toast(`Saved: ${now.name} stands at ${placeText(pt.lat, pt.lon)} on ${where}.`, 'success', 6000);
   const s2 = store.get();
   const again = s2.ctx.byId.get(id);

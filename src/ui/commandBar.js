@@ -2,7 +2,7 @@
 // Cut engines, Drive quick-edit, Set course… — and the targeting controller: crosshair cursor, live preview path and
 // tooltip while hovering a body / ship / station or a point on the ecliptic plane, click to apply (with Undo), Esc to
 // cancel. Shift-click adds ships to the selection; a command then applies to each of them.
-import { store, selectedIds } from '../sim/store.js';
+import { store, selectedIds, setMotions, history } from '../sim/store.js';
 import { driveOf, nameOf, TYPE_GLYPHS, DEFAULT_ACCEL_G } from '../sim/custom.js';
 import { planCourse, planCutEngines } from '../sim/commands.js';
 import { modalOpen } from './modal.js';
@@ -35,29 +35,28 @@ export function planText(plan, jd, { withTarget = true } = {}) {
 }
 
 /**
- * Apply new motions to ships with one Undo for all of them.
+ * Apply new motions to ships: one step of the history for all of them, with an Undo button on the line that says so.
  * @param {Object} app
  * @param {{id:string, motion:Object}[]} changes
  * @param {string} message toast text
+ * @param {string} [label] the step's name, as it reads after "Undo: "
  */
-export function applyMotions(app, changes, message) {
+export function applyMotions(app, changes, message, label = null) {
   if (!changes.length) return;
   const s = store.get();
-  const before = new Map();
-  const next = s.objects.map((o) => {
-    const c = changes.find((x) => x.id === o.id);
-    if (!c) return o;
-    before.set(o.id, o);
-    return { ...o, motion: c.motion };
-  });
-  store.set({ objects: next });
-  app.toast(message, 'success', 9000, {
-    label: 'Undo',
+  const before = changes.map((c) => s.ctx.byId.get(c.id)).filter(Boolean);
+  const who = before.length === 1 ? before[0].name : `${before.length} ships`;
+  const stepId = setMotions(changes, label ?? `set the course of ${who}`);
+  app.undoToast(message, stepId, {
     title: 'Restore the previous course',
-    onClick: () => {
-      const cur = store.get().objects;
-      store.set({ objects: cur.map((o) => before.get(o.id) ?? o) });
-      app.toast('Course change undone', 'info');
+    undone: 'Course change undone',
+    // other changes were made since: put just these ships' courses back, as a step of its own
+    selective: () => {
+      const cur = store.get().ctx;
+      const back = before.filter((o) => cur.byId.has(o.id)).map((o) => ({ id: o.id, motion: o.motion }));
+      if (!back.length) return false;
+      setMotions(back, `put back the course of ${who}`);
+      return true;
     },
   });
 }
@@ -297,7 +296,7 @@ export function initCommandBar(app) {
       changes.push({ id, motion: r.motion });
       msgs.push(`${o.name} drifting at ${fmtKmS(r.speed)}`);
     }
-    if (changes.length) applyMotions(app, changes, `Engines cut: ${msgs.join(', ')}`);
+    if (changes.length) applyMotions(app, changes, `Engines cut: ${msgs.join(', ')}`, `cut the engines of ${changes.length === 1 ? s.ctx.byId.get(changes[0].id).name : `${changes.length} ships`}`);
     if (fails.length) app.toast(fails.join('; '), changes.length ? 'info' : 'error', 5000);
   }
 
@@ -330,7 +329,8 @@ export function initCommandBar(app) {
       if (kind === 'torch' && !(g > 0)) { accel.classList.add('invalid'); return; }
       const drive = kind === 'torch' ? { kind: 'torch', accelG: g } : { kind };
       const set = new Set(ids);
-      store.set({ objects: store.get().objects.map((o) => (set.has(o.id) ? { ...o, drive } : o)) });
+      const who = ids.length === 1 ? nameOf(ids[0], store.get().ctx) : `${ids.length} ships`;
+      history.step(`change the drive of ${who}`, () => store.set({ objects: store.get().objects.map((o) => (set.has(o.id) ? { ...o, drive } : o)) }));
       pop.hidden = true;
       app.toast(`Drive set: ${kind === 'torch' ? `torch ${fmtG(g)}` : kind === 'coast' ? 'coast' : 'none'}`, 'success');
     };

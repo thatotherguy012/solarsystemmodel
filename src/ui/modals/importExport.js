@@ -1,6 +1,6 @@
 // Import (file → preview → merge/replace), new/example scenario, and export. §8, §9.
 import { validateScenario, applyScenario, exportScenario, exampleScenario, emptyScenario, saveNow } from '../../sim/scenario.js';
-import { store } from '../../sim/store.js';
+import { store, history } from '../../sim/store.js';
 import { formatJd } from '../../astro/time.js';
 import { openModal, confirmModal, h } from '../modal.js';
 import { esc } from '../format.js';
@@ -25,7 +25,7 @@ export async function newScenario(app) {
   applyScenario(emptyScenario(), 'replace');
   saveNow();
   app.afterScenarioLoad();
-  app.toast('Started a new empty scenario', 'success');
+  app.toast(`Started a new empty scenario.${app.storyFile ? ' The one before is among the earlier copies (Scenario ▾).' : ''}`, 'success', 7000);
   return true;
 }
 
@@ -36,7 +36,7 @@ export async function loadExample(app) {
   applyScenario(exampleScenario(), 'replace');
   saveNow();
   app.afterScenarioLoad();
-  app.toast('Loaded the example scenario', 'success');
+  app.toast(`Loaded the example scenario.${app.storyFile ? ' The one before is among the earlier copies (Scenario ▾).' : ''}`, 'success', 7000);
   return true;
 }
 
@@ -89,7 +89,7 @@ export function openImport(app) {
   foot.querySelector('[data-a=close]').addEventListener('click', () => modal.close());
   foot.querySelector('[data-a=merge]').addEventListener('click', () => {
     if (!parsed) return;
-    applyScenario(parsed, 'merge');
+    history.step(`merge the imported “${parsed.name}”`, () => applyScenario(parsed, 'merge')); // (one step: Ctrl+Z takes the whole import out again)
     saveNow();
     modal.close();
     app.toast(`Merged ${parsed.objects.length} objects and ${parsed.events.length} events`, 'success');
@@ -103,7 +103,7 @@ export function openImport(app) {
     saveNow();
     app.afterScenarioLoad();
     modal.close();
-    app.toast(`Loaded ${parsed.name}`, 'success');
+    app.toast(`Loaded ${parsed.name}.${app.storyFile ? ' The one before is among the earlier copies (Scenario ▾).' : ''}`, 'success', 7000);
     showMoonNotice(app, moonReport);
   });
   body.querySelector('[data-a=new]').addEventListener('click', async () => { if (await newScenario(app)) modal.close(); });

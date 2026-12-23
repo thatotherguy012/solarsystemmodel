@@ -8,11 +8,11 @@ import { measuredWorst } from '../sim/accuracy.js';
 import { vsub, vlen } from '../astro/vec3.js';
 import { stateToElements } from '../astro/kepler.js';
 import { formatJd } from '../astro/time.js';
-import { store, patchObject, deleteObject } from '../sim/store.js';
+import { store, patchObject } from '../sim/store.js';
 import { getBody, getState, getMu, isMuEstimated, moonsOf, allBodies } from '../sim/ephemeris.js';
 import {
   customState, existsAt, nameOf, nameOfStop, motionSummary, positionOf, velocityOf, muOf, routePhase, legData, isFlybyStop,
-  isWaypoint, driveOf, driftResult, TYPE_GLYPHS,
+  isWaypoint, driveOf, driftResult, TYPE_GLYPHS, problemOf,
 } from '../sim/custom.js';
 import { onTrajectoryUpdate } from '../sim/trajectory.js';
 import { ballisticSummary } from '../sim/legPhysics.js';
@@ -21,7 +21,7 @@ import { fmtAu, fmtKm, fmtMkm, fmtDist, fmtKmS, fmtSpeedKmS, fmtLightTime, fmtG,
 import { ballisticHtml, auditHtml, flybysHtml, routeDeltaVHtml, thrustHtml } from './legInfo.js';
 import { statusOf, tripFacts, whenText } from './status.js';
 import { commandableIds } from './commandBar.js';
-import { confirmModal } from './modal.js';
+import { askDeleteObject } from './deleteObject.js';
 import { viewFromObject, viewFromSurface } from './beThere.js';
 import { hasSolidSurface, hasPlace, placeText, worldName } from './globePicker.js';
 
@@ -29,6 +29,8 @@ const TABS = [['overview', 'Overview'], ['distances', 'Distances'], ['orbit', 'O
 /** Throttle for live refreshes (fast enough to follow timeline scrubbing). */
 const REFRESH_MS = 100;
 const DETAILS_KEY = 'ssm.ui.detailsOpen';
+/** Counts the visits to a notes box: everything typed during one visit is one step of the history. */
+let noteVisits = 0;
 
 /** State (r, v) of any id at jd. */
 function stateOf(id, jd, ctx) {
@@ -127,7 +129,12 @@ export function initInspector(app) {
   function bindNotes(ta, o) {
     if (!ta) return;
     ta.value = o.notes || '';
-    ta.addEventListener('input', () => patchObject(o.id, { notes: ta.value }));
+    let visit = null;
+    ta.addEventListener('focus', () => { visit = `notes:${o.id}:${++noteVisits}`; });
+    ta.addEventListener('input', () => {
+      visit ??= `notes:${o.id}:${++noteVisits}`;
+      patchObject(o.id, { notes: ta.value }, { label: `notes of ${o.name}`, merge: visit });
+    });
   }
 
   function renderTab(s) {
@@ -182,7 +189,7 @@ export function initInspector(app) {
       <div class="section-title">State at <span data-f="when"></span></div>
       <dl class="kv" data-f="state"></dl>
       ${o && !simple() ? `<div class="section-title">Notes</div><textarea class="notes" data-notes rows="5" placeholder="Notes (saved automatically)"></textarea>` : ''}
-      ${o ? '<div class="insp-actions end"><button class="btn small danger" data-act="delete" title="Delete this object (cannot be undone)">Delete object</button></div>' : ''}`;
+      ${o ? '<div class="insp-actions end"><button class="btn small danger" data-act="delete" title="Delete this object. What depends on it is named first, and Undo brings it back.">Delete object</button></div>' : ''}`;
   }
 
   function row(k, v, cls = '') {
@@ -219,6 +226,15 @@ export function initInspector(app) {
     renderBadges(s, id, o);
     renderStatus(s, id);
     renderPosition(s, id);
+    // Set aside (it refers to something that is gone, or goes round in a circle): no figures, the reason instead.
+    const problem = o ? problemOf(id, s.ctx) : null;
+    if (problem) {
+      const note = `<div class="set-aside-note" data-f="set-aside">${esc(problem.text)}</div>`;
+      const simpleEl = host.querySelector('[data-f=simple]'), bodyEl = host.querySelector('[data-f=body]');
+      setHtml(simpleEl ?? bodyEl, note);
+      if (simpleEl && bodyEl) setHtml(bodyEl, '<p class="muted small">No figures while it is set aside.</p>');
+      return;
+    }
     if (simple()) refreshSimple(s, id, o);
     const details = host.querySelector('details[data-f=details]');
     if (details && !details.open) return;
@@ -321,8 +337,9 @@ export function initInspector(app) {
     const badges = [];
     if (o) {
       if (!existsAt(o, s.jd)) badges.push(['warn', o.existsFromJd != null && s.jd < o.existsFromJd ? 'Not yet exists' : 'No longer exists']);
-      const err = s.ctx.errors.get(o.id);
-      if (err) badges.push(['err', `⚠ ${err}`]);
+      const err = s.ctx.errors.get(o.id), problem = problemOf(o.id, s.ctx);
+      if (problem) badges.push(['err', '⚠ Set aside', problem.text]);
+      else if (err) badges.push(['err', `⚠ ${err}`]);
     }
     // what the Scenic look draws for this world that is not from observation (brief: mark it "illustrative")
     const prov = !o && getBody(id) && s.look === 'scenic' ? scenicProvenance(getBody(id), app.view?.scenic, s.jd) : null;
@@ -441,7 +458,7 @@ export function initInspector(app) {
     html += '<table class="itin"><thead><tr><th>#</th><th>Stop</th><th>Arrive</th><th>Depart</th></tr></thead><tbody>';
     m.stops.forEach((st2, i) => {
       const fly = isFlybyStop(m.stops, i);
-      const label = isWaypoint(st2) ? `<span class="muted">course change${st2.aborted ? ` (was bound for ${esc(nameOfStop(st2.aborted, s.ctx))})` : ''}</span>`
+      const label = st2.was ? esc(nameOfStop(st2, s.ctx)) : isWaypoint(st2) ? `<span class="muted">course change${st2.aborted ? ` (was bound for ${esc(nameOfStop(st2.aborted, s.ctx))})` : ''}</span>`
         : st2.ref ? esc(nameOf(st2.ref, s.ctx)) : st2.kind === 'hold' ? esc(nameOfStop(st2, s.ctx)) : `(${(+st2.x).toFixed(3)}, ${(+st2.y).toFixed(3)}, ${(+st2.z).toFixed(3)}) AU`;
       html += `<tr><td>${i + 1}</td><td>${label}</td>
         <td class="mono">${st2.arriveJd != null ? formatJd(st2.arriveJd) : '—'}</td><td class="mono">${fly ? '<span class="muted">flyby</span>' : st2.departJd != null ? formatJd(st2.departJd) : '—'}</td></tr>`;
@@ -598,13 +615,7 @@ export function initInspector(app) {
     else if (act === 'edit') app.openEditor(s.selection);
     else if (act === 'view-here') viewFromObject(app, s.selection);
     else if (act === 'view-surface') viewFromSurface(app, s.selection);
-    else if (act === 'delete') {
-      const o = s.ctx.byId.get(s.selection);
-      if (o && await confirmModal('Delete object', `Delete “${o.name}”? This cannot be undone (export first if unsure).`, 'Delete')) {
-        deleteObject(o.id);
-        app.toast(`Deleted ${o.name}`, 'success');
-      }
-    }
+    else if (act === 'delete') await askDeleteObject(app, s.selection);
   });
 
   store.subscribe((s, changed) => {

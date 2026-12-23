@@ -2,7 +2,7 @@
 import './styles.css';
 import { buildCatalog } from './data/catalog.js';
 import { initEphemeris, hasBody } from './sim/ephemeris.js';
-import { store, selectAndFocus, deselect, toggleMultiSelect, enterBeThere, exitBeThere, setBeThereOptions } from './sim/store.js';
+import { store, history, selectAndFocus, deselect, toggleMultiSelect, enterBeThere, exitBeThere, setBeThereOptions } from './sim/store.js';
 import { nameOf } from './sim/custom.js';
 import { loadStored, applyScenario, exampleScenario, startAutosave, saveNow } from './sim/scenario.js';
 import { createRenderer, focusDistanceFor } from './scene/renderer.js';
@@ -33,6 +33,8 @@ import { parseDateToJd } from './astro/time.js';
 import { initBeTherePanel, viewProblemText } from './ui/beThere.js';
 import { initGlobePicker } from './ui/globePicker.js';
 import { initStoryFileUi } from './ui/storyFileUi.js';
+import { initHistoryUi } from './ui/historyUi.js';
+import { initSetAsideNotice } from './ui/setAside.js';
 
 initEphemeris(buildCatalog());
 
@@ -125,6 +127,8 @@ onTrajectoryUpdate(() => {
 initPanels(app);
 app.sidebar = initSidebar(app);
 initTopbar(app);
+// Undo and redo: Ctrl+Z, Ctrl+Y, the pair of buttons in the top bar, and the Undo on the line after a change
+app.history = initHistoryUi(app);
 app.commands = initCommandBar(app);
 initInspector(app);
 initTimebar(app);
@@ -171,7 +175,7 @@ renderBanner();
 const urlParams = new URLSearchParams(location.search);
 if (import.meta.env.DEV || urlParams.has('test')) {
   window.__ssm = {
-    store, app, applyScenario, exampleScenario, edition: EDITION, api: { getBodyFrame, getPosition, getBody, lonLatToDirection, directionToLonLat },
+    store, app, history, applyScenario, exampleScenario, edition: EDITION, api: { getBodyFrame, getPosition, getBody, lonLatToDirection, directionToLonLat },
     // the message after an upgrade, as any part of the tool that opens an older story may call it
     showUpgradeMessage: (report) => showMoonNotice(app, report),
     // "View from here": start it from an exact place, leave it, set its options (the tests stand on chosen spots)
@@ -201,5 +205,9 @@ if (import.meta.env.DEV || urlParams.has('test')) {
 // every visit, and in every tab, until it has been closed.
 const upgraded = takeMigrationReport();
 if (upgraded) showMoonNotice(app, upgraded); else showUnseenUpgrade(app);
+
+// Objects whose place cannot be worked out (they refer to something that is gone, or go round in a circle) are set
+// aside, not lost: say which, and why, now and whenever another one becomes so.
+app.setAside = initSetAsideNotice(app);
 
 if (firstRun) toast('Loaded the example scenario. Click any object to inspect it; press Help for controls.', 'info', 6000);

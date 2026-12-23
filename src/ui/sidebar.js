@@ -1,9 +1,9 @@
 // Left sidebar: object browser with collapsible groups, moons nested under planets, search filter, and per-object
 // visibility (eye toggles; hiding a planet also hides its moons; groups have show all / hide all). §8.
-import { store, deleteObject, hiddenSetOf, setHidden, toggleHidden } from '../sim/store.js';
+import { store, hiddenSetOf, setHidden, toggleHidden } from '../sim/store.js';
 import { allBodies, moonsOf, getBody } from '../sim/ephemeris.js';
-import { TYPE_GLYPHS, existsAt, nameOf } from '../sim/custom.js';
-import { confirmModal } from './modal.js';
+import { TYPE_GLYPHS, existsAt, nameOf, problemOf, onProblems } from '../sim/custom.js';
+import { askDeleteObject } from './deleteObject.js';
 import { esc } from './format.js';
 
 const EYE_PATH = 'M1.2 8S3.7 3.3 8 3.3 14.8 8 14.8 8 12.3 12.7 8 12.7 1.2 8 1.2 8Z';
@@ -60,7 +60,7 @@ export function initSidebar(app) {
           <span class="twisty-pad"></span>
           <span class="dot" style="background:${esc(o.color)}"></span>
           <span class="glyph" style="color:${esc(o.color)}">${TYPE_GLYPHS[o.type] ?? '●'}</span>
-          <span class="row-name">${esc(o.name)}</span>
+          <span class="row-name">${esc(o.name)}</span><span class="row-warn" hidden>⚠</span>
           <span class="row-actions">
             <button class="icon-btn small" data-edit="${esc(o.id)}" title="Edit" aria-label="Edit ${esc(o.name)}">✎</button>
             <button class="icon-btn small" data-del="${esc(o.id)}" title="Delete" aria-label="Delete ${esc(o.name)}">🗑</button>
@@ -108,6 +108,24 @@ export function initSidebar(app) {
     }
   }
 
+  /**
+   * Mark the objects that are set aside (they refer to something that is gone, or go round in a circle): a warning
+   * sign beside the name, with the reason on the row. They stay in the list: they are still in the story.
+   */
+  function updateProblems() {
+    const { objects, ctx } = store.get();
+    for (const o of objects) {
+      const r = rows.get(o.id);
+      if (!r) continue;
+      const p = problemOf(o.id, ctx);
+      r.classList.toggle('set-aside', !!p);
+      const w = r.querySelector('.row-warn');
+      if (w) { w.hidden = !p; w.title = p ? p.text : ''; }
+      const base = `${o.name}${o.tags?.length ? ' — ' + o.tags.join(', ') : ''}`;
+      r.title = p ? `${base} — set aside: ${p.why}` : base;
+    }
+  }
+
   const listSig = (objects) => JSON.stringify(objects.map((o) => [o.id, o.name, o.color, o.type, o.tags]));
   let lastSig = '';
 
@@ -146,6 +164,7 @@ export function initSidebar(app) {
     applyFilter();
     updateExistence();
     updateHidden();
+    updateProblems();
   }
 
   function highlight() {
@@ -229,11 +248,7 @@ export function initSidebar(app) {
     const del = t.closest('[data-del]');
     if (del) {
       ev.stopPropagation();
-      const o = store.get().ctx.byId.get(del.dataset.del);
-      if (o && await confirmModal('Delete object', `Delete “${o.name}”? This cannot be undone (export first if unsure).`, 'Delete')) {
-        deleteObject(o.id);
-        app.toast(`Deleted ${o.name}`, 'success');
-      }
+      await askDeleteObject(app, del.dataset.del);
       return;
     }
     const row = t.closest('.row[data-id]');
@@ -267,6 +282,7 @@ export function initSidebar(app) {
       if (changed.includes('search')) applyFilter();
     }
     if (changed.includes('hiddenIds') || changed.includes('objects')) updateHidden();
+    if (changed.includes('objects') || changed.includes('ctx')) updateProblems();
     if (changed.includes('jd') || changed.includes('objects')) {
       const now = performance.now();
       if (changed.includes('objects') || now - lastExistUpdate > 400) { lastExistUpdate = now; updateExistence(); }
@@ -274,6 +290,8 @@ export function initSidebar(app) {
   });
 
   render();
+  // a circle among trips is found only when the trips are worked out: mark the rows then
+  onProblems((ctx) => { if (ctx === store.get().ctx) updateProblems(); });
 
   return {
     /** First row matching the current search, in display order. */
