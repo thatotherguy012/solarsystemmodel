@@ -1,6 +1,6 @@
 // Story events editor: list sorted by date with add/edit/delete and "Jump". §8.
 import { formatJd, parseDateToJd } from '../../astro/time.js';
-import { store, upsertEvent, deleteEvent, newId } from '../../sim/store.js';
+import { store, history, upsertEvent, deleteEvent, newId } from '../../sim/store.js';
 import { openModal, h } from '../modal.js';
 import { esc } from '../format.js';
 import { appendMilestonesSection } from '../milestonesSection.js';
@@ -9,7 +9,8 @@ const COLORS = ['#ffcc66', '#ff8a3d', '#ff6b6b', '#e8d44d', '#4fd18b', '#5aa9ff'
 
 /**
  * @param {Object} app
- * @param {{editId?:string}} [opts] open with this event's row in edit mode
+ * @param {{editId?:string, made?:boolean}} [opts] open with this event's row in edit mode; made: that event has just
+ *   been made for this (＋ Event on the timeline), so saving it here completes the same step
  */
 export function openEvents(app, opts = {}) {
   let editing = opts.editId ?? null;
@@ -17,8 +18,27 @@ export function openEvents(app, opts = {}) {
   const foot = h(`<div class="btn-row">
     <button class="btn" data-a="add">＋ Add event at current time</button><span class="spacer"></span>
     <button class="btn primary" data-a="close">Done</button></div>`);
-  const modal = openModal({ title: 'Story events', body, footer: foot, wide: true, allowUndo: true, onClose: () => unsub() });
+  // Ctrl+Z in this list takes back the changes to events that were made in it since it was opened, and nothing else:
+  // never something behind the list, which he cannot see from here (it once undid the deleting of an object, unseen).
+  // And not while an event is being edited in it: then it belongs to that edit, as in every other form (an undo
+  // redrew the list and threw the typing away).
+  /** the steps of the history made in this list */
+  const mine = new Set();
+  const note = (step) => { if (step != null) mine.add(step); return step; };
+  /** the event made with "Add event" and not saved yet: making it and its first saving are one step */
+  let made = opts.made ? opts.editId ?? null : null;
+  if (made) note(history.undoId());
+  const here = (kind) => mine.has(kind === 'redo' ? history.redoId() : history.undoId());
+  const modal = openModal({ title: 'Story events', body, footer: foot, wide: true, allowUndo: (kind) => editing == null && here(kind), onClose: () => unsub() });
   const list = body.querySelector('[data-f=list]');
+  modal.dialog.addEventListener('keydown', (ev) => {
+    if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
+    const k = ev.key.toLowerCase();
+    const kind = k === 'z' && !ev.shiftKey ? 'undo' : k === 'y' || (k === 'z' && ev.shiftKey) ? 'redo' : null;
+    if (!kind || ev.target.matches?.('input, textarea') || here(kind) || editing != null) return;
+    // nothing of this list's own is left to take back: say so, instead of doing nothing without a word
+    app.toast(kind === 'undo' ? 'Nothing more to undo in this list. Close it to undo other changes.' : 'Nothing to redo in this list.', 'info', 5000);
+  });
 
   function render() {
     const evs = store.get().events;
@@ -51,13 +71,16 @@ export function openEvents(app, opts = {}) {
     if (!e) return;
     if (a === 'jump') { store.set({ jd: e.jd }); app.toast(`Jumped to “${e.title}”`); }
     else if (a === 'edit') { editing = e.id; render(); }
-    else if (a === 'cancel') { editing = null; render(); }
-    else if (a === 'del') { deleteEvent(e.id); app.toast(`Deleted the event “${e.title}”. Ctrl+Z brings it back.`, 'info', 5000); }
+    else if (a === 'cancel') { editing = null; made = null; render(); }
+    else if (a === 'del') { app.undoToast(`Deleted the event “${e.title}”`, note(deleteEvent(e.id)), { undone: `The event “${e.title}” is back` }); }
     else if (a === 'save') {
       const jd = parseDateToJd(tr.querySelector('[data-e=date]').value);
       if (!Number.isFinite(jd)) { tr.querySelector('[data-e=date]').classList.add('invalid'); app.toast('Invalid date', 'error'); return; }
       editing = null;
-      upsertEvent({ ...e, jd, title: tr.querySelector('[data-e=title]').value.trim() || 'Event', notes: tr.querySelector('[data-e=notes]').value, color: tr.querySelector('[data-e=color]').value });
+      const making = made === e.id;
+      made = null;
+      note(upsertEvent({ ...e, jd, title: tr.querySelector('[data-e=title]').value.trim() || 'Event', notes: tr.querySelector('[data-e=notes]').value, color: tr.querySelector('[data-e=color]').value }, { making }));
+      render(); // (also when nothing was changed: the row goes back to reading)
       app.toast('Event saved', 'success');
     }
   });
@@ -69,7 +92,8 @@ export function openEvents(app, opts = {}) {
     const s = store.get();
     const e = { id: newId(), jd: s.jd, title: `Event ${s.events.length + 1}`, notes: '', color: COLORS[s.events.length % COLORS.length] };
     editing = e.id;
-    upsertEvent(e);
+    made = e.id;
+    note(upsertEvent(e, { making: true }));
   });
   foot.querySelector('[data-a=close]').addEventListener('click', () => modal.close());
   const unsub = store.subscribe((_s, changed) => { if (changed.includes('events')) render(); });

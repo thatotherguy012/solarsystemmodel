@@ -12,15 +12,15 @@ import { store, patchObject } from '../sim/store.js';
 import { getBody, getState, getMu, isMuEstimated, moonsOf, allBodies } from '../sim/ephemeris.js';
 import {
   customState, existsAt, nameOf, nameOfStop, motionSummary, positionOf, velocityOf, muOf, routePhase, legData, isFlybyStop,
-  isWaypoint, driveOf, driftResult, TYPE_GLYPHS, problemOf,
+  isWaypoint, driveOf, driftResult, TYPE_GLYPHS, problemOf, onProblems,
 } from '../sim/custom.js';
 import { onTrajectoryUpdate } from '../sim/trajectory.js';
 import { ballisticSummary } from '../sim/legPhysics.js';
 import { TYPE_LABELS } from '../data/catalog.js';
 import { fmtAu, fmtKm, fmtMkm, fmtDist, fmtKmS, fmtSpeedKmS, fmtLightTime, fmtG, fmtDeg, fmtDuration, fmtNum, esc } from './format.js';
-import { ballisticHtml, auditHtml, flybysHtml, routeDeltaVHtml, thrustHtml } from './legInfo.js';
+import { ballisticHtml, auditHtml, flybysHtml, routeDeltaVHtml, thrustHtml, passesThroughHtml, legWarningsHtml } from './legInfo.js';
 import { statusOf, tripFacts, whenText } from './status.js';
-import { commandableIds } from './commandBar.js';
+import { commandableIds, noCourseReason } from './commandBar.js';
 import { askDeleteObject } from './deleteObject.js';
 import { viewFromObject, viewFromSurface } from './beThere.js';
 import { hasSolidSurface, hasPlace, placeText, worldName } from './globePicker.js';
@@ -46,7 +46,7 @@ function parentOf(id, ctx) {
   if (b) return b.parent;
   const o = ctx.byId.get(id);
   const m = o?.motion;
-  if (m?.kind === 'orbit' || m?.kind === 'colocated') return m.parent;
+  if (m?.kind === 'orbit' || m?.kind === 'colocated') return m.parent ?? 'sun'; // (placed at the kept place of a deleted object: no parent to compare with)
   return 'sun';
 }
 
@@ -59,6 +59,8 @@ export function initInspector(app) {
   try { detailsOpen = localStorage.getItem(DETAILS_KEY) === '1'; } catch { /* ignore */ }
   let sortKey = 'dist', sortDir = 1;
   let builtFor = undefined;
+  /** whether the selection had a place when the inspector was last built (false: it is set aside) */
+  let placedBuilt = true;
   let lastRefresh = 0, pending = null;
 
   const simple = () => store.get().detail !== 'full';
@@ -82,6 +84,12 @@ export function initInspector(app) {
     const sub = b ? (TYPE_LABELS[b.type] ?? b.type) : `${o.type[0].toUpperCase()}${o.type.slice(1)} · custom object`;
     const drive = o ? driveOf(o) : null;
     const extra = s.multiSelection.filter((x) => x !== id).length;
+    // an object that is set aside has no place: nothing to follow, to measure from, to plan from or to stand at
+    const placed = !o || !problemOf(id, s.ctx);
+    placedBuilt = placed;
+    // (what needs a place is greyed for it, with the reason on hover)
+    const no = placed ? null : noCourseReason(commandableIds(s), s) ?? `${name} is set aside: it has no place to leave from.`;
+    const tip = (t) => (no ? `disabled title="${esc(no)}"` : `title="${t}"`);
     host.innerHTML = `
       <div class="insp-head">
         <span class="dot big" style="background:${esc(color)}"></span>
@@ -94,19 +102,19 @@ export function initInspector(app) {
       ${b ? '<div class="pos-note" data-f="position"></div>' : ''}
       ${extra ? `<p class="multi-note">+ ${extra} more selected (shift-click) — commands apply to all</p>` : ''}
       ${drive ? `<div class="insp-actions cmd-row" role="toolbar" aria-label="Ship commands">
-        <button class="btn small" data-cmd="goto" title="Send to a destination and match its speed (G)">Go to</button>
-        <button class="btn small" data-cmd="intercept" title="Reach a target as fast as possible without matching its speed (T)">Intercept</button>
-        <button class="btn small" data-cmd="cut" title="Stop thrusting now: the ship coasts on its current velocity">Cut engines</button>
+        <button class="btn small" data-cmd="goto" ${tip('Send to a destination and match its speed (G)')}>Go to</button>
+        <button class="btn small" data-cmd="intercept" ${tip('Reach a target as fast as possible without matching its speed (T)')}>Intercept</button>
+        <button class="btn small" data-cmd="cut" ${tip('Stop thrusting now: the ship coasts on its current velocity')}>Cut engines</button>
         <button class="btn small" data-cmd="drive" title="Change the drive">Drive ✎</button>
-        <button class="btn small" data-cmd="course" title="Detailed course: arrival date, ballistic duration, intercept or rendezvous">Set course…</button>
+        <button class="btn small" data-cmd="course" ${tip('Detailed course: arrival date, ballistic duration, intercept or rendezvous')}>Set course…</button>
       </div>` : ''}
       <div class="insp-badges" data-f="badges"></div>
       <div class="insp-actions">
-        <button class="btn small" data-act="focus" title="Make the camera follow this object">Follow</button>
+        ${placed ? `<button class="btn small" data-act="focus" title="Make the camera follow this object">Follow</button>
         <button class="btn small" data-act="measure" title="Measure from this object to the next one you click">Measure to…</button>
-        <button class="btn small" data-act="plan" title="Open the travel planner from here">Plan trip</button>
+        <button class="btn small" data-act="plan" title="Open the travel planner from here">Plan trip</button>` : ''}
         ${o ? '<button class="btn small" data-act="edit" title="Edit name, type, drive, motion and route">Edit</button>' : ''}
-        ${o ? '<button class="btn small" data-act="view-here" title="Stand at this place and look around: the sky as it is from here at this moment">View from here</button>' : ''}
+        ${o && placed ? '<button class="btn small" data-act="view-here" title="Stand at this place and look around: the sky as it is from here at this moment">View from here</button>' : ''}
         ${b && hasSolidSurface(id) ? '<button class="btn small" data-act="view-surface" title="Click a place on this world, then stand there and look at its sky">View from the surface…</button>' : b ? '<div class="muted small no-ground">No ground to stand on here. For a view, add a station in orbit round it (+ Add) and use “View from here” on the station.</div>' : ''}
       </div>
       ${simple() ? `<div class="simple-card" data-f="simple"></div>
@@ -325,7 +333,7 @@ export function initInspector(app) {
             html += row('delta-v (Δv)', `${fmtKmS(sm.totalDv)}${sm.status === 'pending' ? ' <span class="muted">(refining…)</span>' : ''}`);
           }
         }
-        html += '</dl>';
+        html += '</dl>' + legWarningsHtml(t.leg, s.ctx);
       }
     }
     setHtml(el, html);
@@ -429,7 +437,7 @@ export function initInspector(app) {
         t += row('Average speed', fmtKmS(leg.vAvg));
       }
     }
-    return t + '</dl>' + notes;
+    return t + '</dl>' + notes + passesThroughHtml(leg, s.ctx);
   }
 
   function refreshRoute(s, o) {
@@ -540,7 +548,7 @@ export function initInspector(app) {
     }
     let center = 'sun';
     if (b) center = b.parent || 'sun';
-    else if (o?.motion?.kind === 'orbit') center = o.motion.parent;
+    else if (o?.motion?.kind === 'orbit') center = o.motion.parent ?? 'sun';
     const me = stateOf(id, s.jd, s.ctx);
     const c = stateOf(center, s.jd, s.ctx);
     if (!me || !c) return;
@@ -608,7 +616,7 @@ export function initInspector(app) {
     const act = t.closest('[data-act]')?.dataset.act;
     const s = store.get();
     if (!act) return;
-    if (act === 'focus') store.set({ focus: s.selection });
+    if (act === 'focus') { if (!problemOf(s.selection, s.ctx)) store.set({ focus: s.selection }); }
     else if (act === 'measure') app.armMeasure();
     else if (act === 'clear-measure') store.set({ measure: null, measureArmed: false });
     else if (act === 'plan') app.openPlanner({ from: s.selection });
@@ -631,6 +639,8 @@ export function initInspector(app) {
   });
   // N-body legs / gravity audits finishing in the background
   onTrajectoryUpdate(() => refresh(true));
+  // an object found to be in a circle while trips were worked out: its buttons and its reason must show at once
+  onProblems(() => { const s = store.get(); if (s.selection && (!problemOf(s.selection, s.ctx)) !== placedBuilt) { builtFor = s.selection; shell(s); } });
   shell(store.get());
   builtFor = store.get().selection;
 }

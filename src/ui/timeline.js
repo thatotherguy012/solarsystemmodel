@@ -318,8 +318,9 @@ export function initTimeline(app) {
   host.querySelector('[data-a=add]').addEventListener('click', () => {
     const s = store.get();
     const ev = { id: newId(), jd: s.jd, title: `Event ${s.events.length + 1}`, notes: '', color: '#ffcc66' };
-    upsertEvent(ev);
-    app.openEvents({ editId: ev.id });
+    // (making the event and giving it its title in the list that opens are one step: see upsertEvent)
+    upsertEvent(ev, { making: true });
+    app.openEvents({ editId: ev.id, made: true });
   });
   host.querySelector('[data-a=list]').addEventListener('click', () => app.openEvents());
 

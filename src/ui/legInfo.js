@@ -5,7 +5,7 @@ import { AU_KM, auDayToKmS } from '../astro/constants.js';
 import { formatJd } from '../astro/time.js';
 import { getBody } from '../sim/ephemeris.js';
 import { nameOf } from '../sim/custom.js';
-import { ballisticSummary, auditSummary, routeFlybys, routeDeltaV, thrustSummary } from '../sim/legPhysics.js';
+import { ballisticSummary, auditSummary, routeFlybys, routeDeltaV, thrustSummary, legPassesThrough } from '../sim/legPhysics.js';
 import { fmtSpeedKmS, fmtKmS, fmtG, fmtMkm, fmtAu, fmtNum, fmtDeg, fmtDuration, esc } from './format.js';
 
 const kms = (auDay) => fmtSpeedKmS(auDayToKmS(auDay));
@@ -31,6 +31,34 @@ function frameName(stop, burn, ctx) {
   return stop?.ref ? nameOf(stop.ref, ctx) : 'fixed point';
 }
 
+const listed = (names) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/**
+ * A plain warning when a leg's path goes through the Sun or a world, or ''. The trip keeps its dates (the tool treats
+ * the Sun and the worlds as points); the line only says what the path does.
+ */
+export function passesThroughHtml(leg, ctx) {
+  const list = legPassesThrough(leg, ctx);
+  if (!list.length) return '';
+  const names = list.map((p) => (p.id === 'sun' ? 'the Sun' : esc(nameOf(p.id, ctx))));
+  return `<div class="msg warn" data-f="passes-through">⚠ This path passes through ${listed(names)}. The tool works the trip out as if nothing were in the way, so the dates stand. To go round, leave on another date or change the drive.</div>`;
+}
+
+const WORK_LIMIT_THRUST = '<div class="msg warn" data-f="work-limit">⚠ The tool stopped working this trip out under gravity: it asked for more work than the tool allows for one trip. The path without gravity is shown, and its dates may be off by days or more.</div>';
+const WORK_LIMIT_COAST = '<div class="msg warn" data-f="work-limit">⚠ The tool stopped working this trip out with the pull of the planets: it asked for more work than the tool allows for one trip. The simple path round the Sun alone is shown.</div>';
+
+/**
+ * What a reader must be told about a leg whichever view is open (the Simple view shows only this of a leg's notes):
+ * the tool gave up on it, or its path goes through the Sun or a world. '' when there is nothing to say.
+ */
+export function legWarningsHtml(leg, ctx) {
+  if (!leg) return '';
+  let html = '';
+  if (leg.profile === 'thrust' && thrustSummary(leg)?.workLimit) html += WORK_LIMIT_THRUST;
+  if (leg.profile === 'ballistic' && ballisticSummary(leg, ctx)?.workLimit) html += WORK_LIMIT_COAST;
+  return html + passesThroughHtml(leg, ctx);
+}
+
 /**
  * Constant-thrust (torch) leg rows: mode, acceleration, arrival, flip, peak speed, Δv, closing speed (intercept), and
  * the gravity-refinement status. @returns {{rows:string, notes:string, summary:Object}|null}
@@ -52,6 +80,7 @@ export function thrustHtml(leg) {
   let notes = '';
   if (t.status === 'pending') notes = '<div class="muted small">Refining under the gravity of the Sun and the 8 planets… (gravity-free solution shown)</div>';
   else if (t.status === 'refined') notes = '<div class="muted small">Steering solved under the gravity of the Sun and the 8 planets (constant thrust, one flip).</div>';
+  else if (t.workLimit) notes = WORK_LIMIT_THRUST;
   else notes = '<div class="msg warn">⚠ Gravity refinement did not converge; the gravity-free solution is shown (fine above ~0.01 g).</div>';
   return { rows, notes, summary: t };
 }
@@ -88,6 +117,7 @@ export function ballisticHtml(leg, ctx) {
   let notes = '';
   for (const im of s.impacts) notes += `<span class="badge badge-impact">IMPACTS ${esc(nameOf(im.id, ctx))} on ${date(im.jd)}</span> `;
   if (s.status === 'pending') notes += '<div class="msg info">Refining with N-body (Sun + 8 planets)… two-body values shown meanwhile.</div>';
+  else if (s.status === 'failed' && s.workLimit) notes += WORK_LIMIT_COAST;
   else if (s.status === 'failed') notes += '<div class="msg warn">⚠ N-body targeting failed, showing two-body arc</div>';
   else notes += `<div class="muted small">N-body (Sun + 8 planets, patched-conic ends): correction vs two-body ${fmtNum(s.correctionMS, s.correctionMS < 10 ? 1 : 0)} m/s at departure · end miss ${fmtNum(s.missKm, 1)} km</div>`;
   return { rows, notes, summary: s };

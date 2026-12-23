@@ -11,3 +11,7 @@
 .set-aside-note { margin: 8px 0; padding: 8px 10px; border: 1px solid rgba(255, 180, 84, 0.5); border-radius: 6px; background: rgba(255, 180, 84, 0.08); }
 .set-aside-list { margin: 0 0 10px; padding: 0 0 0 18px; max-height: 44vh; overflow-y: auto; }
 .set-aside-list li { margin: 0 0 8px; }
+
+/* While a dialog is open the short lines are shown inside it (a dialog is drawn above everything else on the page):
+   at the top of the window, where they do not lie over the dialog's own buttons at its foot. */
+.toasts.in-dialog { bottom: auto; top: 10px; }

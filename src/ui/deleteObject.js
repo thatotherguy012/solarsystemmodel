@@ -35,7 +35,10 @@ export async function askDeleteObject(app, id) {
   const s = store.get();
   const o = s.ctx.byId.get(id);
   if (!o) return false;
-  if (!(await confirmModal(`Delete ${o.name}?`, deleteQuestion(o, s.ctx, s.jd), 'Delete'))) return false;
+  // When other things depend on it there is a list to read first: the keyboard starts on Cancel, so that Enter does
+  // not delete. With nothing depending on it, Delete stays one key away.
+  const depends = describeDeletion(o.id, s.ctx, s.jd).length > 0;
+  if (!(await confirmModal(`Delete ${o.name}?`, deleteQuestion(o, s.ctx, s.jd), 'Delete', { cancelDefault: depends }))) return false;
   if (!store.get().ctx.byId.has(id)) return false; // (gone meanwhile)
   const step = deleteObject(id);
   app.undoToast(`Deleted ${o.name}`, step, { undone: `${o.name} is back` });

@@ -117,11 +117,15 @@ export function planCourse(obj, target, opts, jd, ctx) {
   // Nothing is worked out from or to an object that is set aside (it has no place: see custom.js, Problem).
   if (problemOf(obj.id, ctx)) return { ok: false, reason: `${obj.name} is set aside (${problemOf(obj.id, ctx).why})` };
   if (target.ref && problemOf(target.ref, ctx)) return { ok: false, reason: `${nameOf(target.ref, ctx)} is set aside and has no place to go to` };
-  /** A course that would close a circle (to a ship whose own trip ends at this one) is refused, with the reason. */
+  /**
+   * A course that could not be worked out once saved (it would close a circle: to a ship whose own trip ends at this
+   * one) is refused, and the reason given is the fault itself, in its own words: not "X is set aside" of something
+   * that is not, and not the same thing said twice.
+   */
   const sound = (plan) => {
     if (!target.ref || !ctx.byId.has(target.ref)) return plan;
     const p = problemIfSaved({ ...obj, motion: plan.apply(false) }, [...ctx.byId.values()]);
-    return p ? { ok: false, reason: `that would go round in a circle (${p.why})` } : plan;
+    return p ? { ok: false, reason: `with this course, ${(p.root ?? p).why}` } : plan;
   };
   const base = courseBase(obj, jd, ctx);
   const dest = destStopFor(target);

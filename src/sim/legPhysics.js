@@ -6,8 +6,8 @@
 import { AU_KM, G0_M_S2, kmToAu, auDayToKmS, auDay2ToMS2 } from '../astro/constants.js';
 import { vsub, vlen } from '../astro/vec3.js';
 import { parkingOrbitDeltaV, flybyAnalysis } from '../astro/nbody.js';
-import { getBody, getMu, getState, isMuEstimated, perturberIdFor, getPerturber } from './ephemeris.js';
-import { legData, legNbody, legAudit, legSpec, legSolution, thrustStatus, stopFrameBodyOf, isFlybyStop, isHold } from './custom.js';
+import { getBody, getMu, getState, getStateUncached, allBodies, moonsOf, isMuEstimated, perturberIdFor, getPerturber } from './ephemeris.js';
+import { legData, legNbody, legAudit, legSpec, legSolution, legThrustRefined, thrustStatus, stopFrameBodyOf, isFlybyStop, isHold, legState } from './custom.js';
 
 const GAS_GIANTS = new Set(['jupiter', 'saturn', 'uranus', 'neptune']);
 
@@ -86,8 +86,105 @@ export function ballisticSummary(leg, ctx) {
     impacts: useNb ? nb.impacts : [],
     correctionMS: useNb ? auDayToKmS(nb.correctionAuDay) * 1000 : null,
     missKm: nb ? nb.missAu * AU_KM : null,
-    ms: nb?.ms ?? null,
+    ms: nb?.ms ?? null, workLimit: !!nb?.workLimit,
   };
+}
+
+// ---- paths that go through the Sun or a world ----
+//
+// The tool works a trip out as if the Sun and the worlds were points: nothing stops a path from going straight
+// through one. Such a trip keeps its dates (stories saved earlier were worked out that way), and says so in words.
+
+const PASS_SAMPLES = 240;
+const passCache = new WeakMap();
+
+/** The lowest point of f between a and b (f has one dip there). */
+function lowest(f, a, b) {
+  const G = 0.6180339887498949;
+  let c = b - G * (b - a), d = a + G * (b - a), fc = f(c), fd = f(d);
+  for (let k = 0; k < 48 && b - a > 1e-9; k++) {
+    if (fc < fd) { b = d; d = c; fd = fc; c = b - G * (b - a); fc = f(c); }
+    else { a = c; c = d; fc = fd; d = a + G * (b - a); fd = f(d); }
+  }
+  return fc < fd ? { t: c, d: fc } : { t: d, d: fd };
+}
+
+/** Distances f(t) at n + 1 even dates from t0 to t1. */
+function sampled(f, t0, t1, n) {
+  const ds = new Array(n + 1);
+  for (let k = 0; k <= n; k++) ds[k] = f(t0 + ((t1 - t0) * k) / n);
+  return ds;
+}
+
+/** The deepest dip of f below R strictly between t0 and t1, or null. */
+function dipBelow(f, ds, t0, t1, R) {
+  const n = ds.length - 1, at = (k) => t0 + ((t1 - t0) * k) / n;
+  let best = null;
+  for (let k = 1; k < n; k++) {
+    if (!(ds[k] <= ds[k - 1] && ds[k] <= ds[k + 1]) || (ds[k] === ds[k - 1] && ds[k] === ds[k + 1])) continue;
+    const m = lowest(f, at(k - 1), at(k + 1));
+    if (m.d < R && (!best || m.d < best.d)) best = m;
+  }
+  return best;
+}
+
+/**
+ * The Sun and the worlds that a leg's path passes through, in the order it meets them:
+ * [{ id, jd, distAu }] (the date and the distance from the centre at the deepest point).
+ *
+ * A world the leg starts or ends at (on it, or within two radii of its centre) is not listed: the tool does not model
+ * the climb from a surface or out of a low orbit, and a ship leaving a base for the far side of its world would
+ * otherwise say this every time.
+ */
+export function legPassesThrough(leg, ctx = null) {
+  if (!leg || leg.provisionalState || leg.profile === 'drift') return [];
+  const t0 = leg.t0, t1 = leg.tEnd ?? leg.t1;
+  if (!(t1 > t0) || !leg.P0 || !leg.P0.every(Number.isFinite)) return [];
+  const sig = leg.profile === 'thrust' ? legSolution(leg) : leg.profile === 'ballistic' ? legNbody(leg) : null;
+  const hit = passCache.get(leg);
+  if (hit && hit.sig === sig) return hit.list;
+  const ship = (t) => legState(leg, t).r;
+  const to = (id) => (id === 'sun' ? (t) => vlen(ship(t)) : (t) => vlen(vsub(ship(t), getStateUncached(id, t).r)));
+  const out = [];
+  const check = (b, f, ds, a, z) => {
+    const R = kmToAu(b.radiusKm);
+    if (!(R > 0) || f(t0) < 2 * R || f(t1) < 2 * R) return;
+    const dip = dipBelow(f, ds, a, z, R);
+    if (dip && !out.some((p) => p.id === b.id)) out.push({ id: b.id, jd: dip.t, distAu: dip.d });
+  };
+  // The Sun, the planets and the dwarf planets are always looked at, and their moons where the path comes near. A
+  // small body (asteroid, comet) only when the leg starts or ends in its neighbourhood: nothing meets one by chance.
+  const local = new Set();
+  if (ctx) for (const st of [leg.fromStop, leg.toStop]) { try { const id = stopFrameBodyOf(st, ctx); if (id) local.add(id); } catch { /* no frame body */ } }
+  try {
+    for (const b of allBodies()) {
+      if (b.type === 'moon') continue;
+      if (b.type !== 'star' && b.type !== 'planet' && b.type !== 'dwarf' && b.type != null && !local.has(b.id)) continue;
+      const f = to(b.id), ds = sampled(f, t0, t1, PASS_SAMPLES);
+      check(b, f, ds, t0, t1);
+      // its moons, wherever the path comes near enough to them (looked at more finely there: a moon goes round in days)
+      for (const mid of moonsOf(b.id)) {
+        const m = getBody(mid);
+        if (!m?.radiusKm) continue;
+        const rel = vlen(vsub(getStateUncached(mid, t0).r, getStateUncached(b.id, t0).r));
+        const limit = 1.5 * rel + 3 * kmToAu(m.radiusKm);
+        const period = 2 * Math.PI * Math.sqrt((rel * rel * rel) / getMu(b.id));
+        const fm = to(mid);
+        for (let k = 0; k <= PASS_SAMPLES; k++) {
+          if (!(ds[k] < limit)) continue;
+          let e = k;
+          while (e < PASS_SAMPLES && ds[e + 1] < limit) e++;
+          const a = t0 + ((t1 - t0) * Math.max(0, k - 1)) / PASS_SAMPLES, z = t0 + ((t1 - t0) * Math.min(PASS_SAMPLES, e + 1)) / PASS_SAMPLES;
+          const n = Math.min(1500, Math.max(40, Math.ceil((z - a) / (period / 40))));
+          check(m, fm, sampled(fm, a, z, n), a, z);
+          k = e;
+        }
+      }
+    }
+  } catch { /* a path that cannot be evaluated has nothing to say here */ }
+  out.sort((p, q) => p.jd - q.jd);
+  passCache.set(leg, { sig, list: out });
+  return out;
 }
 
 /**
@@ -128,7 +225,7 @@ export function thrustSummary(leg) {
   return {
     mode: leg.mode, accelG, departJd: leg.t0, arriveJd: sol.arriveJd, T: sol.T, flipJd, peakSpeed: solutionPeakSpeed(sol),
     deltaV: (leg.thrust.a ?? 0) * flownT, plannedDeltaV: sol.deltaV, closingSpeed: closing, status: thrustStatus(leg),
-    failed: false, sol, refineFailure: null,
+    failed: false, sol, refineFailure: legThrustRefined(leg)?.refineFailure ?? null, workLimit: !!legThrustRefined(leg)?.workLimit,
   };
 }
 

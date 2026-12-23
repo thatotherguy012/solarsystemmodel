@@ -49,7 +49,9 @@ export function refPicker(o = {}) {
     else if (q && select.options.length && select.options[0].value) {
       select.selectedIndex = 0;
       if (select.value !== value) { value = select.value; o.onChange?.(value); }
-    } else if (value == null && select.options.length) {
+    } else if (select.options.length && (value == null || (!q && select.options[0].value))) {
+      // Nothing is chosen, or what was chosen is no longer in the story: the list then shows nothing as chosen.
+      // (Left to itself the browser showed the first entry, a place the object had never been, as if it were chosen.)
       select.selectedIndex = -1;
     }
   }

@@ -6,11 +6,12 @@
  * @param {'info'|'success'|'error'} [kind]
  * @param {number} [ms] display time
  * @param {{label:string, onClick:()=>void}} [action] a button in the toast (the toast closes when it is clicked)
- * @returns {{close:()=>void}}
+ * @returns {{close:()=>void, dropAction:()=>void}} dropAction takes the button away and leaves the words (its action
+ *   is no longer possible)
  */
 export function toast(message, kind = 'info', ms = 3200, action = null) {
   const host = document.getElementById('toasts');
-  if (!host) return { close() {} };
+  if (!host) return { close() {}, dropAction() {} };
   const el = document.createElement('div');
   el.className = `toast toast-${kind}`;
   el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
@@ -23,8 +24,9 @@ export function toast(message, kind = 'info', ms = 3200, action = null) {
     el.classList.remove('show');
     setTimeout(() => el.remove(), 300);
   };
+  let button = null;
   if (action) {
-    const b = document.createElement('button');
+    const b = button = document.createElement('button');
     b.className = 'toast-action';
     b.textContent = action.label;
     b.title = action.title ?? action.label;
@@ -38,5 +40,6 @@ export function toast(message, kind = 'info', ms = 3200, action = null) {
   // keep a toast with an action open while the pointer is on it
   el.addEventListener('pointerenter', () => clearTimeout(timer));
   el.addEventListener('pointerleave', () => { clearTimeout(timer); timer = setTimeout(close, 2000); });
-  return { close };
+  const dropAction = () => { if (!button) return; button.remove(); button = null; el.classList.remove('has-action'); };
+  return { close, dropAction };
 }

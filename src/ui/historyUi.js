@@ -71,31 +71,41 @@ export function initHistoryUi(app) {
   undoBtn.addEventListener('click', undo);
   redoBtn.addEventListener('click', redo);
 
-  // ---- keys. In a text field the browser's own undo of the typing is left alone; while a dialog is open its fields
-  // and buttons have the keyboard.
+  // ---- keys. In a text box the browser's own undo of the typing is left alone; while a dialog is open its fields
+  // and buttons have the keyboard. A slider, a tick box or a drop-down is not typing: after using one, Ctrl+Z works
+  // (it did nothing at all, because the keyboard was still on that control).
   document.addEventListener('keydown', (ev) => {
     if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
     const k = ev.key.toLowerCase();
     const isUndo = k === 'z' && !ev.shiftKey, isRedo = k === 'y' || (k === 'z' && ev.shiftKey);
     if (!isUndo && !isRedo) return;
     const t = ev.target;
-    const typing = t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-    if (typing || undoBlockedByModal()) return;
+    const typing = t instanceof HTMLElement && (t.isContentEditable || t.tagName === 'TEXTAREA'
+      || (t.tagName === 'INPUT' && !/^(range|checkbox|radio|button|submit|reset|color|file|image)$/i.test(t.type)));
+    if (typing || undoBlockedByModal(isUndo ? 'undo' : 'redo')) return;
     ev.preventDefault();
     if (isUndo) undo(); else redo();
   });
 
   /**
    * The line after a change, with an Undo button for exactly that change: "Deleted Gateway Station · Undo".
+   *
+   * The button undoes that step, and is there only while that step is the most recent one. As soon as anything else
+   * has been done its button is taken off the line (the words stay their time) and Ctrl+Z is the way: a step is never
+   * undone out of order. (An earlier version put a ship's old course back although other things had changed since,
+   * and could write back a course that referred to a station deleted in between.)
    * @param {string} message
    * @param {number|null} stepId what the action returned (src/sim/store.js); null: nothing changed, so no button
-   * @param {{kind?:string, ms?:number, title?:string, undone?:string, selective?:()=>boolean}} [o] undone: what to say
-   *   afterwards; selective: when other changes have been made since, put just this one back (returns true when done)
+   * @param {{kind?:string, ms?:number, title?:string, undone?:string}} [o] undone: what to say afterwards
    */
   app.undoToast = (message, stepId, o = {}) => {
     if (stepId == null) return app.toast(message, o.kind ?? 'success');
-    // the line goes as soon as its change is no longer there to undo (Ctrl+Z was pressed meanwhile)
-    const stop = history.subscribe(() => { if (!history.has(stepId)) { stop(); line.close(); } });
+    const stop = history.subscribe(() => {
+      if (history.isLatest(stepId)) return;
+      stop();
+      if (history.has(stepId)) line.dropAction(); // something else was done since: Ctrl+Z steps back through both
+      else line.close();                          // it has been undone (Ctrl+Z): nothing left to say
+    });
     setTimeout(stop, (o.ms ?? 9000) + 4000);
     const line = app.toast(message, o.kind ?? 'success', o.ms ?? 9000, {
       label: 'Undo',
@@ -103,10 +113,9 @@ export function initHistoryUi(app) {
       onClick: () => {
         const why = blocked();
         if (why) { app.toast(why); return; }
-        if (history.isLatest(stepId)) { history.undo(); app.toast(o.undone ?? `Undone: ${message[0].toLowerCase()}${message.slice(1)}`, 'info'); return; }
-        if (!history.has(stepId)) { app.toast('That was undone already.'); return; }
-        if (o.selective?.()) { app.toast(o.undone ?? 'Undone', 'info'); return; }
-        app.toast('Other changes were made after this one. Press Ctrl+Z to step back through them.', 'info', 6000);
+        if (!history.isLatest(stepId)) return; // (never out of order; the button is gone by then)
+        history.undo();
+        app.toast(o.undone ?? `Undone: ${message[0].toLowerCase()}${message.slice(1)}`, 'info');
       },
     });
     return line;

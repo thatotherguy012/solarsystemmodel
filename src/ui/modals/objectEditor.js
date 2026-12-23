@@ -10,16 +10,21 @@ import { store, newId, upsertObject, selectAndFocus } from '../../sim/store.js';
 import { getBody, equatorialPlane, getPosition } from '../../sim/ephemeris.js';
 import {
   OBJECT_TYPES, TYPE_GLYPHS, DRIVE_TYPES, DEFAULT_ACCEL_G, resolveRoute, positionOf, muOf, nameOf, nameOfStop, idExists,
-  driveOf, isWaypoint, isHold, legSpec, problemIfSaved,
+  driveOf, isWaypoint, isHold, isKeptPlace, legSpec, problemIfSaved, problemOf, motionLost,
 } from '../../sim/custom.js';
 import { onTrajectoryUpdate } from '../../sim/trajectory.js';
 import { ballisticSummary, auditSummary, thrustSummary, stopGravity } from '../../sim/legPhysics.js';
 import { openModal, h } from '../modal.js';
 import { askDeleteObject } from '../deleteObject.js';
 import { refPicker, FIXED_REF } from '../components.js';
+
+/** In a draft: the stop is the kept place of a deleted object (see toDraft). */
+const KEPT_REF = '__kept__';
+/** stands for "what this stop was at is no longer in the story" where an id is expected (no object has it) */
+const LOST_REF = '__lost__';
 import { pickPlace, hasSolidSurface, placeText, normLon, worldName } from '../globePicker.js';
 import { fmtKm, fmtDist, fmtKmS, fmtG, fmtDuration, fmtSpeedKmS, fmtAu, fmtMkm, esc } from '../format.js';
-import { ballisticHtml, auditHtml, thrustHtml, flybysHtml, routeDeltaVHtml, fmtPct } from '../legInfo.js';
+import { ballisticHtml, auditHtml, thrustHtml, flybysHtml, routeDeltaVHtml, fmtPct, passesThroughHtml, legWarningsHtml } from '../legInfo.js';
 
 const PALETTE = ['#ff8a3d', '#e8d44d', '#4fd18b', '#5aa9ff', '#7fe3ff', '#b48cff', '#ff6b6b', '#ff7fd1', '#d6a35c', '#cfd6e0'];
 const TYPE_COLORS = { ship: '#ff8a3d', fleet: '#4fd18b', station: '#5aa9ff', habitat: '#b48cff', base: '#ff6b6b', probe: '#7fe3ff', other: '#cfd6e0' };
@@ -114,21 +119,33 @@ function toDraft(o, s) {
   if (m?.kind === 'orbit') {
     const Rp = getBody(m.parent)?.radiusKm ?? 0;
     d.orbit = { parent: m.parent, aKm: String(m.aKm), altKm: String(+(m.aKm - Rp).toFixed(3)), e: String(m.e ?? 0), iDeg: String(m.iDeg ?? 0),
-      omDeg: String(m.omDeg ?? 0), wDeg: String(m.wDeg ?? 0), m0Deg: String(m.m0Deg ?? 0), epochStr: jdStr(m.epochJd) };
+      omDeg: String(m.omDeg ?? 0), wDeg: String(m.wDeg ?? 0), m0Deg: String(m.m0Deg ?? 0), epochStr: jdStr(m.epochJd),
+      // (it keeps a fixed distance from the place of something deleted: kept as it is unless another is chosen)
+      kept: !m.parent && m.parentMotion && !motionLost(m.parentMotion) ? { parentMotion: m.parentMotion, parentWas: m.parentWas ?? null, parentKeptId: m.parentKeptId ?? null } : null,
+      lostWas: m.parentWas ?? null };
   } else if (m?.kind === 'colocated') {
     const str = (v) => (Number.isFinite(v) ? String(v) : '');
-    d.colocated = { parent: m.parent, label: m.label ?? '', latStr: str(m.lat), lonStr: str(m.lon), altStr: str(m.altM) };
+    d.colocated = { parent: m.parent, label: m.label ?? '', latStr: str(m.lat), lonStr: str(m.lon), altStr: str(m.altM), lostWas: m.parentWas ?? null };
   } else if (m?.kind === 'lagrange') d.lagrange = { primary: m.primary, secondary: m.secondary, point: m.point };
   else if (m?.kind === 'fixed') d.fixed = { x: String(m.x), y: String(m.y), z: String(m.z), unit: 'AU' };
   else if (m?.kind === 'route') {
     d.route = {
       profile: m.profile, accelG: m.accelG != null ? String(m.accelG) : '',
       stops: m.stops.map((st, i) => {
-        if (isWaypoint(st) || isHold(st)) return { raw: structuredClone(st) };
+        // A kept place ("where Gateway Station was") is a stop like any other in the form: its leg, its dates and its
+        // arrival are edited and solved as for a stop that still exists. (Kept as it was, a trip to it could be
+        // edited into an arrival date that no longer fitted its own duration.)
+        // (a kept place that cannot be worked out itself is a stop that has lost its place: it is shown as that, by
+        // the name of what it was, and another place has to be chosen for it)
+        const lost = isKeptPlace(st) && motionLost(st.motion);
+        const kept = isKeptPlace(st) && !lost ? { motion: st.motion, was: st.was, keptId: st.keptId ?? null } : null;
+        if (!kept && !lost && (isWaypoint(st) || isHold(st))) return { raw: structuredClone(st) };
         const flyby = !!st.flyby || (i > 0 && i < m.stops.length - 1 && st.arriveJd != null && st.arriveJd === st.departJd);
         const legThrust = (st.leg?.profile ?? m.profile) === 'thrust';
+        const point = !kept && !lost && !st.ref;
         return {
-          ref: st.ref ?? FIXED_REF, x: st.ref ? '' : String(st.x), y: st.ref ? '' : String(st.y), z: st.ref ? '' : String(st.z),
+          ref: kept ? KEPT_REF : lost ? null : st.ref ?? FIXED_REF, kept, lostWas: lost ? st.was ?? null : null,
+          x: point ? String(st.x) : '', y: point ? String(st.y) : '', z: point ? String(st.z) : '',
           arriveStr: (st.solved && (m.profile === 'brachistochrone' && m.accelG && !st.leg)) || legThrust ? '' : jdStr(st.arriveJd), departStr: flyby ? '' : jdStr(st.departJd),
           parkAltStr: st.parkAltKm != null ? String(st.parkAltKm) : '', flyby,
           leg: legChoiceOf(st.leg), legAccel: st.leg?.accelG != null ? String(st.leg.accelG) : '',
@@ -163,7 +180,7 @@ function locationOf(d, ctx) {
   if (d.kind === 'colocated') return { ref: d.colocated.parent };
   if (d.kind === 'fixed') return { point: true, note: `Point in space (${[d.fixed.x, d.fixed.y, d.fixed.z].map((v) => (+v).toFixed(3)).join(', ')}) ${d.fixed.unit}` };
   if (d.kind === 'lagrange') return { note: `Lagrange point ${d.lagrange.point} of ${nameOf(d.lagrange.primary)}–${nameOf(d.lagrange.secondary)} (change it under Advanced)` };
-  const names = d.route.stops.map((st) => (st.raw ? nameOfStop(st.raw, ctx) : st.ref === FIXED_REF ? 'point' : nameOf(st.ref, ctx)));
+  const names = d.route.stops.map((st) => (st.raw ? nameOfStop(st.raw, ctx) : st.kept ? `where ${st.kept.was} was` : st.ref === FIXED_REF ? 'point' : st.ref == null ? 'something no longer in the story' : nameOf(st.ref, ctx)));
   return { note: `On a route: ${names.join(' → ')} (edit it under Advanced, or use the command bar)` };
 }
 
@@ -184,9 +201,25 @@ export function openObjectEditor(app, id = null, prefill = null) {
     if (prefill) Object.assign(d, prefill, { route: prefill.route ? { ...d.route, ...prefill.route } : d.route });
   }
   const simpleMode = s.detail !== 'full';
-  const advancedOpen = !simpleMode || !!prefill?.route || !!prefill?.__advancedOpen;
+  // An object that is set aside is edited to put it right: the form opens on the part that is wrong (the section
+  // with its motion and its stops open), says at the top what is wrong, and marks the place in words.
+  const problem = existing && !prefill?.__draft ? problemOf(existing.id, s.ctx) : null;
+  const advancedOpen = !simpleMode || !!prefill?.route || !!prefill?.__advancedOpen || !!problem;
+  /** Is this id something that is no longer in the story? (An id that is there, or none at all, is not.) */
+  const gone = (id) => id != null && id !== '' && id !== FIXED_REF && id !== KEPT_REF && !getBody(id) && !store.get().ctx.byId.has(id);
+  /** "X, which is no longer in the story" / "something that is no longer in the story" */
+  const goneText = (was) => (was ? `${was}, which is no longer in the story` : 'something that is no longer in the story');
 
+  let asideLine = '';
+  if (problem) {
+    const what = (problem.short ?? problem.why).replace(/^it /, 'this object ');
+    const lead = `Edit ${existing.name} and c`;
+    const advice = problem.advice.startsWith(lead) ? `C${problem.advice.slice(lead.length)}` : problem.advice;
+    const marked = problem.kind === 'missing' || problem.kind === 'self' ? ' The part to change is marked below.' : '';
+    asideLine = `<div class="msg err" data-f="aside-why">⚠ Set aside: ${esc(what)}. ${esc(advice)}${marked}</div>`;
+  }
   const body = h(`<div class="editor">
+    ${asideLine}
     <div class="form-grid">
       <label>Name<input data-k="name" maxlength="80" placeholder="e.g. ISV Kestrel"></label>
       <label>Type<select data-k="type">${OBJECT_TYPES.map((t) => `<option value="${t}">${TYPE_GLYPHS[t]} ${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label>
@@ -269,7 +302,10 @@ export function openObjectEditor(app, id = null, prefill = null) {
       host.appendChild(locPicker.el);
     } else if (loc.ref && locPicker.value !== loc.ref) locPicker.value = loc.ref;
     else if (!loc.ref) locPicker.value = null;
-    q('[data-f=locnote]').textContent = loc.note ?? (d.kind === 'orbit' ? `Low orbit, ${fmtKm(num(d.orbit.altKm))} altitude (change it under Advanced)` : d.kind === 'colocated' ? `${d.colocated.label || 'At'} ${nameOf(d.colocated.parent, store.get().ctx)}` : '');
+    const lostAt = d.kind === 'orbit' ? (gone(d.orbit.parent) || (!d.orbit.parent && !d.orbit.kept && d.orbit.lostWas != null) ? d.orbit : null)
+      : d.kind === 'colocated' ? (gone(d.colocated.parent) || (!d.colocated.parent && d.colocated.lostWas != null) ? d.colocated : null) : null;
+    q('[data-f=locnote]').classList.toggle('lost-place', !!lostAt);
+    q('[data-f=locnote]').textContent = lostAt ? `It was at ${goneText(lostAt.lostWas)}. Choose where it is now.` : loc.note ?? (d.kind === 'orbit' ? `Low orbit, ${fmtKm(num(d.orbit.altKm))} altitude (change it under Advanced)` : d.kind === 'colocated' ? `${d.colocated.label || 'At'} ${nameOf(d.colocated.parent, store.get().ctx)}` : '');
     // a place on the ground of that world (optional): say where it is, and offer the globe
     const onGround = d.kind === 'colocated' && hasSolidSurface(d.colocated.parent);
     q('[data-f=simpleplace]').hidden = !onGround;
@@ -351,6 +387,13 @@ export function openObjectEditor(app, id = null, prefill = null) {
     validate();
   }
 
+  /** Under a "what is it at" list: the words that say what was there is gone (null: take them away). */
+  function lostNote(wrap, text) {
+    const host = wrap.querySelector('[data-f=parent]');
+    host.querySelector('[data-f=lost-place]')?.remove();
+    if (text) host.appendChild(h(`<div class="msg err small" data-f="lost-place">${esc(text)}</div>`));
+  }
+
   function renderOrbit() {
     const o = d.orbit;
     const wrap = h(`<div>
@@ -369,8 +412,9 @@ export function openObjectEditor(app, id = null, prefill = null) {
       <p class="muted small">Angles are in the ecliptic J2000 frame relative to the parent. “Equatorial” presets set i/Ω to the parent's equator (IAU pole). A custom-object parent has no gravity: the object then keeps a fixed offset (formation flying).</p>
     </div>`);
     kindHost.appendChild(wrap);
-    const picker = refPicker({ value: o.parent, excludeId: d.id, ariaLabel: 'Orbit parent', onChange: (v) => { o.parent = v; syncAlt('altKm'); fillPresets(); renderLocation(); validate(); } });
+    const picker = refPicker({ value: o.parent, excludeId: d.id, ariaLabel: 'Orbit parent', onChange: (v) => { o.parent = v; lostNote(wrap, null); syncAlt('altKm'); fillPresets(); renderLocation(); validate(); } });
     wrap.querySelector('[data-f=parent]').appendChild(picker.el);
+    if (gone(o.parent) || (!o.parent && !o.kept && o.lostWas != null)) lostNote(wrap, `It went round ${goneText(o.lostWas)}. Choose what it orbits now.`);
     const presetSel = wrap.querySelector('[data-f=preset]');
     const fillPresets = () => {
       const pole = equatorialPlane(o.parent, store.get().jd);
@@ -407,9 +451,10 @@ export function openObjectEditor(app, id = null, prefill = null) {
     const picker = refPicker({ value: c.parent, excludeId: d.id, ariaLabel: 'Parent', onChange: (v) => {
       // a place belongs to one world: it does not move to another parent
       if (v !== c.parent) { c.latStr = ''; c.lonStr = ''; c.altStr = ''; }
-      c.parent = v; renderPlace(); renderLocation(); validate();
+      c.parent = v; lostNote(wrap, null); renderPlace(); renderLocation(); validate();
     } });
     wrap.querySelector('[data-f=parent]').appendChild(picker.el);
+    if (gone(c.parent) || (!c.parent && c.lostWas != null)) lostNote(wrap, `It was at ${goneText(c.lostWas)}. Choose where it is now.`);
     wrap.querySelector('[data-m=label]').addEventListener('change', (ev) => { c.label = ev.target.value; renderLocation(); });
     // The place on the parent world (brief 2.1): only a natural body with solid ground has places to stand on.
     const placeHost = wrap.querySelector('[data-f=place]');
@@ -513,7 +558,7 @@ export function openObjectEditor(app, id = null, prefill = null) {
     const tbody = wrap.querySelector('[data-f=stops]');
     /** Placeholder for a stop's parking-altitude field: the default for its body, or n/a. */
     const parkPlaceholder = (ref) => {
-      if (!ref || ref === FIXED_REF) return 'n/a';
+      if (!ref || ref === FIXED_REF || ref === KEPT_REF) return 'n/a';
       const g = stopGravity({ ref }, store.get().ctx);
       return g.gm > 0 ? `${+g.parkAltKm.toFixed(1)}` : 'n/a';
     };
@@ -547,7 +592,7 @@ export function openObjectEditor(app, id = null, prefill = null) {
           ${(st.leg ?? '').startsWith('thrust') || (st.leg ?? '').startsWith('brachistochrone') ? `<label title="Acceleration for this leg (blank = the route's)">at <input data-s="legAccel" class="mono" value="${esc(st.legAccel ?? '')}" placeholder="${esc(r.accelG || DEFAULT_ACCEL_G)}" inputmode="decimal"> g</label>` : ''}</div>`;
         const tr = h(`<tr>
           <td class="muted">${i + 1}</td>
-          <td><div data-f="ref"></div>
+          <td>${st.kept ? `<div class="kept-place" title="The place of ${esc(st.kept.was)}, which has been deleted: where it would be at each date. Remove this stop to choose another.">Where ${esc(st.kept.was)} was <span class="muted small">(deleted since; the place is kept)</span></div>` : '<div data-f="ref"></div>'}
             <div class="xyz" ${st.ref === FIXED_REF ? '' : 'hidden'}>
               <input data-s="x" placeholder="x AU" value="${esc(st.x)}" class="mono"><input data-s="y" placeholder="y AU" value="${esc(st.y)}" class="mono"><input data-s="z" placeholder="z AU" value="${esc(st.z)}" class="mono">
             </div>
@@ -556,14 +601,21 @@ export function openObjectEditor(app, id = null, prefill = null) {
           <td>${last ? '<span class="muted">end</span>' : fly ? '<span class="flyby-note">departs on arrival (flyby)</span>' : `<input data-s="departStr" class="mono" value="${esc(st.departStr)}" placeholder="${first ? 'YYYY-MM-DD HH:MM' : '+N days'}">`}
             ${mid ? `<div class="stop-opts"><label title="Pass the body without stopping (arrival = departure). Between ballistic legs this gets a patched-conic gravity-assist analysis."><input type="checkbox" data-s="flyby" ${fly ? 'checked' : ''}> flyby (no stop)</label></div>` : ''}</td>
           ${btns}</tr>`);
-        const rp = refPicker({ value: st.ref, excludeId: d.id, allowFixed: true, ariaLabel: `Stop ${i + 1}`, onChange: (v) => {
-          st.ref = v;
-          tr.querySelector('.xyz').hidden = v !== FIXED_REF;
-          const park = tr.querySelector('[data-s=parkAltStr]');
-          if (park) park.placeholder = parkPlaceholder(v);
-          validate();
-        } });
-        tr.querySelector('[data-f=ref]').appendChild(rp.el);
+        if (!st.kept) {
+          // A stop that has lost its place (what it was at is no longer in the story): the list shows nothing as
+          // chosen, and the row says so in words, by the name of what it was when that is known.
+          const lostStop = st.ref == null || gone(st.ref);
+          const rp = refPicker({ value: lostStop ? null : st.ref, excludeId: d.id, allowFixed: true, ariaLabel: `Stop ${i + 1}`, onChange: (v) => {
+            st.ref = v;
+            tr.querySelector('[data-f=lost-stop]')?.remove();
+            tr.querySelector('.xyz').hidden = v !== FIXED_REF;
+            const park = tr.querySelector('[data-s=parkAltStr]');
+            if (park) park.placeholder = parkPlaceholder(v);
+            validate();
+          } });
+          tr.querySelector('[data-f=ref]').appendChild(rp.el);
+          if (lostStop) tr.querySelector('[data-f=ref]').appendChild(h(`<div class="msg err small" data-f="lost-stop">This stop was ${esc(goneText(st.lostWas))}. Choose another place for it, or remove the stop.</div>`));
+        }
         for (const inp of tr.querySelectorAll('[data-s]')) {
           if (inp.type === 'checkbox') inp.addEventListener('change', () => { st[inp.dataset.s] = inp.checked; renderStops(); validate(); });
           else if (inp.tagName === 'SELECT') inp.addEventListener('change', () => { st[inp.dataset.s] = inp.value; showAccel(); renderStops(); validate(); });
@@ -596,7 +648,8 @@ export function openObjectEditor(app, id = null, prefill = null) {
       const o = d.orbit;
       const aKm = num(o.aKm, NaN), e = num(o.e, NaN);
       const epochJd = parseDateToJd(o.epochStr);
-      if (!o.parent || !idExists(o.parent, ctx)) errors.push('Choose what it orbits.');
+      const keptParent = !o.parent && o.kept ? o.kept : null; // nothing else chosen: it stays beside the kept place
+      if (!keptParent && (!o.parent || !idExists(o.parent, ctx))) errors.push(gone(o.parent) || o.lostWas != null ? `Choose what it orbits: it went round ${goneText(o.lostWas)}.` : 'Choose what it orbits.');
       if (o.parent === d.id) errors.push('An object cannot orbit itself.');
       if (!(aKm > 0)) errors.push('Semi-major axis must be a positive number of km.');
       if (!(e >= 0 && e < 1)) errors.push('Eccentricity must be in [0, 1).');
@@ -606,6 +659,10 @@ export function openObjectEditor(app, id = null, prefill = null) {
       if (b && aKm * (1 - (e || 0)) < b.radiusKm) errors.push(`Periapsis (${fmtKm(aKm * (1 - e))} from centre) is inside ${b.name} (radius ${fmtKm(b.radiusKm)}).`);
       if (!errors.length) {
         motion = { kind: 'orbit', parent: o.parent, aKm, e, iDeg: num(o.iDeg), omDeg: num(o.omDeg), wDeg: num(o.wDeg), m0Deg: num(o.m0Deg), epochJd };
+        if (keptParent) {
+          motion = { ...motion, parent: null, parentMotion: keptParent.parentMotion, parentWas: keptParent.parentWas, ...(keptParent.parentKeptId ? { parentKeptId: keptParent.parentKeptId } : {}) };
+          info.push(`It keeps this distance from the place where ${keptParent.parentWas ?? 'a deleted object'} was. Choose something in the list to place it elsewhere.`);
+        }
         const mu = muOf(o.parent);
         if (mu > 0) {
           const P = periodDays(aKm / AU_KM, mu);
@@ -615,10 +672,10 @@ export function openObjectEditor(app, id = null, prefill = null) {
             const hill = getHill(o.parent);
             if (hill && aKm > hill) warnings.push(`a exceeds ${b.name}'s Hill sphere (~${fmtKm(hill)}); the orbit would not be stable.`);
           }
-        } else info.push('Parent is a custom object (no gravity): fixed offset, no orbital motion.');
+        } else if (!keptParent) info.push('Parent is a custom object (no gravity): fixed offset, no orbital motion.');
       }
     } else if (d.kind === 'colocated') {
-      if (!d.colocated.parent || !idExists(d.colocated.parent, ctx)) errors.push('Choose a parent.');
+      if (!d.colocated.parent || !idExists(d.colocated.parent, ctx)) errors.push(gone(d.colocated.parent) || d.colocated.lostWas != null ? `Choose where it is: it was at ${goneText(d.colocated.lostWas)}.` : 'Choose a parent.');
       if (d.colocated.parent === d.id) errors.push('An object cannot be co-located with itself.');
       motion = { kind: 'colocated', parent: d.colocated.parent, label: d.colocated.label };
       // The optional place on a world with solid ground (brief 2.1). When none is given the fields are left out
@@ -669,7 +726,8 @@ export function openObjectEditor(app, id = null, prefill = null) {
           }
           const ep = legDef?.profile ?? r.profile;
           return {
-            ref: st.ref === FIXED_REF ? null : st.ref, x: st.x, y: st.y, z: st.z, arriveStr: ep === 'thrust' ? '' : st.arriveStr, departStr: st.departStr,
+            // (a stop that has lost its place is passed on as lost, so that the check says so and not "fixed point")
+            ref: st.kept || st.ref === FIXED_REF ? null : st.ref ?? LOST_REF, kept: st.kept ?? null, x: st.x, y: st.y, z: st.z, arriveStr: ep === 'thrust' ? '' : st.arriveStr, departStr: st.departStr,
             parkAltStr: ep === 'ballistic' && !(st.flyby && i > 0 && i < r.stops.length - 1) ? (st.parkAltStr ?? '') : '',
             flyby: !!st.flyby, leg: legDef,
           };
@@ -705,7 +763,7 @@ export function openObjectEditor(app, id = null, prefill = null) {
     // or if it would close a circle (its trip ends at a ship whose own trip ends at it). Refused here, with the reason.
     if (motion && !errors.length) {
       const p = problemIfSaved({ ...(existing ?? {}), id: d.id, name: d.name.trim() || 'This object', type: d.type, motion }, store.get().objects);
-      if (p) errors.push(`This cannot be worked out: ${p.why}. ${p.advice}`);
+      if (p) errors.push(`This cannot be worked out: ${(p.root ?? p).why}. ${(p.root ?? p).advice}`);
     }
     return { motion, errors, warnings, info, from, until };
   }
@@ -759,6 +817,9 @@ export function openObjectEditor(app, id = null, prefill = null) {
       } else if (L.profile === 'drift') {
         nums = `coasting at ${kms(Math.hypot(...L.V0))}`;
       } else nums = `speed ${kms(L.vAvg)}`;
+      // (a coasting leg's own notes already say when the tool gave up on it)
+      const through = L.profile === 'ballistic' ? passesThroughHtml(L, ctx) : legWarningsHtml(L, ctx);
+      if (through) notes += `<div class="leg-label">Leg ${i + 1}</div>${through}`;
       t += `<tr><td>${label}</td><td>${prof}</td><td>${fmtDist(L.D)}</td><td>${fmtDuration(T)}</td><td>${nums}</td><td>${status}</td></tr>`;
     });
     t += '</tbody></table>';

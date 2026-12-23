@@ -3,7 +3,7 @@
 // tooltip while hovering a body / ship / station or a point on the ecliptic plane, click to apply (with Undo), Esc to
 // cancel. Shift-click adds ships to the selection; a command then applies to each of them.
 import { store, selectedIds, setMotions, history } from '../sim/store.js';
-import { driveOf, nameOf, TYPE_GLYPHS, DEFAULT_ACCEL_G } from '../sim/custom.js';
+import { driveOf, nameOf, TYPE_GLYPHS, DEFAULT_ACCEL_G, problemOf, onProblems } from '../sim/custom.js';
 import { planCourse, planCutEngines } from '../sim/commands.js';
 import { modalOpen } from './modal.js';
 import { whenText } from './status.js';
@@ -15,6 +15,15 @@ export function commandableIds(s = store.get()) {
     const o = s.ctx.byId.get(id);
     return o && driveOf(o);
   });
+}
+
+/**
+ * Why no course can be set for these ships just now, or null: one of them is set aside, so it has no place to leave
+ * from. The buttons that need a place are greyed and carry this on hover.
+ */
+export function noCourseReason(ids, s = store.get()) {
+  const id = ids.find((x) => problemOf(x, s.ctx));
+  return id ? `${nameOf(id, s.ctx)} is set aside: it has no place to leave from. Edit it to put it right (its ⚠ says what is wrong).` : null;
 }
 
 /** One-line summary of a planned course for tooltips and toasts. */
@@ -47,18 +56,7 @@ export function applyMotions(app, changes, message, label = null) {
   const before = changes.map((c) => s.ctx.byId.get(c.id)).filter(Boolean);
   const who = before.length === 1 ? before[0].name : `${before.length} ships`;
   const stepId = setMotions(changes, label ?? `set the course of ${who}`);
-  app.undoToast(message, stepId, {
-    title: 'Restore the previous course',
-    undone: 'Course change undone',
-    // other changes were made since: put just these ships' courses back, as a step of its own
-    selective: () => {
-      const cur = store.get().ctx;
-      const back = before.filter((o) => cur.byId.has(o.id)).map((o) => ({ id: o.id, motion: o.motion }));
-      if (!back.length) return false;
-      setMotions(back, `put back the course of ${who}`);
-      return true;
-    },
-  });
+  app.undoToast(message, stepId, { title: 'Restore the previous course (Ctrl+Z)', undone: 'Course change undone' });
 }
 
 /** @param {Object} app */
@@ -106,12 +104,15 @@ export function initCommandBar(app) {
     const who = ids.length === 1
       ? `<span class="glyph" style="color:${esc(o.color)}">${TYPE_GLYPHS[o.type] ?? '◆'}</span> ${esc(o.name)}`
       : `${ids.length} ships`;
+    // (a ship that is set aside has no place to leave from: what needs one is greyed, with the reason on hover)
+    const no = noCourseReason(ids, s);
+    const tip = (t) => (no ? `disabled title="${esc(no)}"` : `title="${t}"`);
     bar.innerHTML = `<span class="cb-who" title="${esc(ids.map((id) => nameOf(id, s.ctx)).join(', '))}">${who}</span>
-      <button class="btn small" data-c="goto" title="Send to a destination and match its speed (G)">Go to <kbd>G</kbd></button>
-      <button class="btn small" data-c="intercept" title="Reach a target as fast as possible, without matching its speed (T)">Intercept <kbd>T</kbd></button>
-      <button class="btn small" data-c="cut" title="Stop thrusting now: the ship coasts on its current velocity">Cut engines</button>
+      <button class="btn small" data-c="goto" ${tip('Send to a destination and match its speed (G)')}>Go to <kbd>G</kbd></button>
+      <button class="btn small" data-c="intercept" ${tip('Reach a target as fast as possible, without matching its speed (T)')}>Intercept <kbd>T</kbd></button>
+      <button class="btn small" data-c="cut" ${tip('Stop thrusting now: the ship coasts on its current velocity')}>Cut engines</button>
       <button class="btn small" data-c="drive" title="Change the drive (torch acceleration or coast)">Drive: ${esc(driveLabel(ids, s))} ✎</button>
-      ${ids.length === 1 ? '<button class="btn small" data-c="course" title="Detailed course: arrival date, ballistic duration, intercept or rendezvous">Set course…</button>' : ''}`;
+      ${ids.length === 1 ? `<button class="btn small" data-c="course" ${tip('Detailed course: arrival date, ballistic duration, intercept or rendezvous')}>Set course…</button>` : ''}`;
   }
 
   bar.addEventListener('click', (ev) => {
@@ -127,7 +128,7 @@ export function initCommandBar(app) {
     else if (c === 'intercept') start('intercept');
     else if (c === 'cut') cutEngines();
     else if (c === 'drive') openDrive(anchorEl);
-    else if (c === 'course') app.openSetCourse(commandableIds()[0]);
+    else if (c === 'course') { const no = noCourseReason(commandableIds()); if (no) app.toast(no, 'error', 7000); else app.openSetCourse(commandableIds()[0]); }
   }
 
   // ---------------------------------------------------------------- targeting
@@ -154,6 +155,8 @@ export function initCommandBar(app) {
   function start(mode) {
     const ids = commandableIds();
     if (!ids.length) { app.toast('Select a ship, fleet or probe with a drive first.'); return; }
+    const no = noCourseReason(ids);
+    if (no) { app.toast(no, 'error', 7000); return; } // (the G and T keys reach here too)
     pop.hidden = true;
     store.set({ command: { mode, ids } });
     hoverKey = '';
@@ -381,6 +384,7 @@ export function initCommandBar(app) {
     }
     if (s.command && changed.includes('jd')) { hoverKey = ''; if (pendingHover) onHover(pendingHover.id, pendingHover.ev); }
   });
+  onProblems(() => render()); // (a ship found to be in a circle while trips were worked out: its buttons go grey)
   render();
 
   return { onHover, onPick, onEmptyClick, start, cancel, runCommand, cutEngines, render, startPlacing };

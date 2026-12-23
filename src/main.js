@@ -3,7 +3,7 @@ import './styles.css';
 import { buildCatalog } from './data/catalog.js';
 import { initEphemeris, hasBody } from './sim/ephemeris.js';
 import { store, history, selectAndFocus, deselect, toggleMultiSelect, enterBeThere, exitBeThere, setBeThereOptions } from './sim/store.js';
-import { nameOf } from './sim/custom.js';
+import { nameOf, problemOf, positionOf, legData, legArrival } from './sim/custom.js';
 import { loadStored, applyScenario, exampleScenario, startAutosave, saveNow } from './sim/scenario.js';
 import { createRenderer, focusDistanceFor } from './scene/renderer.js';
 import { initTopbar } from './ui/topbar.js';
@@ -76,6 +76,8 @@ const app = {
     if (s.measureArmed) {
       const a = s.measure?.a ?? s.selection;
       if (!a || a === id) { toast('Pick a different object to measure to.'); return; }
+      // an object that is set aside has no place to measure to
+      if (problemOf(id, s.ctx)) { toast(`${nameOf(id, s.ctx)} is set aside and has no place to measure to. Pick another object.`, 'error', 6000); return; }
       store.set({ measure: { a, b: id }, measureArmed: false });
       toast(`Measuring ${nameOf(a, s.ctx)} ↔ ${nameOf(id, s.ctx)}`, 'success');
       return;
@@ -94,6 +96,7 @@ const app = {
   armMeasure() {
     const s = store.get();
     if (!s.selection) { toast('Select an object first.'); return; }
+    if (problemOf(s.selection, s.ctx)) { toast(`${nameOf(s.selection, s.ctx)} is set aside and has no place to measure from.`, 'error', 6000); return; }
     store.set({ measure: { a: s.selection, b: null }, measureArmed: true });
   },
   openEditor: (id, prefill) => openObjectEditor(app, id, prefill),
@@ -175,7 +178,9 @@ renderBanner();
 const urlParams = new URLSearchParams(location.search);
 if (import.meta.env.DEV || urlParams.has('test')) {
   window.__ssm = {
-    store, app, history, applyScenario, exampleScenario, edition: EDITION, api: { getBodyFrame, getPosition, getBody, lonLatToDirection, directionToLonLat },
+    store, app, history, applyScenario, exampleScenario, edition: EDITION,
+    // (positionOf, legData, legArrival: for the tests that measure where a ship is before and after a change)
+    api: { getBodyFrame, getPosition, getBody, lonLatToDirection, directionToLonLat, positionOf, legData, legArrival },
     // the message after an upgrade, as any part of the tool that opens an older story may call it
     showUpgradeMessage: (report) => showMoonNotice(app, report),
     // "View from here": start it from an exact place, leave it, set its options (the tests stand on chosen spots)
