@@ -1,21 +1,32 @@
-// A long random run of every kind of edit the tool offers, then undone to the letter and redone to the letter.
+// A long random run of every kind of edit the tool offers, with undo and redo mixed in between the edits, and at the
+// end undone to the letter and redone to the letter.
 //
-// From a rich story (the example, a station with ships docked at it, ships that chase other ships, a cut leg, events,
-// hidden objects), each seed makes a run of random edits through the same actions the screen uses: add, edit, rename,
-// recolour, re-route, course changes with G and T, cut engines, drive, a base's place, delete (also of things others
-// refer to), events, notes typed key by key, the scenario's name, a merged import. After every step the text that
-// would be saved is kept. Then:
-//   - everything is undone, one step at a time, and after each step the saved text must be, exactly, the text that
-//     was saved at that point on the way out; at the end it is the text of the start;
-//   - everything is redone the same way, ending on the text of the end;
-//   - part is undone, an edit is made, and what could have been redone must be gone.
+// From a rich story (the example, a station with ships docked at it, ships that chase other ships, a cut leg, a ship
+// docked at a ship that is parked at a station round a moon, events, hidden objects), each seed makes a run of random
+// edits through the same actions the screen uses: add, edit, rename, recolour, re-route, course changes with G and T,
+// cut engines, drive, a base's place, delete (also of things others refer to), events, notes typed key by key, the
+// scenario's name, a merged import. After every step the text that would be saved is kept. Then, and on the way:
+//   - between the edits, bursts of undo and redo: after each one the saved text must be, exactly, the text that was
+//     saved at that point; a new edit after an undo drops what could have been redone;
+//   - every fourth run makes more edits than the history keeps (100 steps): exactly 100 can then be undone, each to
+//     the letter, and no more;
+//   - AROUND EVERY DELETE the place of every other object is measured at many dates, before and after: nothing but
+//     the deleted thing may have moved, to the precision of the arithmetic (a millimetre), at any date: while parked
+//     with it, riding it, on the way to it, after arriving at it, and through chains. Often the delete is then undone
+//     and redone on the spot, and the places measured again. In the first runs every trip concerned is also worked
+//     out in full (the background jobs, done at once) on both sides of the comparison;
+//   - everything is undone, one step at a time, to the text of the start (or of 100 steps back), and redone;
+//   - each run works out a few honest trips of the table made with the build before undo
+//     (tests/fixtures/trips-2a2d369.json): the same answers, to the last bit.
 // Throughout, nothing may refer to an object that is not in the story, and nothing may be set aside.
 // "The saved text" is what src/sim/scenario.js writes to the browser's storage, less the two things that change with
 // every save whatever the story holds: the time of saving and the save counter. Runs offline.
 //   node --test tests/numeric/undo-random.test.mjs          (SSM_SEEDS=200 for more seeds)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { installPretendBrowser } from '../lib/pretend-browser.mjs';
+import { tripJob } from '../lib/trip-job.mjs';
 
 installPretendBrowser();
 const { buildCatalog } = await import('../../src/data/catalog.js');
@@ -24,12 +35,20 @@ const C = await import('../../src/sim/custom.js');
 const { planCourse, planCutEngines } = await import('../../src/sim/commands.js');
 const { store, history, upsertObject, patchObject, deleteObject, upsertEvent, deleteEvent, setMotions, setHidden } = await import('../../src/sim/store.js');
 const { applyScenario, exampleScenario, validateScenario, saveNow, STORAGE_KEY } = await import('../../src/sim/scenario.js');
-const { civilToJd, parseDateToJd } = await import('../../src/astro/time.js');
+const { civilToJd, parseDateToJd, formatJd } = await import('../../src/astro/time.js');
+const TR = await import('../../src/sim/trajectory.js');
 
 initEphemeris(buildCatalog());
 const T = civilToJd(2187, 3, 14);
 const SEEDS = Number(process.env.SSM_SEEDS) || 40;
-const STEPS = 70; // fewer than the 100 the history keeps, so that undoing everything reaches the start
+/** Edits in a run: most stay under the 100 steps the history keeps; every fourth goes well past them. */
+const editsFor = (seed) => (seed % 4 === 0 ? 160 : 70);
+const TABLE = JSON.parse(fs.readFileSync(new URL('../fixtures/trips-2a2d369.json', import.meta.url), 'utf8')).trips;
+/** the lighter trips of the table (a run works a few of them out; tests/numeric/trip-table.test.mjs does them all) */
+const LIGHT_TRIPS = Object.keys(TABLE).filter((k) => (TABLE[k].steps ?? 0) < 700 && TABLE[k].ok);
+const KM = 149597870.7;
+/** "Has not moved": to the precision of the arithmetic (a millimetre). */
+const EXACT_KM = 1e-6;
 
 /** A small seeded generator (mulberry32): the same seed gives the same run. */
 function rng(seed) {
@@ -61,9 +80,28 @@ function richStory() {
     { ...base, id: 'r-chaser', name: 'Chaser', type: 'ship', color: '#eeeeee', drive: { kind: 'torch', accelG: 1 }, motion: solve([{ ref: 'mars', departStr: String(T + 20) }, { ref: 'ex-ardent', leg: { profile: 'thrust', mode: 'intercept', accelG: 1 } }]) },
     { ...base, id: 'r-pinnace', name: 'Pinnace', type: 'ship', color: '#999999', drive: { kind: 'torch', accelG: 0.3 }, motion: { kind: 'colocated', parent: 'ex-ardent', label: 'Docked' } },
     { ...base, id: 'r-buoy', name: 'Buoy', type: 'other', color: '#777777', motion: { kind: 'fixed', x: 2.2, y: -0.7, z: 0.05 } },
+    // a chain: a station round a moon, a barge that flew there long ago and is parked at it, a dinghy docked at the
+    // barge, and a caller whose trip stops at the barge for a stay and goes on
+    { ...base, id: 'r-europa', name: 'Europa Station', type: 'station', color: '#667788', motion: orbit('europa', 4000) },
     // a field this version of the tool does not know: it must come through every undo untouched
     { ...base, id: 'r-flag', name: 'Flagship', type: 'fleet', color: '#ffffff', drive: { kind: 'torch', accelG: 0.2 }, faction: { id: 'f1', name: 'Outer Compact' }, motion: orbit('mars', 12000) },
   ];
+  {
+    const c1 = C.createContext([...ex.objects, ...extra]);
+    const solve1 = (ctx1, stops) => { const res = C.resolveRoute({ profile: 'thrust', accelG: 0.3, stops }, ctx1, parseDateToJd); assert.deepEqual(res.errors, []); return { kind: 'route', profile: 'thrust', accelG: 0.3, stops: res.stops }; };
+    const barge = { ...base, id: 'r-barge', name: 'Barge', type: 'ship', color: '#556677', drive: { kind: 'torch', accelG: 0.3 }, motion: solve1(c1, [{ ref: 'mars', departStr: String(T - 300) }, { ref: 'r-europa' }]) };
+    const c2 = C.createContext([...ex.objects, ...extra, barge]);
+    extra.push(barge,
+      { ...base, id: 'r-dinghy', name: 'Dinghy', type: 'ship', color: '#445566', drive: { kind: 'torch', accelG: 0.3 }, motion: { kind: 'colocated', parent: 'r-barge', label: 'Docked' } },
+      { ...base, id: 'r-caller', name: 'Caller', type: 'ship', color: '#334455', drive: { kind: 'torch', accelG: 0.3 }, motion: solve1(c2, [{ ref: 'earth', departStr: String(T - 30) }, { ref: 'r-barge', departStr: '+120' }, { ref: 'ceres' }]) });
+    // two ships whose courses involve each other: a gig leaves its hauler, the hauler later flies to the gig, and a
+    // yawl flies to the hauler (deleting the gig and then the hauler once left the yawl pointing at nothing)
+    const hauler0 = { ...base, id: 'r-hauler', name: 'Hauler', type: 'ship', color: '#223344', drive: { kind: 'torch', accelG: 0.3 }, motion: { kind: 'colocated', parent: 'venus', label: 'Docked' } };
+    const gig = { ...base, id: 'r-gig', name: 'Gig', type: 'ship', color: '#112233', drive: { kind: 'torch', accelG: 0.3 }, motion: solve1(C.createContext([...ex.objects, ...extra, hauler0]), [{ ref: 'r-hauler', departStr: String(T + 1) }, { ref: 'mercury' }]) };
+    const hauler = { ...hauler0, motion: solve1(C.createContext([...ex.objects, ...extra, gig, hauler0]), [{ ref: 'venus', departStr: String(T + 12) }, { ref: 'r-gig' }]) };
+    extra.push(gig, hauler,
+      { ...base, id: 'r-yawl', name: 'Yawl', type: 'ship', color: '#001122', drive: { kind: 'torch', accelG: 0.3 }, motion: solve1(C.createContext([...ex.objects, ...extra, gig, hauler]), [{ ref: 'mars', departStr: String(T + 25) }, { ref: 'r-hauler' }]) });
+  }
   // one ship with a leg already cut short (a course change made with G half-way to the yards)
   let cut = { ...base, id: 'r-cut', name: 'Turncoat', type: 'ship', color: '#888888', drive: { kind: 'torch', accelG: 0.3 }, motion: orbit('earth', 9000) };
   const all = () => [...ex.objects, ...extra, cut];
@@ -90,6 +128,8 @@ function assertSound(when) {
       if (ref == null) continue;
       assert.ok(hasBody(ref) || s.ctx.byId.has(ref), `${when}: ${o.name} refers to ${ref}, which is not in the story`);
     }
+    // (a kept place that carries a name is referred to by that name only from inside itself: the name must be there)
+    for (const ref of C.keptRefsOf(o.motion)) assert.ok(s.ctx.kept.has(ref), `${when}: ${o.name} refers to the kept place ${ref}, which nothing in the story holds`);
   }
   C.checkTrips(s.ctx);
   assert.deepEqual([...s.ctx.problems.values()].map((p) => p.why), [], `${when}: nothing is set aside`);
@@ -97,8 +137,59 @@ function assertSound(when) {
   assert.ok(hasBody(s.focus) || s.ctx.byId.has(s.focus), `${when}: the followed object is there`);
 }
 
+/** Work out in full, now, every trip of these objects (what the screen does in the background). */
+function settle(ctx, ids) {
+  for (let pass = 0; pass < 3; pass++) {
+    for (const id of ids) {
+      const o = ctx.byId.get(id);
+      if (o?.motion?.kind !== 'route' || C.isSetAside(id, ctx)) continue;
+      for (let i = 0; i < o.motion.stops.length - 1; i++) {
+        if (o.motion.stops[i].departJd == null || (o.motion.stops[i + 1].aborted ?? o.motion.stops[i + 1]).arriveJd == null) continue;
+        const leg = C.legData(o, i, ctx);
+        if (leg.thrustParams && !TR.peekTrajectory(leg.thrustKey)) TR.computeTrajectoryNow('thrust', leg.thrustParams);
+        if (leg.nbodyParams && !TR.peekTrajectory(leg.nbodyKey)) TR.computeTrajectoryNow('ballistic', leg.nbodyParams);
+      }
+    }
+    ctx.posCache.clear();
+  }
+}
+
+/**
+ * Before a delete: note where every other object is at many dates. Returns the check to make afterwards (and again
+ * after an undo and a redo): nothing but the deleted thing may have moved, at any of those dates.
+ * @param {boolean} full also work every trip concerned out in full, on both sides
+ */
+function watchDelete(id, r, full) {
+  const s = store.get();
+  const gone = s.ctx.byId.get(id);
+  const others = s.objects.filter((o) => o.id !== id).map((o) => o.id);
+  const concerned = [id, ...C.dependentsOf(id, s.ctx)];
+  // dates: spread over years, and the very dates at which something concerned arrives or leaves (and just around them)
+  const dates = [s.jd, T - 350, T - 30, T + 3.3, T + 47.7, T + 400, T + 2600];
+  for (let k = 0; k < 6; k++) dates.push(T - 200 + r.next() * 1500);
+  for (const cid of concerned) {
+    const m = s.ctx.byId.get(cid)?.motion;
+    if (m?.kind !== 'route') continue;
+    for (const st of m.stops) for (const t of [st.arriveJd, st.departJd]) if (Number.isFinite(t)) dates.push(t - 0.37, t, t + 0.011, t + 6.5);
+  }
+  const places = (ctx) => others.map((oid) => dates.map((t) => C.positionOf(oid, t, ctx)));
+  if (full) settle(s.ctx, concerned);
+  const was = places(s.ctx);
+  const same = (now, when) => {
+    others.forEach((oid, a) => dates.forEach((t, b) => {
+      const p = was[a][b], q = now[a][b];
+      const km = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) * KM;
+      assert.ok(km < EXACT_KM, `${when}: ${store.get().ctx.byId.get(oid)?.name ?? oid} moved ${km} km on ${formatJd(t)} (${gone.name} was ${JSON.stringify(gone.motion).slice(0, 200)}; it was ${JSON.stringify(s.ctx.byId.get(oid)?.motion).slice(0, 400)})`);
+    }));
+  };
+  return {
+    after() { const c = store.get().ctx; if (full) settle(c, concerned); same(places(c), `after deleting ${gone.name}`); },
+    undone() { same(places(store.get().ctx), `after undoing the delete of ${gone.name}`); },
+  };
+}
+
 /** One random edit. Returns a word for it, or null when it could not be made this time. */
-function edit(r, n) {
+function edit(r, n, full = false) {
   const s = store.get();
   const objs = s.objects, ids = objs.map((o) => o.id);
   const any = () => r.pick(objs);
@@ -204,7 +295,15 @@ function edit(r, n) {
       if (objs.length < 4) return null;
       const used = objs.filter((o) => (s.ctx.usedBy.get(o.id)?.size ?? 0) > 0);
       const o = used.length && r.chance(0.7) ? r.pick(used) : any();
+      const watch = watchDelete(o.id, r, full);
       deleteObject(o.id);
+      watch.after();
+      if (r.chance(0.4)) { // take it back and delete it again, on the spot: the same places each time
+        assert.equal(history.undo(), `delete ${o.name}`);
+        watch.undone();
+        assert.equal(history.redo(), `delete ${o.name}`);
+        watch.after();
+      }
       return used.includes(o) ? 'delete (depended on)' : 'delete';
     }
     case 12: { // events: add, edit, delete
@@ -241,8 +340,10 @@ function edit(r, n) {
 }
 
 const tally = {};
+let bursts = 0, pastTheLimit = 0, deletesWatched = 0;
 for (let seed = 1; seed <= SEEDS; seed++) {
-  test(`seed ${seed}: ${STEPS} random edits, undone and redone to the letter`, () => {
+  const EDITS = editsFor(seed);
+  test(`seed ${seed}: ${EDITS} random edits with undo and redo mixed in, then undone and redone to the letter`, () => {
     const r = rng(seed * 7919);
     localStorage.clear();
     applyScenario(richStory(), 'replace');
@@ -252,68 +353,118 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     const text = () => { store.set(view); return savedText(); };
     assert.deepEqual(history.size(), { undo: 0, redo: 0 });
     assertSound('at the start');
-    const texts = [text()];
-    let n = 0, tries = 0;
-    while (history.size().undo < STEPS && tries < STEPS * 12) {
+    // The test's own account of the history: the saved text of every state that can be reached by undoing (the last
+    // is the present one), and of every state that can be reached by redoing.
+    let past = [text()];
+    let future = [];
+    const agree = (when) => assert.deepEqual(history.size(), { undo: past.length - 1, redo: future.length }, `${when}: the history holds what the test expects`);
+    const undoOne = (when) => {
+      const label = history.undo();
+      assert.ok(label, `${when}: there is a step to undo`);
+      future.push(past.pop());
+      assert.equal(text(), past[past.length - 1], `${when}: after undoing “${label}” the saved text is what it was before that step`);
+      return label;
+    };
+    const redoOne = (when) => {
+      const label = history.redo();
+      assert.ok(label, `${when}: there is a step to redo`);
+      past.push(future.pop());
+      assert.equal(text(), past[past.length - 1], `${when}: after redoing “${label}” the saved text is what it was after that step`);
+      return label;
+    };
+    let n = 0, tries = 0, edits = 0, fullAt = 0, slowest = [0, ''];
+    while (edits < EDITS && tries < EDITS * 12) {
       tries++;
       // look somewhere else between edits: another date, another selection, another followed object (never a step)
       if (r.chance(0.5)) store.set({ jd: T + r.int(400) - 20 });
       if (r.chance(0.3)) { const o = store.get().objects; store.set({ selection: o.length && r.chance(0.7) ? r.pick(o).id : null, focus: o.length && r.chance(0.3) ? r.pick(o).id : 'sun' }); }
+      // a burst of undo, and of redo, in between the edits
+      if (past.length > 1 && r.chance(0.12)) {
+        bursts++;
+        const back = 1 + r.int(Math.min(7, past.length - 1));
+        for (let k = 0; k < back; k++) { const label = undoOne('in a burst'); if (k === back - 1) assertSound(`after undoing “${label}” in a burst`); }
+        const forth = r.int(back + 1);
+        for (let k = 0; k < forth; k++) redoOne('in a burst');
+        agree('after a burst');
+        assertSound('after a burst of undo and redo');
+      }
       const before = history.size().undo;
-      const what = edit(r, ++n);
+      const redoable = history.size().redo;
+      const t0 = performance.now(), held = store.get().objects, heldJd = store.get().jd;
+      const what = edit(r, ++n, seed <= 3);
+      if (performance.now() - t0 > slowest[0]) slowest = [performance.now() - t0, what];
+      if (process.env.SSM_DUMP && performance.now() - t0 > 2000) fs.writeFileSync(`${process.env.SSM_DUMP}/slow-${seed}-${n}.json`, JSON.stringify({ what, ms: performance.now() - t0, jd: heldJd, before: held, after: store.get().objects }));
+      if (before === history.limit) fullAt++;
       const made = history.size().undo - before;
+      // (at the limit a new step pushes the oldest out: the count stays, and what could be redone is gone)
+      const stepped = made === 1 || (before === history.limit && made === 0 && history.size().redo === 0 && (redoable > 0 || text() !== past[past.length - 1]));
       assert.ok(made === 0 || made === 1, `${what}: one edit is one step (it made ${made})`);
-      if (!made) continue;
+      if (!stepped) { agree(`after an edit that changed nothing (${what})`); continue; }
+      edits++;
       tally[what] = (tally[what] ?? 0) + 1;
-      assertSound(`after ${what} (step ${history.size().undo})`);
-      texts.push(text());
-      assert.notEqual(texts[texts.length - 1], texts[texts.length - 2], `${what}: a step changes the saved text`);
+      if (what.startsWith('delete')) deletesWatched++;
+      assertSound(`after ${what} (edit ${edits})`);
+      future = []; // a new edit drops what could have been redone
+      past.push(text());
+      if (past.length > history.limit + 1) past.shift(); // the oldest step is forgotten
+      assert.notEqual(past[past.length - 1], past[past.length - 2], `${what}: a step changes the saved text`);
+      agree(`after ${what}`);
+      assert.equal(history.redo(), null, 'nothing can be redone after a new edit');
     }
-    const made = history.size().undo;
-    assert.ok(made >= STEPS * 0.8, `the run made ${made} steps`);
-    assert.equal(texts.length, made + 1);
+    assert.ok(edits >= EDITS * 0.8, `the run made ${edits} edits`);
+    const start = past[0], end = past[past.length - 1], steps = past.length - 1;
+    if (process.env.SSM_TIMES) console.log(`seed ${seed}: slowest edit ${slowest[1]} ${slowest[0].toFixed(0)} ms; the history was full ${fullAt} times`);
+    assert.ok(steps <= history.limit, 'never more steps than the history keeps');
+    // (A burst of undo followed by a new edit shortens the history, so a long run does not always fill it. Those that
+    // do are counted: each new step then pushed the oldest out, and exactly the last 100 could still be undone.)
+    if (fullAt > 0) pastTheLimit++;
+
+    // ---- a few honest trips, worked out in the middle of all this: the answers of the build before undo
+    for (let k = 0; k < 2; k++) {
+      const key = r.pick(LIGHT_TRIPS);
+      const { group: _g, ...was } = TABLE[key];
+      assert.deepEqual(tripJob(key, { C, TR, planCourse, civilToJd }), was, `${key}: the same answer as the build before undo`);
+    }
 
     // ---- undo all of it
-    for (let k = made - 1; k >= 0; k--) {
-      const label = history.undo();
-      assert.ok(label, `step ${k + 1} can be undone`);
-      assert.equal(text(), texts[k], `after undoing step ${k + 1} (“${label}”) the saved text is what it was before that step`);
-      assertSound(`after undoing “${label}”`);
+    for (let k = steps; k >= 1; k--) {
+      const label = undoOne(`step ${k}`);
+      if (k % 5 === 0 || k < 4) assertSound(`after undoing “${label}”`);
     }
-    assert.equal(history.undo(), null);
-    assert.equal(text(), texts[0], 'everything undone: the saved text of the start, exactly');
-    assert.deepEqual(store.get().objects.find((o) => o.id === 'r-flag')?.faction, { id: 'f1', name: 'Outer Compact' }, 'a field this version does not know is still there');
+    assert.equal(history.undo(), null, 'and no more');
+    assert.equal(text(), start, 'everything undone: the saved text of the start (or of as far back as the history reaches), exactly');
+    if (EDITS <= history.limit) assert.deepEqual(store.get().objects.find((o) => o.id === 'r-flag')?.faction, { id: 'f1', name: 'Outer Compact' }, 'a field this version does not know is still there');
 
     // ---- redo all of it
-    for (let k = 1; k <= made; k++) {
-      const label = history.redo();
-      assert.ok(label, `step ${k} can be redone`);
-      assert.equal(text(), texts[k], `after redoing step ${k} (“${label}”) the saved text is what it was after that step`);
-    }
+    for (let k = 1; k <= steps; k++) redoOne(`step ${k}`);
     assert.equal(history.redo(), null);
-    assert.equal(text(), texts[made], 'everything redone: the saved text of the end, exactly');
+    assert.equal(text(), end, 'everything redone: the saved text of the end, exactly');
     assertSound('after redoing everything');
 
     // ---- undo part, edit: what could have been redone is gone
-    const back = 1 + r.int(Math.max(1, made - 1));
-    for (let k = 0; k < back; k++) history.undo();
-    assert.equal(history.size().redo, back);
-    assert.equal(text(), texts[made - back]);
+    const back = 1 + r.int(Math.max(1, steps - 1));
+    for (let k = 0; k < back; k++) undoOne('going back part of the way');
+    agree('part of the way back');
     upsertEvent({ id: 'after-undo', jd: T + 1, title: 'A new turn', notes: '', color: '#ffffff' });
     assert.equal(history.size().redo, 0, 'a new edit drops what could have been redone');
     assert.equal(history.redo(), null);
-    assert.equal(history.size().undo, made - back + 1);
+    assert.equal(history.size().undo, steps - back + 1);
     const turned = text();
     assert.equal(history.undo(), 'add event “A new turn”');
-    assert.equal(text(), texts[made - back]);
+    assert.equal(text(), past[past.length - 1]);
     history.redo();
     assert.equal(text(), turned);
     while (history.undo() != null) { /* back to the start once more */ }
-    assert.equal(text(), texts[0], 'and from there everything can still be undone to the start');
+    assert.equal(text(), start, 'and from there everything can still be undone to the start');
   });
 }
 
 test('the runs between them made every kind of edit', () => {
   const kinds = ['add', 'edit', 'rename', 'recolour', 're-route', 'course', 'cut', 'drive', 'delete', 'delete (depended on)', 'event', 'notes', 'name', 'place', 'merge'];
   for (const k of kinds) assert.ok((tally[k] ?? 0) > 0, `${k}: made ${tally[k] ?? 0} times (${JSON.stringify(tally)})`);
+  if (SEEDS >= 8) {
+    assert.ok(bursts > SEEDS, `undo and redo were mixed in between the edits ${bursts} times`);
+    assert.ok(pastTheLimit >= Math.floor(SEEDS / 8), `${pastTheLimit} runs went past the limit of steps`);
+    assert.ok(deletesWatched > SEEDS * 3, `the places of everything else were measured around ${deletesWatched} deletes`);
+  }
 });

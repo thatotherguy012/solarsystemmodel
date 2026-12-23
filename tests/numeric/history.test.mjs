@@ -58,7 +58,7 @@ test('events and the name of the scenario are steps too', () => {
   assert.equal(history.undoLabel(), 'delete event “Launch day”');
   history.undo();
   assert.equal(store.get().events[0].title, 'Launch day');
-  assert.equal(history.undoLabel(), 'edit event “Launch day”');
+  assert.equal(history.undoLabel(), 'edit event “Launch” (renamed “Launch day”)');
   history.undo();
   assert.equal(store.get().events[0].title, 'Launch');
   assert.equal(store.get().events[0].jd, D);
@@ -310,4 +310,128 @@ test('notes typed and then taken back in the box itself leave no step behind', (
   for (const text of ['L', 'La', 'Lat', 'La', 'L', '']) patchObject('a', { notes: text }, { label: 'notes of Kestrel', merge: 'notes:a:9' });
   assert.deepEqual(history.size(), { undo: 1, redo: 0 }, 'only the adding of the ship is left to undo');
   assert.equal(history.undoLabel(), 'add Kestrel');
+});
+
+// ---------------------------------------------------------------------------------------------- the round-4 review
+
+test('R5-3: a step can be asked whether it is still the latest; an older one never is, whatever was done since', () => {
+  // The line "Course set … Undo" used to put that ship's old course back although something else had been done
+  // since: with the station it was docked at deleted in between, the ship was written back docked at nothing. The
+  // button on a line now acts only while its step is the latest (src/ui/historyUi.js); this is what it asks.
+  fresh();
+  upsertObject(ship('st', 'Gateway'));
+  upsertObject(ship('a', 'Ardent', { motion: { kind: 'colocated', parent: 'st', label: 'Docked' } }));
+  const course = setMotions([{ id: 'a', motion: { kind: 'colocated', parent: 'mars', label: 'Docked' } }], 'set the course of Ardent');
+  assert.equal(history.isLatest(course), true);
+  assert.equal(history.undoId(), course);
+  const del = deleteObject('st');
+  assert.equal(history.isLatest(course), false, 'something else was done since: its button is gone');
+  assert.equal(history.has(course), true, 'Ctrl+Z still reaches it, in order');
+  assert.equal(history.isLatest(del), true);
+  // in order: the delete first, then the course; never a course that refers to something that is not there
+  history.undo();
+  assert.equal(history.isLatest(course), true);
+  assert.equal(history.redoId(), del);
+  history.undo();
+  const a = store.get().objects.find((o) => o.id === 'a');
+  assert.equal(a.motion.parent, 'st');
+  assert.ok(store.get().ctx.byId.has('st'), 'and the station it is docked at is there');
+  assert.deepEqual([...store.get().ctx.problems.keys()], []);
+});
+
+test('F12: an undo that brings back what was followed, selected and measured to gives all three back', () => {
+  fresh();
+  upsertObject(ship('a', 'Kestrel'));
+  upsertObject(ship('b', 'Marlin'));
+  history.clear();
+  store.set({ selection: 'a', focus: 'a', measure: { a: 'a', b: 'mars' } });
+  const quiet0 = store.get().focusQuiet;
+  deleteObject('a');
+  let s = store.get();
+  assert.deepEqual([s.selection, s.focus, s.measure], [null, 'sun', null]);
+  assert.ok(s.focusQuiet > quiet0, 'the view is told that nobody asked to go to the Sun: the camera stays where it is');
+  history.undo();
+  s = store.get();
+  assert.equal(s.selection, 'a', 'selected again');
+  assert.equal(s.focus, 'a', 'followed again');
+  assert.deepEqual(s.measure, { a: 'a', b: 'mars' }, 'and the measuring line is back');
+  // redo takes them away again, undo gives them back again
+  history.redo();
+  s = store.get();
+  assert.deepEqual([s.selection, s.focus, s.measure], [null, 'sun', null]);
+  history.undo();
+  assert.deepEqual([store.get().selection, store.get().focus], ['a', 'a']);
+});
+
+test('F12: what he has chosen since is left alone', () => {
+  fresh();
+  upsertObject(ship('a', 'Kestrel'));
+  upsertObject(ship('b', 'Marlin'));
+  history.clear();
+  store.set({ selection: 'a', focus: 'a' });
+  deleteObject('a');
+  store.set({ selection: 'b', focus: 'b' }); // he went on to look at something else
+  history.undo();
+  assert.equal(store.get().objects.length, 2);
+  assert.equal(store.get().selection, 'b');
+  assert.equal(store.get().focus, 'b', 'the view does not jump back to what was deleted');
+});
+
+test('F12: undoing the adding of the ship that is followed lets go of it quietly, and redoing it follows it again', () => {
+  fresh();
+  upsertObject(ship('a', 'Kestrel'));
+  store.set({ selection: 'a', focus: 'a' }); // (the form selects and follows what it has just made)
+  const quiet0 = store.get().focusQuiet;
+  history.undo();
+  let s = store.get();
+  assert.deepEqual([s.objects.length, s.selection, s.focus], [0, null, 'sun']);
+  assert.ok(s.focusQuiet > quiet0, 'quietly: the camera stays where it is instead of flying to the Sun');
+  history.redo();
+  s = store.get();
+  assert.deepEqual([s.objects.length, s.selection, s.focus], [1, 'a', 'a']);
+});
+
+test('F13: a step that renames says both names; making an event and giving it its title is one step', () => {
+  fresh();
+  upsertObject(ship('a', 'Kestrel'));
+  upsertObject({ ...ship('a', 'Mercy Killing') });
+  assert.equal(history.undoLabel(), 'rename Kestrel to Mercy Killing');
+  upsertObject({ ...ship('a', 'Aurora'), color: '#00ff00' });
+  assert.equal(history.undoLabel(), 'edit Mercy Killing (renamed Aurora)');
+  upsertObject({ ...ship('a', 'Aurora'), color: '#0000ff' });
+  assert.equal(history.undoLabel(), 'edit Aurora');
+  // an event: "Add event" makes "Event 1" and opens it for editing; saving it with its title is the same step
+  const before = history.size().undo;
+  upsertEvent(event('e1', 'Event 1'), { making: true });
+  upsertEvent({ ...event('e1', 'Landing'), notes: 'at dawn' }, { making: true });
+  assert.equal(history.size().undo, before + 1, 'one step');
+  assert.equal(history.undoLabel(), 'add event “Landing”');
+  history.undo();
+  assert.deepEqual(store.get().events, [], 'one undo takes the whole event away: no "Event 1" is left on the timeline');
+  history.redo();
+  assert.equal(store.get().events[0].title, 'Landing');
+  // later changes are steps of their own, and a renaming says both titles
+  upsertEvent({ ...event('e1', 'Touchdown'), notes: 'at dawn' });
+  assert.equal(history.undoLabel(), 'rename event “Landing” to “Touchdown”');
+  assert.equal(history.size().undo, before + 2);
+});
+
+test('R5-3: a course that refers to something not in the story is never written, whoever hands it in', () => {
+  // (the reviewer's t3.mjs: the store itself wrote a ship back docked at a station that had been deleted)
+  fresh();
+  upsertObject(ship('st', 'Gateway'));
+  upsertObject(ship('a', 'Ardent', { motion: { kind: 'colocated', parent: 'st', label: 'Docked' } }));
+  const old = store.get().objects.find((o) => o.id === 'a').motion;
+  setMotions([{ id: 'a', motion: { kind: 'colocated', parent: 'mars', label: 'Docked' } }], 'set the course of Ardent');
+  deleteObject('st');
+  const steps = history.size().undo;
+  assert.equal(setMotions([{ id: 'a', motion: old }], 'put back the course of Ardent'), null, 'refused: it would be docked at nothing');
+  assert.equal(history.size().undo, steps);
+  assert.equal(store.get().objects.find((o) => o.id === 'a').motion.parent, 'mars');
+  assert.ok(!JSON.stringify(store.get().objects).includes('"parent":"st"'));
+  // a sound one beside it still goes in
+  upsertObject(ship('b', 'Bravo'));
+  assert.ok(setMotions([{ id: 'a', motion: old }, { id: 'b', motion: { kind: 'colocated', parent: 'earth', label: 'Docked' } }], 'two courses') != null);
+  assert.equal(store.get().objects.find((o) => o.id === 'b').motion.parent, 'earth');
+  assert.equal(store.get().objects.find((o) => o.id === 'a').motion.parent, 'mars');
 });

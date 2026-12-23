@@ -91,7 +91,8 @@ test('undo an edit and a typed note with the keyboard; a text field keeps its ow
   await dialog.locator('[data-a="save"]').click();
   await expect(toast(app, 'Saved Ardent II')).toBeVisible();
   expect(await names(app)).toContain('Ardent II');
-  await expect(app.locator('#btn-undo')).toHaveAttribute('title', 'Undo: edit Ardent II (Ctrl+Z)');
+  // (a step that renames says both names: after undoing it, "edit Ardent II" would name something no longer there)
+  await expect(app.locator('#btn-undo')).toHaveAttribute('title', /^Undo: (rename Ardent to Ardent II|edit Ardent \(renamed Ardent II\)) \(Ctrl\+Z\)$/);
 
   // notes, typed in the inspector: every key is saved, and the visit to the box is one step
   await app.evaluate(() => window.__ssm.store.set({ selection: 'ex-hermes', detail: 'simple' }));
@@ -140,9 +141,10 @@ test('undo does not move the date, the selection or the look; the scenario name 
   const dialog = app.locator('dialog.modal');
   await dialog.locator('tr.editing [data-e="title"]').fill('Muster');
   await dialog.locator('tr.editing [data-a="save"]').click();
-  // in the list of events, a delete says how to get it back, and Ctrl+Z works there (the list redraws itself)
+  // in the list of events, a delete has its line with an Undo button, drawn where it can be read, and Ctrl+Z works
+  // there for what was done in the list (the list redraws itself)
   await dialog.locator('tr', { hasText: 'Muster' }).locator('[data-a="del"]').click();
-  await expect(toast(app, 'Deleted the event “Muster”. Ctrl+Z brings it back.')).toBeVisible();
+  await expect(app.locator('.toast.has-action', { hasText: 'Deleted the event “Muster”' })).toBeVisible();
   await expect(dialog.locator('tr', { hasText: 'Muster' })).toHaveCount(0);
   await dialog.locator('h2').click();
   await app.keyboard.press('Control+z');
@@ -151,13 +153,12 @@ test('undo does not move the date, the selection or the look; the scenario name 
 
   await app.evaluate(() => { const { store } = window.__ssm; store.set({ jd: store.get().jd + 77, selection: 'mars', focus: 'jupiter', look: 'chart' }); });
   const view = await app.evaluate(() => { const s = window.__ssm.store.get(); return [s.jd, s.selection, s.focus, s.look]; });
-  await keys(app, 'Control+z'); // the edit of the event
-  await keys(app, 'Control+z'); // the adding of the event
+  await keys(app, 'Control+z'); // the making of the event: ＋ Event and the title given to it are one step
   expect((await state(app, 'events')).length).toBe(4);
   await keys(app, 'Control+z'); // the name
   await expect(app.locator('#scenario-name')).toHaveText('Example scenario');
   expect(await app.evaluate(() => { const s = window.__ssm.store.get(); return [s.jd, s.selection, s.focus, s.look]; })).toEqual(view);
-  expect(await sizes(app)).toEqual({ undo: 0, redo: 4 }); // (the name, the event added, edited and deleted)
+  expect(await sizes(app)).toEqual({ undo: 0, redo: 3 }); // (the name, the event made, the event deleted)
   // nothing more to undo: a plain word, not silence
   await keys(app, 'Control+z');
   await expect(toast(app, 'Nothing to undo.')).toBeVisible();
@@ -177,17 +178,29 @@ test('a course given with G: its Undo button and Ctrl+Z are one and the same his
   await expect(app.locator('.toast.has-action', { hasText: 'Course set' })).toHaveCount(0);
   await keys(app, 'Control+y');
   expect((await objectByName(app, 'Perimeter Watch')).motion.kind).toBe('route');
-  // a second course, another change after it, then the first line's button: only that ship's course goes back
+  // a second course: the line's button takes exactly that step back while it is the latest
   await keys(app, 't');
   await app.locator('#object-list .row[data-id="ceres"]').click();
-  const line = app.locator('.toast.has-action', { hasText: 'Ceres' });
-  await expect(line).toBeVisible();
+  const line = app.locator('.toast', { hasText: 'Ceres' });
+  await expect(line.locator('.toast-action')).toBeVisible();
   expect((await objectByName(app, 'Perimeter Watch')).motion.stops.at(-1).ref).toBe('ceres');
-  await app.evaluate(() => window.__ssm.store.set({ scenarioName: 'Renamed meanwhile' }));
   await line.locator('.toast-action').click();
   await expect(toast(app, 'Course change undone')).toBeVisible();
   expect((await objectByName(app, 'Perimeter Watch')).motion.stops.at(-1).ref).toBe('mars'); // back on the course before that one
-  expect(await state(app, 'scenarioName')).toBe('Renamed meanwhile');
+  // a third course, then another change: the line keeps its words and loses its button (a step is never undone
+  // out of order; Ctrl+Z steps back through both)
+  await keys(app, 't');
+  await app.locator('#object-list .row[data-id="vesta"]').click();
+  const third = app.locator('.toast', { hasText: 'Vesta' });
+  await expect(third.locator('.toast-action')).toBeVisible();
+  await app.evaluate(() => window.__ssm.store.set({ scenarioName: 'Renamed meanwhile' }));
+  // (looked at in one go: waiting for "no button" would also be satisfied by the line running out its nine seconds)
+  expect(await third.evaluate((el) => ({ onScreen: el.isConnected && el.classList.contains('show'), button: !!el.querySelector('.toast-action') }))).toEqual({ onScreen: true, button: false });
+  await keys(app, 'Control+z');
+  expect(await state(app, 'scenarioName')).not.toBe('Renamed meanwhile');
+  expect((await objectByName(app, 'Perimeter Watch')).motion.stops.at(-1).ref).toBe('vesta');
+  await keys(app, 'Control+z');
+  expect((await objectByName(app, 'Perimeter Watch')).motion.stops.at(-1).ref).toBe('mars');
 });
 
 test('the question before deleting names what depends on the thing and what becomes of each; nothing is left pointing at it', async ({ app }) => {
@@ -309,11 +322,12 @@ test('timed: a story the old delete left damaged opens at once, loses nothing, a
   const worst = await longestWait(app, 5000);
   expect(worst, `the page went without answering for ${worst} ms after opening`).toBeLessThan(3000);
   await expect(dialog.locator('h2')).toHaveText('3 objects are set aside');
-  await expect(dialog).toContainText('They are still in your story and saved with it, exactly as they are.');
+  await expect(dialog).toContainText('They are still in your story and saved with it.');
   await expect(dialog.locator('.set-aside-list li')).toHaveText([
-    'Docked Ship: a stop of Docked Ship\'s trip is something that is no longer in this story. Edit Docked Ship and choose another stop.',
-    'Tender: Tender was placed at something that is no longer in this story. Edit Tender and choose where it is.',
-    'Shuttle: Shuttle depends on Docked Ship, which is set aside. Put Docked Ship right first.',
+    // (each name is said once)
+    'Docked Ship: a stop of its trip is something that is no longer in this story. Edit Docked Ship and choose another stop.',
+    'Tender: it was placed at something that is no longer in this story. Edit Tender and choose where it is.',
+    'Shuttle: it depends on Docked Ship, which is set aside. Put Docked Ship right first.',
   ]);
   // nothing was removed from the story
   expect(await names(app)).toEqual(['Docked Ship', 'Tender', 'Shuttle', 'Bystander']);
@@ -365,7 +379,7 @@ test('timed: a scenario file in which two torch trips end at each other opens wi
   expect(worst, `the page went without answering for ${worst} ms`).toBeLessThan(3000);
   await expect(notice.locator('h2')).toHaveText('3 objects are set aside');
   await expect(notice.locator('.set-aside-list li').nth(0)).toHaveText(/^Alpha and Bravo: (Alpha's trip ends at Bravo and Bravo's trip ends at Alpha|Bravo's trip ends at Alpha and Alpha's trip ends at Bravo), so each waits for the other\. Give one of them another destination\.$/);
-  await expect(notice.locator('.set-aside-list li').nth(1)).toHaveText('Watcher: Watcher depends on Alpha, which is set aside. Put Alpha right first.');
+  await expect(notice.locator('.set-aside-list li').nth(1)).toHaveText('Watcher: it depends on Alpha, which is set aside. Put Alpha right first.');
   await notice.locator('[data-a="close"]').click();
   expect(await names(app)).toEqual(['Alpha', 'Bravo', 'Watcher', 'Bystander']);
   // the story was replaced: Undo does not reach back, and says where the story from before is
@@ -391,7 +405,7 @@ test('a course that would make two ships wait for each other is refused, with th
   await app.locator('#object-list .row.custom', { hasText: 'Bravo' }).click();
   await keys(app, 't');
   await app.locator('#object-list .row.custom', { hasText: 'Alpha' }).click();
-  await expect(app.locator('.toast-error')).toContainText('No course: Bravo: that would go round in a circle');
+  await expect(app.locator('.toast-error')).toContainText('No course: Bravo: with this course, ');
   await expect(app.locator('.toast-error')).toContainText('so each waits for the other');
   expect((await objectByName(app, 'Bravo')).motion.kind).toBe('orbit');
   expect(await sizes(app)).toEqual({ undo: 0, redo: 0 });

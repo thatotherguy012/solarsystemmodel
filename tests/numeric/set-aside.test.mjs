@@ -21,6 +21,8 @@ const N = await import('../../src/astro/nbody.js');
 const { planManeuver } = await import('../../src/astro/maneuver.js');
 const C = await import('../../src/sim/custom.js');
 const TR = await import('../../src/sim/trajectory.js');
+const LB = await import('../../src/astro/lambert.js');
+const S = await import('../../src/sim/store.js');
 const { planCourse } = await import('../../src/sim/commands.js');
 const { store, history } = await import('../../src/sim/store.js');
 const { applyScenario, validateScenario, serializeScenario, loadStored, saveNow, STORAGE_KEY } = await import('../../src/sim/scenario.js');
@@ -47,15 +49,19 @@ const within = (ms, limit, what) => assert.ok(ms < limit, `${what} took ${ms.toF
 
 // ---------------------------------------------------------------------------------------------- layer 1: the numbers
 
-test('the Sun\'s pull is finite everywhere: nothing at its very centre, and unchanged outside it', () => {
+test('R5-5: gravity is what it always was wherever it was a number, deep inside the Sun too', () => {
+  // The first fix softened the Sun's pull inside its radius. A path through the Sun is nonsense, but saved trips had
+  // been worked out with that nonsense, and with another pull their solver landed elsewhere or nowhere: 2 of 228
+  // ordinary coasting trips failed, and torch trips through the Sun moved by weeks. The pull is the point-mass law
+  // again at every point where that is a number, to the last bit.
   const g = N.makeAccel([], {});
-  assert.ok(g([0, 0, 0], T).every((x) => x === 0), 'no pull at the centre (it was "not a number")');
-  for (const r of [[1e-9, 0, 0], [0, 1e-4, 0], [N.SUN_RADIUS_AU * 0.5, 0, 0]]) assert.ok(g(r, T).every(Number.isFinite));
-  // continuous at the surface, and the point-mass law outside it (1 AU: 2.959e-4 AU/day^2 towards the Sun)
-  const R = N.SUN_RADIUS_AU;
-  assert.ok(Math.abs(g([R * (1 - 1e-9), 0, 0], T)[0] / g([R * (1 + 1e-9), 0, 0], T)[0] - 1) < 1e-6);
-  assert.ok(Math.abs(g([1, 0, 0], T)[0] + GM_SUN) < 1e-18);
-  assert.ok(Math.abs(g([0, 0.3, 0], T)[1] + GM_SUN / 0.09) < 1e-15);
+  for (const r of [[1, 0, 0], [0, 0.3, 0], [0.00465, 0, 0], [0.002, -0.001, 0.0005], [1e-4, 0, 0], [0, 0, 1e-9]]) {
+    const rn = Math.hypot(r[0], r[1], r[2]), k = -GM_SUN / (rn * rn * rn);
+    assert.deepEqual(g(r, T), [k * r[0], k * r[1], k * r[2]], `at ${rn} AU from the centre`);
+  }
+  assert.equal(N.SUN_RADIUS_AU, undefined, 'there is no softened core');
+  // At the very centre it is not a number, as it never was. Nothing is made up there: the run stops (next test).
+  assert.ok(g([0, 0, 0], T).every(Number.isNaN));
 });
 
 test('the integrator stops at once on anything that is not a finite number, and says so', () => {
@@ -93,8 +99,10 @@ test('a torch trip from the centre of the Sun: the very job that froze the tool 
   let stopped = false;
   try { planManeuver('rendezvous', [0, 0, 0], [0, 0, 0], T, targetFn, a, N.meterWork(counted, TR.JOB_WORK_LIMIT)); } catch (err) { stopped = err instanceof N.WorkLimitError; }
   const ms = performance.now() - t0;
-  assert.ok(evals <= TR.JOB_WORK_LIMIT, `${evals} evaluations (it was 38,400,112)`);
-  within(ms, 4000, 'the job');
+  // it is stopped by its cause, the pull that is not a number, at the first step: not by any limit on the work
+  assert.equal(stopped, false);
+  assert.ok(evals < 5000, `${evals} evaluations (it was 38,400,112)`);
+  within(ms, 1000, 'the job');
   // through the job runner the trip keeps its solution without gravity, marked approximate
   const res = TR.computeThrust({ P0: [0, 0, 0], V0: [0, 0, 0], t0: T, a, mode: 'rendezvous', targetFn, Tkin: 6.7, endpointIds: ['mars'] });
   assert.equal(res.ok, true);
@@ -103,7 +111,10 @@ test('a torch trip from the centre of the Sun: the very job that froze the tool 
   assert.ok(Number.isFinite(res.sol.arriveJd));
 });
 
-test('the work limit stops a job that asks for too much, and no honest trip comes near it', () => {
+test('R5-4: the limit on work is a last net far above any honest trip; it is not what stops a run that cannot end', () => {
+  // (The first limit, 300,000, cut off gentle torch trips and long coasts that the build before had solved, and gave
+  // them other dates without a word. The most an honest trip was measured to need is about 3 million.)
+  assert.ok(TR.JOB_WORK_LIMIT >= 50_000_000, `the limit is ${TR.JOB_WORK_LIMIT}`);
   // honest trips, counted
   const count = (kind, params) => { TR.computeTrajectoryNow(kind, params); };
   const ctx = C.createContext([
@@ -125,7 +136,7 @@ test('the work limit stops a job that asks for too much, and no honest trip come
   assert.equal(n, 100);
   assert.equal(m.count(), 101);
   // drift and ballistic jobs over the limit answer "not worked out", never hang
-  const spin = { r0: [N.SUN_RADIUS_AU * 0.2, 0, 0], v0: [0, 0, 0], t0: T, span: 4000 };
+  const spin = { r0: [0.00465 * 0.2, 0, 0], v0: [0, 0, 0], t0: T, span: 4000 };
   const t1 = performance.now();
   const d = TR.computeDrift(spin);
   within(performance.now() - t1, 4000, 'a drift that never leaves the Sun');
@@ -276,7 +287,7 @@ test('a course or a change that would close a circle is refused with its reason,
   const second = planCourse(B, { ref: 'a' }, { mode: 'intercept' }, T + 1, ctx);
   within(performance.now() - t0, 1500, 'refusing the second course');
   assert.equal(second.ok, false);
-  assert.match(second.reason, /^that would go round in a circle \(.*Bravo's trip ends at Alpha.*so each waits for the other\)$/);
+  assert.match(second.reason, /^with this course, .*Bravo's trip ends at Alpha.*so each waits for the other$/, 'the fault itself, said once');
   assert.deepEqual([...ctx.problems.keys()], [], 'the story on screen is not touched by the trial');
   // the same through the form's check
   const p = C.problemIfSaved({ ...B, motion: trip('mars', 'a') }, [A2, B]);
@@ -314,4 +325,200 @@ test('the message lists each reason once, the objects at fault before those that
   assert.deepEqual(e.find((x) => x.names.includes('Alpha')).names.sort(), ['Alpha', 'Bravo']);
   assert.deepEqual(e[2].names.sort(), ['Second Watcher', 'Watcher']);
   assert.equal(e[2].why, 'both depend on Alpha, which is set aside');
+});
+
+// ---------------------------------------------------------------------------------------------- the round-4 review
+
+test('R5-5: the simple two-body path of a coasting trip never leaves its own orbit', () => {
+  // The reviewer: a coast ship, Earth to Saturn, leaving 2187-06-12 and taking 6 years, was "511085412099 AU from the
+  // Sun" a quarter of the way. The path is drawn by propagateUniversal when the full solution is not there; on orbits
+  // that all but fall into the Sun (e near 1) its Newton iteration ran off and the result was taken as it stood.
+  const { propagateUniversal } = LB;
+  const ctx = C.createContext([]);
+  let n = 0;
+  const cases = [['saturn', 6, civilToJd(2187, 6, 12)], ['neptune', 30, civilToJd(2187, 11, 30)], ['mars', 0.6, civilToJd(2187, 6, 12)]];
+  for (let k = 0; k < 12; k++) for (const [to, y] of [['saturn', 5], ['saturn', 6], ['uranus', 12], ['neptune', 30], ['pluto', 45], ['sedna', 200]]) cases.push([to, y, civilToJd(2187, 3, 1) + 10 + 31 * k]);
+  for (const [to, years, t0] of cases) {
+    const days = years * 365.25;
+    const o = { id: `c-${to}-${years}-${t0}`, motion: { kind: 'route', profile: 'ballistic', stops: [{ ref: 'earth', arriveJd: null, departJd: t0 }, { ref: to, arriveJd: t0 + days, departJd: null }] } };
+    const leg = C.legData(o, 0, ctx);
+    if (!leg.ballistic) continue;
+    n++;
+    const v = leg.ballistic.v1, r0 = Math.hypot(...leg.P0);
+    // the orbit's far point, from its energy and its angular momentum
+    const energy = (v[0] ** 2 + v[1] ** 2 + v[2] ** 2) / 2 - GM_SUN / r0;
+    const h = Math.hypot(leg.P0[1] * v[2] - leg.P0[2] * v[1], leg.P0[2] * v[0] - leg.P0[0] * v[2], leg.P0[0] * v[1] - leg.P0[1] * v[0]);
+    const a = -GM_SUN / (2 * energy), e = Math.sqrt(Math.max(0, 1 + (2 * energy * h * h) / (GM_SUN * GM_SUN)));
+    const far = energy < 0 ? a * (1 + e) : Infinity;
+    for (let q = 0; q <= 100; q++) {
+      const st = propagateUniversal(leg.P0, v, (days * q) / 100, GM_SUN);
+      const d = Math.hypot(...st.r);
+      assert.ok(st.r.every(Number.isFinite) && st.v.every(Number.isFinite), `${to}, ${years} y: a position that is a number, ${q} % of the way`);
+      assert.ok(d <= far * (1 + 1e-6) + 1e-9, `${to}, ${years} y, leaving JD ${t0}: ${d} AU from the Sun ${q} % of the way, on an orbit that never goes beyond ${far} AU`);
+    }
+    const end = propagateUniversal(leg.P0, v, days, GM_SUN);
+    assert.ok(Math.hypot(end.r[0] - leg.P1[0], end.r[1] - leg.P1[1], end.r[2] - leg.P1[2]) < 1e-4, `${to}, ${years} y: it ends where it was going`);
+  }
+  assert.ok(n > 60, `${n} coasting trips were looked at`);
+});
+
+test('R5-6: a sound chase is accepted: one ship flies past another, and that one then gives chase', () => {
+  // Hound is at the Moon, Fox at Earth. Fox flies past Hound; a few hours later Hound sets course for Fox. It was
+  // refused as "a circle" (5 of the reviewer's 9 cases): the solver of Hound's trip tries arrival dates and asks where
+  // Fox is then, Fox's own trip asks where Hound was, and the guard took that question for a trip that needs itself.
+  for (const [start, place, g, wait] of [['earth', 'moon', 0.3, 0.02], ['earth', 'moon', 0.3, 0.2], ['earth', 'moon', 1, 0.1], ['earth', 'moon', 0.3, 1.2], ['mars', 'phobos', 0.3, 0.05], ['earth', 'mars', 0.3, 0.1], ['earth', 'mars', 1, 0.05], ['jupiter', 'europa', 0.3, 0.1], ['earth', 'mars', 0.3, 5]]) {
+    const hound = ship('H', 'Hound', { kind: 'colocated', parent: place, label: 'Docked' }, { drive: { kind: 'torch', accelG: 1 } });
+    let fox = ship('F', 'Fox', { kind: 'colocated', parent: start, label: 'Docked' }, { drive: { kind: 'torch', accelG: g } });
+    let ctx = C.createContext([fox, hound]);
+    const past = planCourse(fox, { ref: 'H' }, { mode: 'intercept' }, T, ctx);
+    assert.equal(past.ok, true, past.reason);
+    fox = { ...fox, motion: past.apply(true) };
+    ctx = C.createContext([fox, hound]);
+    const when = fox.motion.stops.at(-1).arriveJd + wait;
+    const chase = planCourse(hound, { ref: 'F' }, { mode: 'rendezvous' }, when, ctx);
+    assert.equal(chase.ok, true, `${start} to ${place}, ${g} g, chase ${wait} d later: ${chase.reason}`);
+    // and once made, both fly: nothing is set aside, and the chaser ends beside the one it chased
+    const both = [fox, { ...hound, motion: chase.apply(true) }];
+    const after = C.createContext(both);
+    within(workOut(after, when + 0.5), 4000, 'working the chase out');
+    assert.deepEqual([...after.problems.keys()], [], `${start} to ${place}: both fly`);
+    const end = both[1].motion.stops.at(-1).arriveJd;
+    const gap = Math.hypot(...C.positionOf('H', end + 0.01, after).map((x, k) => x - C.positionOf('F', end + 0.01, after)[k])) * 149597870.7;
+    assert.ok(gap < 5000, `${start} to ${place}: the chaser is beside the one it chased (${gap.toFixed(0)} km)`);
+  }
+});
+
+test('R5-6: an older story with such a chase opens with both ships flying', () => {
+  // made by the build before (2a2d369), which accepted the course: Fox from Earth past the ship at the Moon, which
+  // then chases it. The first version of the circle check set both aside on opening.
+  const story = JSON.parse('[{"color":"#ff8a3d","notes":"","tags":[],"existsFromJd":null,"existsUntilJd":null,"showPath":true,"id":"A","name":"Fox","type":"ship","drive":{"kind":"torch","accelG":0.3},"motion":{"kind":"route","profile":"thrust","accelG":0.3,"stops":[{"ref":"earth","arriveJd":null,"departJd":2519917.5},{"ref":"B","arriveJd":2519917.689001026,"departJd":null,"leg":{"profile":"thrust","mode":"intercept","accelG":0.3}}]}},{"color":"#ff8a3d","notes":"","tags":[],"existsFromJd":null,"existsUntilJd":null,"showPath":true,"id":"B","name":"Hound","type":"ship","drive":{"kind":"torch","accelG":1},"motion":{"kind":"route","profile":"thrust","accelG":1,"stops":[{"ref":"moon","arriveJd":null,"departJd":2519917.789001026},{"ref":"A","arriveJd":2519918.0165187023,"departJd":null,"leg":{"profile":"thrust","mode":"rendezvous","accelG":1}}]}}]');
+  const ctx = C.createContext(story);
+  within(workOut(ctx, 2519917.9), 4000, 'opening it');
+  assert.deepEqual([...ctx.problems.values()].map((p) => p.why), [], 'neither is set aside');
+  // Fox is on its way to where Hound was (the Moon) and passes it; Hound leaves the Moon later and catches Fox
+  const moon = (t) => getStateUncached('moon', t).r;
+  const km = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) * 149597870.7;
+  assert.ok(km(C.positionOf('A', 2519917.689, ctx), moon(2519917.689)) < 5000, 'Fox passes the Moon when its trip says');
+  assert.ok(km(C.positionOf('B', 2519917.75, ctx), moon(2519917.75)) < 1, 'Hound is still at the Moon then');
+  assert.ok(km(C.positionOf('B', 2519918.03, ctx), C.positionOf('A', 2519918.03, ctx)) < 5000, 'and has caught Fox at the end of its chase');
+  assert.ok(Math.hypot(...C.positionOf('A', 2519918.03, ctx)) > 0.5, 'nobody is at the centre of the Sun');
+});
+
+test('R5-6: when a course really cannot be worked out, the reason given is the true one, said once', () => {
+  // Alpha's trip ends at Bravo. Sending Bravo to Alpha before Alpha has left closes a real circle.
+  const alpha = ship('A', 'Alpha', trip('earth', 'B', torch(), T + 5, T + 9));
+  const bravo = ship('B', 'Bravo', { kind: 'colocated', parent: 'mars', label: 'Docked' });
+  const ctx = C.createContext([alpha, bravo]);
+  const plan = planCourse(bravo, { ref: 'A' }, { mode: 'rendezvous' }, T, ctx);
+  if (!plan.ok) {
+    assert.doesNotMatch(plan.reason, /which is set aside/, 'it does not blame something that is not set aside');
+    assert.equal((plan.reason.match(/go round in a circle|waits for the other/g) ?? []).length, 1, `the reason is said once: ${plan.reason}`);
+  }
+});
+
+test('R5-9: an object that is set aside is never followed, and nothing is measured from or to it', () => {
+  applyScenario({ version: 1, name: 'Aside', objects: [ship('m', 'MissDock', { kind: 'colocated', parent: 'gone', label: 'Docked' }), ship('g', 'Good', orbit('mars', 9000))], events: [], view: { jd: T, focus: 'sun' } }, 'replace');
+  assert.ok(C.isSetAside('m', store.get().ctx));
+  // selecting it selects it, and the camera stays with what it was following
+  store.set({ focus: 'g', selection: null });
+  S.selectAndFocus('m');
+  assert.equal(store.get().selection, 'm');
+  assert.equal(store.get().focus, 'g', 'the camera does not go to an object that has no place');
+  // something sound is followed as ever
+  S.selectAndFocus('g');
+  assert.equal(store.get().focus, 'g');
+  // an object that becomes set aside while it is followed and measured from is let go of, quietly: the camera stays
+  store.set({ focus: 'm', measure: { a: 'm', b: 'g' } });
+  const quiet = store.get().focusQuiet;
+  S.letGoOfSetAside();
+  assert.equal(store.get().focus, 'sun');
+  assert.equal(store.get().measure, null);
+  assert.ok(store.get().focusQuiet > quiet, 'and the view is told not to jump (it used to fly to the Sun)');
+});
+
+test('a ship sent off from a ship that is parked at a planet: the job that ground on for minutes ends at once', () => {
+  // Found by the random test once the first, far too low limit on work was gone (2026-12-23). Far Horizon has a trip
+  // of its own and waits at Earth to begin it. Tender, docked at Far Horizon, is sent to a point in space at 0.3 g.
+  // Earth is not known as Tender's departure world (it left from a ship), so Tender starts at Earth's very centre
+  // with Earth's whole pull on it, cannot climb away, and swings to and fro through the planet for ever. The solver
+  // then tried trips up to a thousand years long. One such trip cost 38 to 100 million evaluations (20 to 55 s); the
+  // build before undo did not finish it in three minutes.
+  const D0 = 2519920.5; // 2187-03-17, the day of the case the random test found
+  const far = ship('fh', 'Far Horizon', { kind: 'route', profile: 'brachistochrone', accelG: 0.01, stops: [{ ref: 'earth', arriveJd: null, departJd: D0 + 57 }, { ref: 'neptune', arriveJd: D0 + 215, departJd: null, solved: true }] });
+  const buoy = { ...base, id: 'bu', name: 'Buoy', type: 'other', motion: { kind: 'fixed', x: 2.2784363930113614, y: 0.4139136546291411, z: 0.07032112963497639 } };
+  // on that day, and on other days and to other places: whatever the geometry, the job ends in a moment
+  for (const [day, to] of [[D0 + 10, 'bu'], [D0, 'bu'], [D0 + 3, 'mars'], [T + 3, 'bu'], [T + 40, 'jupiter']]) {
+    let tender = ship('t', 'Tender', { kind: 'colocated', parent: 'fh', label: 'Docked' });
+    const parked = { ...far, motion: { ...far.motion, stops: [{ ...far.motion.stops[0], departJd: day + 57 }, { ...far.motion.stops[1], arriveJd: day + 215 }] } };
+    const plan = planCourse(tender, { ref: to }, { mode: 'rendezvous' }, day, C.createContext([parked, buoy, tender]));
+    assert.equal(plan.ok, true, plan.reason);
+    const t0 = performance.now();
+    tender = { ...tender, motion: plan.apply(true) };
+    const leg = C.legData(tender, 0, C.createContext([parked, buoy, tender]));
+    assert.ok(!leg.thrustParams.endpointIds.includes('earth'), 'Earth is not known as its departure world');
+    const job = TR.computeTrajectoryNow('thrust', leg.thrustParams);
+    within(performance.now() - t0, 6000, `setting the course to ${to} and working the trip out`);
+    assert.ok(job.work < 4_000_000, `to ${to}: it asked for ${job.work} evaluations (it was 38 to 100 million, and no end in the build before)`);
+    // the answer is what the long grind came to: the solution without gravity, marked approximate
+    assert.equal(job.ok, true);
+    assert.equal(job.gravityRefined, false);
+    assert.equal(job.refineFailure, 'shooting did not converge');
+    assert.ok(Number.isFinite(job.sol.arriveJd));
+    if (day === D0 + 10) {
+      assert.equal(job.trapped, 'earth', 'stopped by its cause: the ship is caught by the world it starts inside');
+      assert.ok(job.work < 200_000, `the very case: ${job.work} evaluations`);
+    }
+  }
+  // the same trip from Earth itself is worked out under gravity as ever: Earth is then its departure world
+  let direct = ship('d', 'Direct', { kind: 'colocated', parent: 'earth', label: 'Docked' });
+  direct = { ...direct, motion: planCourse(direct, { ref: 'bu' }, { mode: 'rendezvous' }, T + 3, C.createContext([buoy, direct])).apply(true) };
+  const dj = TR.computeTrajectoryNow('thrust', C.legData(direct, 0, C.createContext([buoy, direct])).thrustParams);
+  assert.equal(dj.gravityRefined, true);
+  assert.equal(dj.trapped, null);
+});
+
+test('the watch for a ship caught by a world changes no pull, and leaves alone a ship that only passes', () => {
+  const cached = N.cachePerturbers(getPerturbers(), T, T + 30);
+  const plain = N.makeAccel(cached, { endpointIds: ['mars'] });
+  const watched = N.makeAccel(cached, { endpointIds: ['mars'], trapLimit: 50 });
+  const earth = getStateUncached('earth', T + 1).r;
+  // the same numbers, to the bit, with and without the watch: far from any world, near one, inside one
+  for (const off of [[0.3, 0.2, 0.01], [0.004, 0, 0], [1e-5, 0, 0], [0, 0, 0]]) {
+    const r = earth.map((x, k) => x + off[k]);
+    assert.deepEqual(watched(r, T + 1), plain(r, T + 1));
+  }
+  // within Earth's reach for more than the limit, without a break: caught
+  const near = earth.map((x, k) => x + [1e-5, 0, 0][k]);
+  const w2 = N.makeAccel(cached, { endpointIds: ['mars'], trapLimit: 50 });
+  assert.throws(() => { for (let i = 0; i < 60; i++) w2(near, T + 1); }, (err) => err instanceof N.TrappedError && err.bodyId === 'earth');
+  // a ship that comes and goes is not: the count starts again each time it is clear of the world
+  const w3 = N.makeAccel(cached, { endpointIds: ['mars'], trapLimit: 50 });
+  const away = earth.map((x, k) => x + [0.3, 0, 0][k]);
+  for (let i = 0; i < 500; i++) { w3(near, T + 1); if (i % 40 === 39) w3(away, T + 1); }
+  // and never for the trip's own departure or arrival world
+  const w4 = N.makeAccel(cached, { endpointIds: ['earth'], trapLimit: 50 });
+  for (let i = 0; i < 500; i++) w4(near, T + 1);
+  assert.equal(TR.TRAP_LIMIT, 50000);
+});
+
+test('a place remembered for a date is dropped when the answer of a trip arrives', () => {
+  // Found when the reviewer's random driver was run again (2026-12-23). Runner flies past Europa and drifts on; Chaser
+  // is sent after it. Where Runner is, long after, rests on its drift being worked out with the planets' pull. A
+  // place remembered from before that answer arrived was used again afterwards, at the chaser's own departure date,
+  // so the chaser's trip was set up, and worked out, as a slightly different trip (72 seconds and, a year on, 16.7
+  // million km away) until the next change to the story made everything be worked out afresh.
+  const D0 = 2519988.5;
+  const runner = ship('r', 'Runner', { kind: 'route', profile: 'thrust', accelG: 0.3, stops: [
+    { ref: 'ceres', arriveJd: null, departJd: D0 }, { ref: 'europa', arriveJd: D0 + 8.884603046, departJd: null, leg: torch('intercept', 0.3) }] });
+  const ctx = C.createContext([runner]);
+  const t = D0 + 107; // long after it flew past
+  const before = C.positionOf('r', t, ctx); // its drift not yet worked out with the planets' pull: the simple path
+  const leg = C.legData(runner, 0, ctx);
+  TR.computeTrajectoryNow('thrust', leg.thrustParams);
+  const src = C.terminalDrift(runner, ctx);
+  TR.computeTrajectoryNow('drift', { key: `${src.t.toFixed(7)}|${src.r.map((x) => x.toFixed(11)).join(',')}|${src.v.map((x) => x.toFixed(13)).join(',')}`, r0: src.r, v0: src.v, t0: src.t });
+  const after = C.positionOf('r', t, ctx); // the same context, asked again without anything being cleared by hand
+  const fresh = C.positionOf('r', t, C.createContext([runner]));
+  assert.deepEqual(after, fresh, 'the place is the one a fresh look gives');
+  assert.ok(Math.hypot(...after.map((x, k) => x - before[k])) * 149597870.7 > 1000, 'and not the one remembered from before the answer');
 });
