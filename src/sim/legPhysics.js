@@ -8,6 +8,7 @@ import { vsub, vlen } from '../astro/vec3.js';
 import { parkingOrbitDeltaV, flybyAnalysis } from '../astro/nbody.js';
 import { getBody, getMu, getState, getStateUncached, allBodies, moonsOf, isMuEstimated, perturberIdFor, getPerturber } from './ephemeris.js';
 import { legData, legNbody, legAudit, legSpec, legSolution, legThrustRefined, thrustStatus, stopFrameBodyOf, isFlybyStop, isHold, legState } from './custom.js';
+import { announceTrajectoryUpdate } from './trajectory.js';
 
 const GAS_GIANTS = new Set(['jupiter', 'saturn', 'uranus', 'neptune']);
 
@@ -96,7 +97,21 @@ export function ballisticSummary(leg, ctx) {
 // through one. Such a trip keeps its dates (stories saved earlier were worked out that way), and says so in words.
 
 const PASS_SAMPLES = 240;
-const passCache = new WeakMap();
+/**
+ * What has been found, by the path it was found for. The answer is kept under what the path is (the job that works it
+ * out, or its two ends and dates, and which solution is flown), not under the leg's record: that record is made anew
+ * at every change to the story, and looking again cost 10 to 40 ms at each key typed into a ship's notes.
+ */
+const passCache = new Map();
+const PASS_KEPT = 600;
+const fx = (a) => (Array.isArray(a) ? a.map((x) => Number(x).toFixed(11)).join(',') : '');
+/** A text that is the same for two legs exactly when they fly the same path between the same dates. */
+function pathKey(leg, t1, sol, local) {
+  const flown = leg.profile === 'thrust' ? `${leg.thrustKey ?? ''}|${sol ? (sol === leg.thrust?.kin ? 'k' : 'r') : 'n'}|${sol?.arriveJd ?? ''}`
+    : leg.profile === 'ballistic' ? `${leg.nbodyKey ?? ''}|${sol?.ok ? 'n' : '2'}`
+      : '';
+  return [leg.profile, leg.t0, t1, fx(leg.P0), fx(leg.P1), leg.accel ?? '', flown, [...local].sort().join('+')].join('|');
+}
 
 /** The lowest point of f between a and b (f has one dip there). */
 function lowest(f, a, b) {
@@ -128,6 +143,42 @@ function dipBelow(f, ds, t0, t1, R) {
   return best;
 }
 
+/** What is needed to look at a leg's path, and the text it is remembered under; null when there is nothing to look at. */
+function pathOf(leg, ctx) {
+  if (!leg || leg.provisionalState || leg.profile === 'drift') return null;
+  const t0 = leg.t0, t1 = leg.tEnd ?? leg.t1;
+  if (!(t1 > t0) || !leg.P0 || !leg.P0.every(Number.isFinite)) return null;
+  const sol = leg.profile === 'thrust' ? legSolution(leg) : leg.profile === 'ballistic' ? legNbody(leg) : null;
+  // The Sun, the planets and the dwarf planets are always looked at, and their moons where the path comes near. A
+  // small body (asteroid, comet) only when the leg starts or ends in its neighbourhood: nothing meets one by chance.
+  const local = new Set();
+  if (ctx) for (const st of [leg.fromStop, leg.toStop]) { try { const id = stopFrameBodyOf(st, ctx); if (id) local.add(id); } catch { /* no frame body */ } }
+  return { key: pathKey(leg, t1, sol, local), t0, t1, local };
+}
+
+const looking = new Set();
+/**
+ * The same as legPassesThrough for the screen, which must not be kept waiting: what is known already is given at
+ * once. A path not yet looked at is looked at in a moment, null is given for now, and those who show trips are told
+ * when the answer is there, as they are told when a trip has been worked out. (Looked at on the spot, the first
+ * look made selecting a ship, setting a course and opening its form a few milliseconds slower each.)
+ * @returns {Object[]|null} null: not known yet
+ */
+export function legPassesThroughSoon(leg, ctx = null) {
+  const path = pathOf(leg, ctx);
+  if (!path) return [];
+  const hit = passCache.get(path.key);
+  if (hit) return hit;
+  if (!looking.has(path.key)) {
+    looking.add(path.key);
+    setTimeout(() => {
+      looking.delete(path.key);
+      try { legPassesThrough(leg, ctx); } finally { announceTrajectoryUpdate(); }
+    }, 0);
+  }
+  return null;
+}
+
 /**
  * The Sun and the worlds that a leg's path passes through, in the order it meets them:
  * [{ id, jd, distAu }] (the date and the distance from the centre at the deepest point).
@@ -137,14 +188,42 @@ function dipBelow(f, ds, t0, t1, R) {
  * otherwise say this every time.
  */
 export function legPassesThrough(leg, ctx = null) {
-  if (!leg || leg.provisionalState || leg.profile === 'drift') return [];
-  const t0 = leg.t0, t1 = leg.tEnd ?? leg.t1;
-  if (!(t1 > t0) || !leg.P0 || !leg.P0.every(Number.isFinite)) return [];
-  const sig = leg.profile === 'thrust' ? legSolution(leg) : leg.profile === 'ballistic' ? legNbody(leg) : null;
-  const hit = passCache.get(leg);
-  if (hit && hit.sig === sig) return hit.list;
+  const path = pathOf(leg, ctx);
+  if (!path) return [];
+  const { key, t0, t1, local } = path;
+  const hit = passCache.get(key);
+  if (hit) return hit;
   const ship = (t) => legState(leg, t).r;
   const to = (id) => (id === 'sun' ? (t) => vlen(ship(t)) : (t) => vlen(vsub(ship(t), getStateUncached(id, t).r)));
+  // The ship's place at each of the even dates, worked out once for all the worlds; and how near the Sun and how far
+  // from it the path goes, so that a world whose own distance from the Sun never falls in that range is not looked
+  // at at all (most are not: a trip from Earth to Mars has no business with Neptune).
+  const N = PASS_SAMPLES;
+  const ts = new Array(N + 1), ps = new Array(N + 1);
+  let nearest = Infinity, farthest = 0, stride = 0;
+  for (let k = 0; k <= N; k++) {
+    ts[k] = t0 + ((t1 - t0) * k) / N;
+    ps[k] = ship(ts[k]);
+    const r = vlen(ps[k]);
+    if (r < nearest) nearest = r;
+    if (r > farthest) farthest = r;
+    if (k) stride = Math.max(stride, vlen(vsub(ps[k], ps[k - 1])));
+  }
+  const coarse = (id) => { const ds = new Array(N + 1); for (let k = 0; k <= N; k++) ds[k] = id === 'sun' ? vlen(ps[k]) : vlen(vsub(ps[k], getStateUncached(id, ts[k]).r)); return ds; };
+  const outOfReach = (b) => {
+    if (b.id === 'sun') return false;
+    let lo = Infinity, hi = 0, step = 0, last = null;
+    for (let k = 0; k <= 8; k++) {
+      const r = vlen(getStateUncached(b.id, t0 + ((t1 - t0) * k) / 8).r);
+      if (r < lo) lo = r;
+      if (r > hi) hi = r;
+      if (last != null) step = Math.max(step, Math.abs(r - last));
+      last = r;
+    }
+    // (room for what lies between the dates looked at, for the world's size, and for its moons)
+    const room = stride + step + kmToAu(b.radiusKm) + (moonsOf(b.id).length ? 0.3 : 0);
+    return farthest < lo - room || nearest > hi + room;
+  };
   const out = [];
   const check = (b, f, ds, a, z) => {
     const R = kmToAu(b.radiusKm);
@@ -152,15 +231,12 @@ export function legPassesThrough(leg, ctx = null) {
     const dip = dipBelow(f, ds, a, z, R);
     if (dip && !out.some((p) => p.id === b.id)) out.push({ id: b.id, jd: dip.t, distAu: dip.d });
   };
-  // The Sun, the planets and the dwarf planets are always looked at, and their moons where the path comes near. A
-  // small body (asteroid, comet) only when the leg starts or ends in its neighbourhood: nothing meets one by chance.
-  const local = new Set();
-  if (ctx) for (const st of [leg.fromStop, leg.toStop]) { try { const id = stopFrameBodyOf(st, ctx); if (id) local.add(id); } catch { /* no frame body */ } }
   try {
     for (const b of allBodies()) {
       if (b.type === 'moon') continue;
       if (b.type !== 'star' && b.type !== 'planet' && b.type !== 'dwarf' && b.type != null && !local.has(b.id)) continue;
-      const f = to(b.id), ds = sampled(f, t0, t1, PASS_SAMPLES);
+      if (outOfReach(b)) continue;
+      const f = to(b.id), ds = coarse(b.id);
       check(b, f, ds, t0, t1);
       // its moons, wherever the path comes near enough to them (looked at more finely there: a moon goes round in days)
       for (const mid of moonsOf(b.id)) {
@@ -183,7 +259,8 @@ export function legPassesThrough(leg, ctx = null) {
     }
   } catch { /* a path that cannot be evaluated has nothing to say here */ }
   out.sort((p, q) => p.jd - q.jd);
-  passCache.set(leg, { sig, list: out });
+  passCache.set(key, out);
+  if (passCache.size > PASS_KEPT) passCache.delete(passCache.keys().next().value);
   return out;
 }
 

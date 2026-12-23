@@ -203,6 +203,9 @@ export function cancelGroup(group) {
 /** Number of queued jobs. */
 export const pendingTrajectoryCount = () => jobs.size;
 
+/** Tell those who listen for new results that something they show has been worked out (coalesced like the rest). */
+export const announceTrajectoryUpdate = () => notify();
+
 /** Subscribe to "new results available" notifications (coalesced to at most one per frame). */
 export function onTrajectoryUpdate(fn) {
   listeners.add(fn);

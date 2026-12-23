@@ -15,3 +15,5 @@
 /* While a dialog is open the short lines are shown inside it (a dialog is drawn above everything else on the page):
    at the top of the window, where they do not lie over the dialog's own buttons at its foot. */
 .toasts.in-dialog { bottom: auto; top: 10px; }
+/* (no more than the two newest there at once: several in a row would hide what the dialog is showing) */
+.toasts.in-dialog .toast:not(:nth-last-child(-n+2)) { display: none; }

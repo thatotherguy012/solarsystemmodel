@@ -5,7 +5,7 @@ import { AU_KM, auDayToKmS } from '../astro/constants.js';
 import { formatJd } from '../astro/time.js';
 import { getBody } from '../sim/ephemeris.js';
 import { nameOf } from '../sim/custom.js';
-import { ballisticSummary, auditSummary, routeFlybys, routeDeltaV, thrustSummary, legPassesThrough } from '../sim/legPhysics.js';
+import { ballisticSummary, auditSummary, routeFlybys, routeDeltaV, thrustSummary, legPassesThroughSoon } from '../sim/legPhysics.js';
 import { fmtSpeedKmS, fmtKmS, fmtG, fmtMkm, fmtAu, fmtNum, fmtDeg, fmtDuration, esc } from './format.js';
 
 const kms = (auDay) => fmtSpeedKmS(auDayToKmS(auDay));
@@ -38,8 +38,8 @@ const listed = (names) => (names.length < 2 ? names.join('') : `${names.slice(0,
  * the Sun and the worlds as points); the line only says what the path does.
  */
 export function passesThroughHtml(leg, ctx) {
-  const list = legPassesThrough(leg, ctx);
-  if (!list.length) return '';
+  const list = legPassesThroughSoon(leg, ctx); // (null: not looked at yet; the screen is told when it has been)
+  if (!list || !list.length) return '';
   const names = list.map((p) => (p.id === 'sun' ? 'the Sun' : esc(nameOf(p.id, ctx))));
   return `<div class="msg warn" data-f="passes-through">⚠ This path passes through ${listed(names)}. The tool works the trip out as if nothing were in the way, so the dates stand. To go round, leave on another date or change the drive.</div>`;
 }
