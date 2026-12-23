@@ -1262,3 +1262,125 @@ Not run: Edge and Firefox for the click-through tests. Looked at in Edge at 1536
 and Encke (Scenic, Simple), Ceres (Chart, Full) in 2187, and Mars in 2350 (Chart, Simple).
 
 **Size:** light edition 2,609,999 bytes (limit 3 MB). Full edition 88 files, 203,034,282 bytes.
+
+## The story file (2026-12-22)
+
+**What was asked.** The owner's whole story lived only in the browser's `localStorage`. The hostile review showed
+what that costs: with the storage nearly full a safety copy failed without a word; damaged saved text was replaced
+by the example scenario without a word; two tabs overwrite each other; clearing the browser's data deletes the
+story. The task: let him keep the story in a real file on his disk, remember that file between visits, keep dated
+copies he can go back to, and make every failure to save say so on screen.
+
+### What Microsoft Edge does with a page opened from disk (measured, Edge 159)
+
+Measured once, with a small test page of my own opened from disk in a visible Edge window with a throw-away
+profile (the page and the scripts are kept outside the repository, in the sessions' notes folder).
+
+| Question | Answer |
+|---|---|
+| May a page opened from disk use the file dialogs? | Yes: secure context, and the Save, Open and folder dialogs are all there. |
+| Is the chosen file still remembered after Edge is closed and opened again? | Yes (its handle is kept in IndexedDB), on every one of five visits. |
+| May the page read or write it on the next visit without asking? | **No.** Edge answers "prompt" for both; reading fails. |
+| May the page ask by itself when it opens? | **No.** Without a click the request is refused at once ("User activation is required to request permissions") and nothing is shown. |
+| What does Edge ask after a click? | "Allow this site to edit My Story.solarsystem.json?", buttons Allow and Don't Allow. The highlighted button is Don't Allow. |
+| Is there an "always allow"? | **No.** The same question came back on every visit, also after Allow the visit before. |
+| After Allow? | Writes need no further click for the rest of the visit. |
+| Two requests in one click? | The second is refused. One question per click. |
+| A folder | After the folder dialog Edge asks "Allow this site to edit files?" for that folder. The same question, once, on the next visit; files and sub-folders inside can then be written, including the story file. |
+| A file open in a program that locks it | The write fails (`InvalidStateError`), and works again when the program lets go. |
+| A read-only file | The write fails (`NoModificationAllowedError`). |
+| A deleted file | Reading fails (`NotFoundError`); the next write puts the file back. |
+| Places Edge refuses | Anything under `AppData`. By Chromium's published rules also a whole Documents, Desktop or Downloads folder given as a folder (a file inside them is fine); not tried here. |
+
+So the owner pays two clicks each time he opens the tool: the tool's own button, then Allow. Nothing in the page
+can avoid that. The code does not depend on it: where a browser answers "granted" on return, saving carries on
+with no button (unit-tested and click-through-tested with the pretend disk both ways).
+
+**The probe disturbed the owner.** It opened visible Edge windows and Save dialogs in front of him seven times;
+he asked what was "bringing random windows asking to save the mystory file", and completed two of the dialogs by
+hand. The probe was stopped, its test files deleted (two were outside the scratch folder, beside the project
+folder; none inside the repository). From then on every browser was headless.
+
+### Decisions (logged as the brief requires)
+
+- **The file is the scenario document, nothing added** (format version 1, pretty-printed as an export is). Any copy
+  of the tool can open or import it.
+- **Stories are compared, not clocks.** The story is the name, the objects and the events, with the fields of every
+  object in a fixed order. Whether the file is "newer" is decided from three stories: the file's, the browser's, and
+  the one this browser last wrote to or read from the file (remembered beside the file handle). File dates are shown
+  to the person and never used to decide, because two computers' clocks disagree and sync tools change dates.
+  The file is written without a question only when it still holds exactly what this browser last put there.
+- **The same check before every write**, not only on coming back: the file's date and size are looked at, and if
+  they are not what this page left, the story in it is compared. This catches a synced folder bringing in another
+  computer's version while the tool is open, and two tabs writing one file.
+- **A day's copy is the story as it was left that day.** At opening, the story found in the browser is kept as the
+  copy of the day it was last saved; from then on each change rewrites today's copy. Kept: the 14 most recent days
+  on which the story changed. I read "the last 14 days that had changes" that way rather than as 14 calendar days,
+  so that someone who writes once a week keeps fourteen weeks.
+- **A story about to be replaced as a whole is kept first**, outside the fourteen (the newest eight such copies):
+  going back to a copy, opening a story file, choosing the other version, a new empty scenario, the example, an
+  import that replaces. Without this the rule above would lose a day's work: today's copy is rewritten by whatever
+  comes next. The old confirm texts said "export first"; they now say where the replaced story is kept.
+- **Copies are always kept in the browser** (IndexedDB), and also as files beside the story file when he grants its
+  folder ("My Story - earlier copies"). The folder must be the one that holds the story file, so that one question
+  on each visit covers both. Only dated files under the tool's own naming are ever deleted from that folder.
+- **While only the clock or the camera moves, the file is rewritten at most once a minute** (and when the page is
+  put aside). The brief says every autosave writes the file; with the clock running that is a write every three
+  seconds, which in a synced folder means constant uploading. A change to the story itself is written at once. The
+  browser's storage still takes every save, as before.
+- **Damaged stored text.** `loadStored` (which replaces the yes/no of `loadFromStorage`) tells four cases apart:
+  nothing stored, loaded, cannot be read (not JSON, not a scenario, or written by a newer version), and partly read
+  (objects or events left out by the validator, which the next save would have dropped for good: also a quiet loss,
+  found while reading the code). In the last two the text is copied to `ssm.scenario.v1.damaged` and to the copies,
+  saving is held, and a message offers the text, the earlier copies and the story file. Saving goes on when the
+  message is closed. The `saveHeld` rule of the position corrections is untouched, and the story file obeys it.
+- **Today's copy is set aside before a damaged start**, or the example on screen would overwrite it.
+- **The same story open in two tabs** still ends with the last one to save winning in the browser's storage. Not
+  solved here; the tool now says so when it sees the other tab save.
+- **Interface kept small**, because a new layout is coming: three items in the Scenario menu, one label beside the
+  scenario's name, and notices that exist only while something needs him. All of it comes from one module and one
+  style sheet (`src/ui/storyFileUi.js`, `src/styles-story-file.css`); no existing element id changed.
+- **Export is now called "Download a copy (export .json)".** Same action, same `data-act`.
+
+### What is tested, and what is not
+
+- `tests/numeric/story-file.test.mjs` (11 tests): the rules. Which copies are kept, when a day gets one, the five
+  outcomes of comparing the file with the browser's copy, the names of the copies beside the file, the browser's
+  errors told apart.
+- `tests/numeric/story-file-engine.test.mjs` (29 tests): the whole of it in Node against a pretend disk and a
+  pretend browser store (`tests/lib/pretend-browser.mjs`): saving, coming back with and without the browser's
+  question, refusal, a newer file, both changed, a change behind the page's back, locked and read-only files, a
+  full browser storage, damaged text in four forms, copies, going back, the folder, opening a file, letting go.
+- `tests/e2e/story-file.spec.js` (18 tests, from the source files and from disk): the same click for click in the
+  real interface, with the same pretend disk in place of the browser's file functions (`tests/e2e/fake-disk.js`).
+- **Only by hand, because no automated test can operate them:** the Windows Save, Open and folder dialogs; Edge's
+  own "Allow this site to edit ...?" question; real writing to a real disk; a real file handle going into IndexedDB
+  and coming back on the next visit. Each was seen working once in the probe above, with a test page, not with the
+  tool itself.
+
+### What the hand check in a visible window is for
+
+The automated runs above never touch a real file. The hand check on the built full edition, in a visible Microsoft
+Edge window with a throw-away profile (so that the owner's own saved story is not involved), is the one place where
+the tool itself meets the real Save dialog, Edge's real question and a real file: Scenario, Save to a file…; the
+label showing the file's name; closing Edge; opening the tool again; "Keep saving to …"; Allow; a change; and the
+change read back from the file on disk. It was not done in this session before the report: after the probe had
+disturbed the owner, it is announced first and done only on his say-so.
+
+### Tests and size (copied from the runs, on the code as committed)
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0: eight scripts, all "ALL ... PASSED" |
+| `npm run test:numeric` | 235 unit tests pass, 0 fail (195 before, 40 new) |
+| Click-through tests in Chrome, the three groups one after the other | 146 passed: 69 from the source files, 69 from disk, 8 on the full edition with test maps (110 before, 36 new: the same 18 run both ways) |
+| `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %) | 11 passed (1.2 min): the 10 from before and one for the story file |
+
+Not run: Edge and Firefox for the click-through tests (the coordinating session had run both on the commit this work
+started from, 110 of 110 each). Looked at in headless Edge at 1536 x 730 and 125 %, on the light edition and on the
+real full edition: first sight, the Scenario menu, "Where your story is kept" before and after choosing a file, the
+label after saving, the waiting notice on coming back, the refused and failed-save notices, the earlier copies, the
+two-versions question, a full browser storage, and the message for saved text that cannot be read. No console errors.
+
+**Size:** light edition 2,655,304 bytes (limit 3 MB; 45,305 more than before). Full edition 88 files, 203,079,588 bytes.
+

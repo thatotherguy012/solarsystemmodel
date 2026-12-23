@@ -15,17 +15,32 @@ No installation, no Node.js, no server:
 - **any system:** double-click **`standalone/SolarSystem.html`**.
 
 Either one opens the app in your default browser straight from disk. `standalone/SolarSystem.html` is a single
-self-contained file (about 2.5 MB, much of it the asteroid-belt data and the orbits of the named asteroids and comets) with all code, styles and data inside it, so it works offline and you can copy
+self-contained file (about 2.7 MB, much of it the asteroid-belt data and the orbits of the named asteroids and comets) with all code, styles and data inside it, so it works offline and you can copy
 it anywhere.
 
 You don't need to clone the repository to get it. On the GitHub repository page, either use **Code → Download ZIP**
 (unzip it, then double-click either file), or open `standalone/SolarSystem.html`, click **Download raw file**, and
 double-click the downloaded file.
 
-**Scenarios autosave inside the browser, not in a file next to the app.** Always open it with the same browser
-(and the same browser profile), or your saved work won't be there and you'll see the example scenario instead.
-Private/incognito windows forget everything when closed. Use **Scenario ▾ → Export** to keep a backup `.json` file,
-and **Scenario ▾ → Import** to bring a scenario into another browser or computer.
+**Where your story is kept.** Every change is saved inside the browser, and, once you have chosen one, in a file of
+your own as well:
+
+- **Inside the browser** (always). That copy belongs to this browser and this browser profile on this computer. Open
+  the app with another browser and it is not there; a private/incognito window forgets it when closed; clearing the
+  browser's data deletes it.
+- **In a story file** (Microsoft Edge and Google Chrome). **Scenario ▾ → Save to a file…** asks where; from then on
+  every change is also written to that file, and its name and the time of the last save show at the top. Each time
+  you open the app a notice offers **Keep saving to …**: click it, and when the browser asks “Allow this site to edit
+  …?” choose **Allow** (in Edge the highlighted button is the other one). Edge asks this on every visit to a page
+  opened from disk.
+- **To move to another computer**, copy the story file across and choose **Scenario ▾ → Open a story file…** there.
+  If the file was changed somewhere else, the app asks which version to use and keeps the other as a copy.
+- **Earlier copies**: the story as you left it on each of the 14 most recent days it changed, under
+  **Scenario ▾ → Go back to an earlier copy…**.
+- **Firefox** cannot write to a file of yours: use **Scenario ▾ → Download a copy** to keep a file, and
+  **Scenario ▾ → Import** to load one.
+
+More under [Saving](#saving).
 
 After changing the code, regenerate the file with `npm run build:standalone`.
 
@@ -39,8 +54,9 @@ After changing the code, regenerate the file with `npm run build:standalone`.
 | In this repository | yes | **no**: the maps are large and not ours to redistribute here, so the folder is built on your own computer |
 
 Both run from disk with no server and no internet, and everything except the pictures is identical. In Chrome and
-Edge the two share your saved scenarios; a browser that keeps a separate store for every file opened from disk
-(Firefox may) will not, and there **Scenario ▾ → Export / Import** carries a scenario across. To build the full edition once (needs Node.js, about 5.3 GB of downloads
+Edge the two share your saved scenario, the remembered story file and the earlier copies; a browser that keeps a
+separate store for every file opened from disk (Firefox may) will not, and there **Scenario ▾ → Download a copy** and
+**Import** carry a scenario across. To build the full edition once (needs Node.js, about 5.3 GB of downloads
 and 7 GB of free disk; the downloads are kept in `map-sources/` so a second run is quick):
 
 ```bash
@@ -112,7 +128,8 @@ and in the app under **Help → Maps & picture credits**.
 ![Command mode: Ardent, decelerating toward Mars, is being sent to Venus instead — the dashed preview path and the tooltip with arrival, trip time, peak speed and delta-v](docs/screenshots/08-command-mode-preview.jpg)
 
 ![The asteroid belt from above (each asteroid drawn at its average distance): the Kirkwood gaps (dashed rings), the Hildas and the two Trojan clouds 60° ahead of and behind Jupiter](docs/screenshots/07-belt-kirkwood-trojans.jpg)
-- **Autosave** in the browser, **export/import** as JSON (merge or replace), and an example scenario.
+- **Autosave** in the browser and, if you choose one, in a **story file** of your own; **earlier copies** by day;
+  **export/import** as JSON (merge or replace), and an example scenario. A save that fails says so on screen.
 
 ## Quick start
 
@@ -500,10 +517,53 @@ and CSS2D labels); `src/ui/storyTools.js` wires them in; styles in `src/styles-s
 
 ### Saving
 
-Everything autosaves to `localStorage` (key `ssm.scenario.v1`). **Scenario ▾ → Export** downloads
-`<name>.solarsystem.json`; **Scenario ▾ → Import** previews a file and merges it into, or replaces, the current scenario.
-The same menu starts a new empty scenario or reloads the example. Rename the scenario by clicking its name in
-the top bar.
+Every change is saved within a few seconds, in two places.
+
+**In the browser.** `localStorage`, key `ssm.scenario.v1`. This is as it always was.
+
+**In a story file, once you have chosen one.** **Scenario ▾ → Save to a file…** asks where to put
+`<name>.solarsystem.json`. After that every save is also written to the file, and the top bar shows its name and the
+time of the last save. The file is the same scenario document as an export (format version 1, below), so any copy of
+the app can open or import it. While only the clock or the camera moves, the file is rewritten at most once a minute;
+a change to the story itself is written at once.
+
+- **Coming back.** The app remembers the file. The browser decides whether it may be used again without asking:
+  Microsoft Edge 159, for a page opened from disk, asks on every visit and only after a click. So each time the app
+  is opened a notice says “Your story file is waiting”, with the button **Keep saving to …**; the browser then asks
+  “Allow this site to edit …?”, and the answer is **Allow** (Edge highlights “Don't Allow”). Until then changes go to
+  the browser only; afterwards the file is brought up to date. Where a browser does not ask, saving just carries on.
+- **A newer file on disk.** Before the file is written, the story in it is compared with what this browser last put
+  there. If something else has changed it (another computer through a synced folder, another browser, another tab)
+  the app says so and asks which version to use. Neither is overwritten without asking, and the one not chosen is
+  kept among the earlier copies. Stories are compared, not file dates.
+- **Another computer.** Copy the file across and choose **Scenario ▾ → Open a story file…** there.
+- **Earlier copies.** One for each of the 14 most recent days on which the story changed (the story as it was left
+  that day), plus one whenever a story is about to be replaced: a new scenario, the example, an import, going back,
+  choosing the other version. **Scenario ▾ → Go back to an earlier copy…** lists them by date, opens one (the present
+  story is kept as a copy first) or downloads it. They are kept in the browser (IndexedDB, database `ssm-story`).
+  Click the file's name in the top bar, then **Keep the earlier copies in its folder too…**, and they are also written
+  as ordinary files in a sub-folder beside the story file, “<name> - earlier copies”. For that the browser must be
+  given the folder the story file is in; it refuses a whole Documents, Desktop or Downloads folder, so keep the
+  story in a folder of its own.
+- **When saving fails.** A notice stays on screen until the trouble is put right, with what to do: the browser's
+  storage is full; the file is open in another program, read-only or gone; the browser was not allowed to write.
+- **When the saved text cannot be read on opening** (cut short, or written by a newer version of the app) it is not
+  replaced by the example. It is set aside as it was found (`ssm.scenario.v1.damaged`, and among the copies),
+  nothing is saved over it until the message about it has been closed, and the message offers the text as a file,
+  the earlier copies and the story file. The same when only part of it can be read: the part is loaded and named,
+  the whole text is kept.
+- **Two tabs** on the same story still overwrite each other in the browser's storage (the last one to save wins);
+  the app now says so when it happens. Work in one tab.
+- **Firefox** has no way for a page to write to a file of yours. There the story file is not offered;
+  **Scenario ▾ → Download a copy** gives a file, and the earlier copies and the messages work as above.
+
+**Scenario ▾ → Download a copy** (the old Export) downloads `<name>.solarsystem.json`; **Scenario ▾ → Import**
+previews a file and merges it into, or replaces, the current scenario. The same menu starts a new empty scenario or
+reloads the example. Rename the scenario by clicking its name in the top bar.
+
+Code: `src/sim/storyRules.js` (the rules, no browser needed), `src/sim/storyFile.js` (the file, the copies),
+`src/sim/fileAccess.js` (the browser's file functions and IndexedDB), `src/ui/storyFileUi.js` and
+`src/styles-story-file.css` (what is shown).
 
 ### Keyboard shortcuts
 
@@ -675,6 +735,8 @@ scripts/measure-accuracy.mjs, validate-accuracy.mjs   measure every world agains
 scripts/dev/                screenshot, picture-set and speed-measuring tools used while building
 tests/numeric/              unit tests (node --test), including the v0.3.0 baseline that guards against regressions
 tests/e2e/                  click-through tests (Playwright): dev server, light edition from disk, full edition
+tests/real/                 the delivered full edition itself, in Edge on the real graphics card (npm run test:real)
+tests/lib/                  shared by the tests: the numeric snapshot, and a pretend browser and disk for the story file
 docs/                       the brief, the build log, map credits, screenshots
 scripts/fetch-data.mjs      downloads SBDB + Horizons data into src/data/*.json
 scripts/fetch-small-orbits.mjs  downloads the orbits of the named small bodies, 1900 to 2300 (Horizons), into
