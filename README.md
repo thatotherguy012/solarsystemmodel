@@ -23,22 +23,24 @@ You don't need to clone the repository to get it. On the GitHub repository page,
 double-click the downloaded file.
 
 **Where your story is kept.** Every change is saved inside the browser, and, once you have chosen one, in a file of
-your own as well:
+your own as well. A small label beside the scenario's name says which: "In this browser only", or the file's name and
+when it was last saved.
 
 - **Inside the browser** (always). That copy belongs to this browser and this browser profile on this computer. Open
   the app with another browser and it is not there; a private/incognito window forgets it when closed; clearing the
   browser's data deletes it.
 - **In a story file** (Microsoft Edge and Google Chrome). **Scenario ▾ → Save to a file…** asks where; from then on
-  every change is also written to that file, and its name and the time of the last save show at the top. Each time
-  you open the app a notice offers **Keep saving to …**: click it, and when the browser asks “Allow this site to edit
-  …?” choose **Allow** (in Edge the highlighted button is the other one). Edge asks this on every visit to a page
-  opened from disk.
-- **To move to another computer**, copy the story file across and choose **Scenario ▾ → Open a story file…** there.
-  If the file was changed somewhere else, the app asks which version to use and keeps the other as a copy.
-- **Earlier copies**: the story as you left it on each of the 14 most recent days it changed, under
-  **Scenario ▾ → Go back to an earlier copy…**.
-- **Firefox** cannot write to a file of yours: use **Scenario ▾ → Download a copy** to keep a file, and
-  **Scenario ▾ → Import** to load one.
+  every change to the story is also written to that file. Each time you open the app the label reads **Keep saving
+  to …**: click it, and when the browser asks “Allow this site to edit …?” choose **Allow** (in Edge the highlighted
+  button is the other one). Edge asks this on every visit to a page opened from disk.
+- **The file is never overwritten on a guess.** If it does not hold exactly the version your story grew out of, the
+  app asks which to use and keeps the other as a copy first.
+- **To move to another computer**, wait for "saved", copy the story file across and choose
+  **Scenario ▾ → Open a story file…** there.
+- **Earlier copies**: the story as you left it on each of the 14 most recent days it changed, and the 20 most recent
+  copies made before a story was replaced, under **Scenario ▾ → Go back to an earlier copy…**.
+- **Firefox** cannot write to a file of yours: the story is in the browser only. Use **Scenario ▾ → Download a copy**
+  to keep a file, and **Scenario ▾ → Import** to load one.
 
 More under [Saving](#saving).
 
@@ -522,39 +524,60 @@ Every change is saved within a few seconds, in two places.
 **In the browser.** `localStorage`, key `ssm.scenario.v1`. This is as it always was.
 
 **In a story file, once you have chosen one.** **Scenario ▾ → Save to a file…** asks where to put
-`<name>.solarsystem.json`. After that every save is also written to the file, and the top bar shows its name and the
-time of the last save. The file is the same scenario document as an export (format version 1, below), so any copy of
-the app can open or import it. While only the clock or the camera moves, the file is rewritten at most once a minute;
-a change to the story itself is written at once.
+`<name>.solarsystem.json`. After that every change to the story is also written to the file, and the label beside the
+scenario's name shows the file's name and the time of the last save. The file is the same scenario document as an
+export (format version 1, below), so any copy of the app can open or import it. While only the clock or the camera
+moves, the file is rewritten at most once a minute.
 
 - **Coming back.** The app remembers the file. The browser decides whether it may be used again without asking:
-  Microsoft Edge 159, for a page opened from disk, asks on every visit and only after a click. So each time the app
-  is opened a notice says “Your story file is waiting”, with the button **Keep saving to …**; the browser then asks
-  “Allow this site to edit …?”, and the answer is **Allow** (Edge highlights “Don't Allow”). Until then changes go to
-  the browser only; afterwards the file is brought up to date. Where a browser does not ask, saving just carries on.
-- **A newer file on disk.** Before the file is written, the story in it is compared with what this browser last put
-  there. If something else has changed it (another computer through a synced folder, another browser, another tab)
-  the app says so and asks which version to use. Neither is overwritten without asking, and the one not chosen is
-  kept among the earlier copies. Stories are compared, not file dates.
-- **Another computer.** Copy the file across and choose **Scenario ▾ → Open a story file…** there.
+  Microsoft Edge 159, for a page opened from disk, asks on every visit and only after a click. So each time the app is
+  opened the label reads **Keep saving to …**; click it, the browser asks “Allow this site to edit …?”, and the answer
+  is **Allow** (Edge highlights “Don't Allow”). Nothing is laid over the view for this. Until then changes go to the
+  browser only; afterwards the file is brought up to date. Where a browser does not ask, saving just carries on.
+- **The order of versions is recorded, never guessed.** A story carries a tag and a counter (`"story": { "id", "rev" }`)
+  in the browser's copy and in the file; the counter goes up each time the story itself is saved changed. The browser's
+  copy also says which version of the file it grew out of (`"fileBase"`, never written to the file). The file is written
+  without a question only when it holds exactly a version the story on screen grew out of. In every other case the app
+  asks, and never offers the older one as the default:
+  the file has the higher counter (changed on another computer, or this browser's copy fell behind because its storage
+  was full or another tab put an old story back): **Use the file** is the default; the same counter on both sides:
+  no default; an older copy of the app saved the browser's copy, so it has no counter: both are offered, no default;
+  another story, or the app's own example after the browser's text was lost: it is **not offered for writing into the
+  file** at all. The file is read again when you answer; if it changed meanwhile, the question is put afresh.
+- **Kept first, and checked.** Whatever is about to be replaced (the file's content when it is not a plain
+  continuation, the story on screen) is stored as a copy and read back. If the copy cannot be made, nothing is
+  replaced: a message offers the text as a download, and **Go ahead** becomes available only after that download.
+- **A different story does not go into the file.** New empty scenario, Load the example and Import with Replace keep
+  the present story as a copy, leave its file exactly as it is, and start the new one in the browser only, until you
+  choose Save to a file… for it. Go back to an earlier copy… stays with the same file; Open a story file… switches
+  to the opened one.
+- **Files that are not plain continuations.** A file with parts the app cannot read is named as such before it is
+  opened, kept as it is among the copies, and not written to until you say so. A file from before the positions were
+  corrected has its original text kept and offered as a download before it is rewritten with the new dates.
+- **Another computer.** Wait for "saved", copy the file across and choose **Scenario ▾ → Open a story file…** there.
+  A change made in the last second before the app is closed is in the browser and reaches the file on the next visit
+  to this computer: a browser does not let a page finish writing a file while it is closing.
 - **Earlier copies.** One for each of the 14 most recent days on which the story changed (the story as it was left
-  that day), plus one whenever a story is about to be replaced: a new scenario, the example, an import, going back,
-  choosing the other version. **Scenario ▾ → Go back to an earlier copy…** lists them by date, opens one (the present
-  story is kept as a copy first) or downloads it. They are kept in the browser (IndexedDB, database `ssm-story`).
-  Click the file's name in the top bar, then **Keep the earlier copies in its folder too…**, and they are also written
-  as ordinary files in a sub-folder beside the story file, “<name> - earlier copies”. For that the browser must be
-  given the folder the story file is in; it refuses a whole Documents, Desktop or Downloads folder, so keep the
-  story in a folder of its own.
-- **When saving fails.** A notice stays on screen until the trouble is put right, with what to do: the browser's
-  storage is full; the file is open in another program, read-only or gone; the browser was not allowed to write.
+  that day; a dated copy is only ever replaced by a later version of the same story), plus a copy whenever a story is
+  about to be replaced, of which the 20 most recently kept stay. **Scenario ▾ → Go back to an earlier copy…** lists
+  them by date, opens one (the present story is kept as a copy first) or downloads it. They are kept in the browser
+  (IndexedDB, database `ssm-story`). Click the label, then **Keep the earlier copies in its folder too…**, and they are
+  also written as ordinary files in a sub-folder beside the story file, “<name> - earlier copies”. For that the browser
+  must be given the folder the story file is in; it refuses a whole Documents, Desktop or Downloads folder, so keep
+  the story in a folder of its own.
+- **When saving fails.** The label says **NOT saved** and one line under the view's toolbar says why (the browser's
+  storage is full; the file is open in another program, read-only, gone, or the write has not finished after 20
+  seconds; the browser was not allowed to write). The line covers no control and can be put aside; the label keeps
+  saying it. "Saved" is shown only when a write has finished.
 - **When the saved text cannot be read on opening** (cut short, or written by a newer version of the app) it is not
   replaced by the example. It is set aside as it was found (`ssm.scenario.v1.damaged`, and among the copies),
-  nothing is saved over it until the message about it has been closed, and the message offers the text as a file,
-  the earlier copies and the story file. The same when only part of it can be read: the part is loaded and named,
-  the whole text is kept.
-- **Two tabs** on the same story still overwrite each other in the browser's storage (the last one to save wins);
-  the app now says so when it happens. Work in one tab.
-- **Firefox** has no way for a page to write to a file of yours. There the story file is not offered;
+  nothing is saved over it, and nothing at all is written to the story file, until the message about it has been
+  closed. The same when only part of it can be read: the part is loaded and named, the whole text is kept.
+- **Two tabs.** A tab that has changed nothing writes nothing. A tab that finds the story saved from another tab
+  after it loaded stops saving, says so, and offers to load the newer story (what it has is kept as a copy first). An
+  older copy of the app in another tab does not follow this and can still overwrite the browser's copy; the story
+  file is then not touched without a question.
+- **Firefox** has no way for a page to write to a file of yours. There the label says "In this browser only";
   **Scenario ▾ → Download a copy** gives a file, and the earlier copies and the messages work as above.
 
 **Scenario ▾ → Download a copy** (the old Export) downloads `<name>.solarsystem.json`; **Scenario ▾ → Import**
@@ -637,6 +660,13 @@ without these fields are unchanged),
 `{ "kind": "fixed", "x": 1.2, "y": -0.4, "z": 0 }` (heliocentric ecliptic J2000, AU).
 Route stops may use `"ref": null` with `x, y, z` (AU) for a fixed point. Body ids are lower-case names
 (`earth`, `io`, `ceres`, `hale-bopp`, `tempel-1`; the asteroid 52 Europa is `europa-52`).
+
+Three optional top-level fields say which version of a story a document is; the format is still version 1, files
+without them open as before, and older copies of the app ignore them (and leave them out when they save):
+`"ephemeris": 3` (which correction of positions the solved times belong to), `"story": { "id": "k3f9zq81abx2m7", "rev": 42 }`
+(a tag for the story and a counter that goes up each time the story itself is saved changed; a story file is never
+overwritten unless it holds exactly a version the story on screen grew out of), and, in the browser's own copy only,
+`"fileBase": { "id", "rev", "d" }` (the version of the story file that copy grew out of; `d` is a fingerprint of the story).
 
 ## Accuracy & data sources
 

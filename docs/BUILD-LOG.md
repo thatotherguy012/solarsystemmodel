@@ -1265,6 +1265,11 @@ and Encke (Scenic, Simple), Ceres (Chart, Full) in 2187, and Mars in 2350 (Chart
 
 ## The story file (2026-12-22)
 
+*Superseded in part.* Two hostile reviews showed that the rule below for writing the file ("only when it still holds
+exactly what this browser last put there") can replace a newer story with an older one, that the notices covered the
+view's controls, and more. What the tool does now is in "The story file, after two hostile reviews" further down;
+the measurements of Microsoft Edge in this section stand.
+
 **What was asked.** The owner's whole story lived only in the browser's `localStorage`. The hostile review showed
 what that costs: with the storage nearly full a safety copy failed without a word; damaged saved text was replaced
 by the example scenario without a word; two tabs overwrite each other; clearing the browser's data deletes the
@@ -1432,3 +1437,148 @@ Looked at in headless Edge at 1536 x 730 and 125 %: the message after the first 
 later one, and the inspector for Bennu and Apophis in Full. Not run: the click-through tests in Edge and Firefox.
 
 **Size:** light edition 2,663,663 bytes (limit 3 MB). Full edition 88 files, 203,087,946 bytes.
+
+## The story file, after two hostile reviews (2026-12-23)
+
+**What happened.** The first version of the story file (commit `93487ff`, the section above) passed all its own
+tests. Two reviewers who had seen none of its reasoning then attacked a frozen copy, one asking "can the story be
+lost?", the other "what does the owner see?". Six ways to lose or silently replace the story were reproduced, six
+major faults and seven minor ones. I reproduced the worst in the built page with the reviewers' own scripts, and
+sixteen of seventeen as failing tests, before changing anything.
+
+**The mistake at the root.** The first version reasoned: "the file still holds what this browser last wrote, so the
+browser's copy must be the newer one". The first half only proves that the file has not changed. The browser's copy
+can be older (its storage was full while the file went on; another tab put an old story back) or something else
+altogether (the example, after the browser's text was lost). The tool never knew which version of the file the story
+in the browser had grown out of. So an old story, or the example, was written over the story file, with "saved" in
+the label. My tests had modelled "the file was changed elsewhere" and never "the browser's copy is the stale one".
+
+### The rule that replaced it
+
+- A story carries a tag and a counter, `"story": { "id", "rev" }`, in the browser's copy and in the file. The counter
+  goes up each time the story itself (name, objects, events) is saved changed. The format is still version 1 and the
+  field is optional. Checked in headless Edge: the v0.3.0 build, the build before the story file and `93487ff` all
+  open a document with the new fields without error; when they save they leave the fields out.
+- The browser's copy also records which version of the file it grew out of (`"fileBase"`: tag, counter, and a
+  fingerprint of that version's story), written in the same save as the story, so the two are never from different
+  moments. It is never written to the file. It is only ever recorded beside a story that really is that version or a
+  later one saved by the same page: a browser copy that stayed behind must never come to say it grew out of the
+  file's newer version (that would rebuild the original mistake by another road; there is a test for it).
+- **The file is written without a question only when, read just before, it holds exactly a version the story on
+  screen is known to have grown out of**: the recorded one, or one this page itself loaded or saved since (the page
+  may have been closed between the file's write and the note of it). Same tag, same counter, same fingerprint.
+- Everything else is a question, and the default follows the counters, never a guess: the file further on, "Use the
+  file"; the browser further on but the file not its base, "Use this browser's version"; the same counter, no default;
+  no counter in the browser's copy because an older build saved it, both offered and no default (the coordinator's
+  decision: it is most likely his own work); another story, or the tool's own stand-in example, not offered for
+  writing into the file at all. The file is read again when he answers; if it changed meanwhile the question is put
+  afresh.
+
+### The other decisions
+
+- **Kept first, and checked.** One routine stores a copy and reads it back; only then does anything get replaced.
+  Where no copy can be made, nothing happens: a message offers the text as a download, and "Go ahead" is enabled only
+  after that download was made from the message (the coordinator's decision, so that a browser whose copy store never
+  works is not a dead end).
+- **The copies made before a replacement go by when they were kept**, not by a date of the story or of the file, and
+  keeping a story that is already there renews it. Their number is raised from 8 to 20 and stated in Help, the
+  README and the dialog.
+- **A dated copy is replaced only by a later version of the same story.** Start-up never writes over one: an older
+  story found in the browser is kept beside it. A copy that holds another story is set aside before a new story takes
+  the day. A copy dated in the future no longer stops anything (the guard that did is gone; this rule makes it
+  unnecessary).
+- **A tab saves only what it changed.** The save on hiding or unloading that the first version added is removed: it
+  was the regression against the build before it (an idle second tab, reloaded, put its old story back). Before every
+  save a page now looks at the browser's storage: if the text there is not the one it last read or wrote, another tab
+  has saved, and the page saves nothing, says so, and offers to load the newer story. Older builds in another tab do
+  not follow this; the story file is then not touched without a question.
+- **Nothing is written to the file while saving is held** (the upgrade message, the "could not be read" message),
+  whichever browser remembers the permission.
+- **"Saved" is set after the write has finished.** A read or write gets 20 seconds; then it is given up as stuck,
+  reported, and the next action is not held up behind it. A write that reaches the disk late, or is reported as
+  failed after it landed, is recognised at the next look and is not taken for a change made elsewhere.
+- **A different story does not go into the present file** (the coordinator's decision): New empty scenario, Load the
+  example and Import with Replace keep the present story as a copy, let the file go and leave it exactly as it is.
+  Go back to an earlier copy stays with the same file: its content becomes the next version, so the file follows.
+- **Files that are not plain continuations.** A file with parts the tool cannot read is named as such before it is
+  opened, its text kept, and it is not written until he agrees. A file from before the positions were corrected has
+  its original kept (checked) and handed to the upgrade message, which offers it as a download (the asteroid
+  session's `showMoonNotice(app, { ...report, original })`). A file that is not where it was is asked about; a file
+  that is merely opened is not rewritten.
+- **The interface takes nothing from the view.** The big notices are gone. Waiting for permission, the label itself
+  is the button "Keep saving to …" (with the explanation in its tooltip; while the browser asks, it reads "Choose
+  Allow in the browser's question"). When something is wrong the label says so in words, and one slim line appears in
+  the row of notes under the view's toolbar: it lies in the flow, so it covers no control, takes one line, and can be
+  put aside. It is not shown in "View from here". Everything longer is a dialog opened from the label or the line.
+  The label sits in a slot of fixed width, so the search box keeps its place; a long file name is shortened in the
+  middle and the words after it are never cut.
+- **Not fixed, and said in Help:** a change made in the last second before the tool is closed is in the browser but
+  may not be in the file, because a browser does not let a page finish writing a file while it is closing. It reaches
+  the file on the next visit to this computer.
+
+### Each finding, and what happens now
+
+"Script" means the reviewer's own script, run headless against the new build from a copy outside the project, with its
+helper pointed at the new interface (the notice whose button it clicked no longer exists: the label is the button).
+
+| Finding | What happens now | Shown by |
+|---|---|---|
+| **B1** storage full, next visit replaces the good file with the old story | The file keeps the newer story. "Keep saving" ends in a question, "Use the file" the default. The dated copy with the newer story survives the opening. | unit, click-through, script `a9` |
+| **B2** a forgotten second tab destroys the newer story; "Reload this tab" does it | A tab that changed nothing writes nothing. A tab that finds the story saved from another tab stops saving, says so, and "Load the newer story" loads it; what the stale tab had is kept as a copy. The regression against the build before the story file is gone. | unit, click-through (two real tabs), scripts `a9`, `a2`, `a4` |
+| **B3** after damaged or missing browser text, the example is written over the file | The example is never offered for writing into the file; "Use the file" is the default. While the "could not be read" message is up nothing is written, with the permission remembered or not. An empty text in the storage is treated as nothing (a variant of the script showed my fix first calling it "another tab": corrected, with a test). | unit, click-through, scripts `a9`, `a3`, `a4` (A5) |
+| **B4** "what the file held is among the earlier copies" could be false | (a) the copies made before a replacement go by when they were kept, so the one just kept stays; (b) the file is read again on answering, and if it changed nothing is replaced and the question is put afresh; (c) a refused copy means nothing is written, and the text is offered as a download. | unit (a, b, c), click-through (b, c), scripts `a7 question2`, `a8 choicefail`. The script for (a) cannot run as written: its "New" no longer writes into the file. |
+| **B5** "New empty scenario" wiped the story though no copy could be made | Nothing goes ahead. "A copy could not be kept" offers the story as a download; "Go ahead" is enabled only after it. The same for the example, Import, Open and Go back. | unit, click-through, script `a8 copiesfail` |
+| **B6** a file with one unreadable object lost it at the next edit | The confirm names what cannot be read; the file's text is kept as a copy; the file is not written until he chooses "Write to it anyway". | unit, click-through, script `a7 partly` |
+| **M1** New, the example and Import-replace wrote over the story file | They keep the present story as a copy, leave the file exactly as it is, and say so in the confirm; the new story is "In this browser only". | unit, click-through, scripts `a7 new`, `b1 import`, `openold` |
+| **M2** opening an older file rewrote it and kept no original | The confirm says the file will be rewritten; the original text is kept (checked) and handed to the upgrade message, whose "Download the old copy" gives exactly that text; the copy's label says that opening it works the trips out again. | unit, click-through, scripts `a7 oldfile`, `openold`, `oo2` |
+| **M3** a write that never finishes showed "saved" for ever | The label says "saving…", then after 20 seconds "NOT saved" with the reason; the next action is not held up (a save to another file reached the disk). | unit, click-through (the first seconds), scripts `a7 hang`, `hang2` |
+| **M4** a wrong clock on one visit stopped all daily copies | Daily copies go on; the future-dated one is left alone. | unit, script `a8 future` |
+| **M5** the most recently replaced story could be the first copy deleted | Keeping a story that is already among the copies renews it; 20 are kept and the number is stated. | unit, scripts `a10`, `a8 dedup`, `last` (B) |
+| **M6** the notices covered the view's controls on every visit | No notice exists. The reviewer's own measurement finds no blocked control at any stage, in either edition; waiting, the label is the button; a failed save shows one line of 760 x 31 pixels under the toolbar that can be put aside; nothing of it is over "View from here". | click-through (light, full with test maps, the real full edition), scripts `sight`, `last` (C) |
+| **m1** a long file name cut the state words | The name is shortened in the middle ("The Long Fa…cond Draft · NOT saved"); the words are whole; the full name is in the tooltip. | unit, click-through, scripts `sight`, `words` |
+| **m2** two notices contradicted each other | One line at a time, the most pressing one. | script `words` ("three-notices" now shows one line) |
+| **m3** Firefox was pointed at a menu item it does not have, and nothing said the story is in the browser only | The label says "In this browser only"; Import and the copies dialog speak of "Download a copy". | click-through (file functions removed), script `ff` in Playwright's Firefox |
+| **m4** edit, then close at once: the browser has the edit, the file does not | Not fixable: a browser does not let a page finish a file write while closing. The file gets it on the next visit, without a question. Help says to wait for "saved". | unit (the next visit), script `a7 quick` |
+| **m5** a renamed file was silently recreated under the old name | Asked about: write it again, open it where it is now, save elsewhere, or stop. | unit, click-through, script `a8 oldmove` |
+| **m6** a write that landed but reported an error caused a false "changed somewhere else" | Recognised as the page's own at the next save. | unit, script `a7 late` |
+| **m7** Help said one button; "Exported…"; the search box slid about | Help describes the label as it is; the message says "Downloaded"; the label has a slot of fixed width (the reviewer's measurement: the search box always starts 10 pixels after it). | click-through, scripts `words`, `sight` |
+
+Two things the reruns turned up that were not in the findings: an empty text in the browser's storage made the fixed
+build say "another tab is ahead" (fixed, tested); and the question for a file last saved by an older build blamed the
+browser's copy (reworded, by which side has no count).
+
+One click-through test failed once in eight runs and once in a full round, and then not again in 96 runs: after "Keep
+saving" a question appeared where the file should simply have been brought up to date. I could not catch it again to
+prove the cause. What fits is that Chromium can hand a page reloaded from disk a copy of the browser's storage that is
+a moment old (the test helpers have recorded this since before this work); the tool then asked, which is the safe
+side. The rule now says exactly when such a copy is still a continuation: when its story is word for word what the
+file holds, the tags do not disagree, and the file's counter is not past the story's own. There is a unit test for it.
+
+### Tests and size after the fixes (copied from the runs, on the code as committed)
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0: eight scripts, all "ALL ... PASSED" |
+| `npm run test:numeric` | 289 unit tests pass, 0 fail (250 before; the story file has 17 for the rules and 62 for the whole of it against the pretend disk) |
+| Click-through tests in Chrome, the three groups one after the other | 183 passed: 87 from the source files, 87 from disk, 9 on the full edition with test maps (156 before; the story file has 31 run both ways and one on the full edition) |
+| `npm run test:real` on a full edition built outside the project (Edge, GTX 1080, 1536 x 730 at 125 %) | 11 passed (1.2 min) |
+| The two reviewers' scripts against the new builds | every finding as in the table above |
+
+**Fail on the first version, as asked:** before any change, seventeen tests of what must hold were run against a copy of
+`93487ff`: sixteen failed (the seventeenth was too weak and was rewritten with a story really saved by the oldest
+build). The click-through tests also fail there, many of them simply because the interface is different.
+
+**Not run:** the click-through tests in Edge and Firefox (the coordinating session ran both on the commit this work
+started from, 156 of 156 each); one reviewer script in real Firefox was run. **Not done:** the hand check in a visible
+window with the real Save dialog, Edge's real question and a real file. It is on hold until the owner says when. The
+full edition his launcher opens was not rebuilt: it stays on a build without this code until a second hostile review
+has passed.
+
+**Looked at** in headless Edge at 1536 x 730 and 125 %, light edition and full edition (Scenic, real maps): first
+sight, the label after saving, the waiting button, the refused and failed-save lines and their dialogs, the line put
+aside, the question and the two versions, the earlier copies, a long file name saved, failed and waiting, the confirm
+for a new scenario, a full browser storage, saved text that cannot be read, and a browser without the file functions.
+No console errors.
+
+**Size:** light edition 2,688,372 bytes (limit 3 MB; 78,373 more than before the story file). Full edition as built
+outside the project: 88 files, 203,112,656 bytes.
