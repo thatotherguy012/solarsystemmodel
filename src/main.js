@@ -25,7 +25,7 @@ import { fmtAu, fmtKm } from './ui/format.js';
 import { AU_KM } from './astro/constants.js';
 import { initStoryTools } from './ui/storyTools.js';
 import { takeMigrationReport } from './sim/migrate.js';
-import { showMoonNotice } from './ui/modals/moonNotice.js';
+import { showMoonNotice, showUnseenUpgrade } from './ui/modals/moonNotice.js';
 import { getBodyFrame, getPosition, getBody } from './sim/ephemeris.js';
 import { lonLatToDirection, directionToLonLat } from './astro/rotation.js';
 import { EDITION } from './edition.js';
@@ -197,7 +197,9 @@ if (import.meta.env.DEV || urlParams.has('test')) {
   }
 }
 
-// A scenario saved before the moons were corrected has just been brought up to date: say what changed, once.
-showMoonNotice(app, takeMigrationReport());
+// A scenario saved with older positions has just been brought up to date: say what changed. The message comes back on
+// every visit, and in every tab, until it has been closed.
+const upgraded = takeMigrationReport();
+if (upgraded) showMoonNotice(app, upgraded); else showUnseenUpgrade(app);
 
 if (firstRun) toast('Loaded the example scenario. Click any object to inspect it; press Help for controls.', 'info', 6000);

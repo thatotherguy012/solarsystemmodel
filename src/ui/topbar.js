@@ -1,7 +1,8 @@
 // Top bar (scenario name, search, + Add, Scenario ▾, Tools ▾, Simple / Full switch, Help) and the view toolbar over
 // the canvas (visibility chips, marker size, View menu with the rarely used layers, "Following: X" pill, first-run tip).
 import { store, setDetail, setLook, setToggle, effectiveToggles, setQuality, setSunlight, setVenusRadar } from '../sim/store.js';
-import { readBackup, readFirstBackup, downloadBackup } from '../sim/migrate.js';
+import { readBackup, readFirstBackup, downloadBackup, lastUpgrade } from '../sim/migrate.js';
+import { showLastUpgrade } from './modals/moonNotice.js';
 import { EDITION } from '../edition.js';
 import { nameOf } from '../sim/custom.js';
 
@@ -123,6 +124,8 @@ export function initTopbar(app) {
       if (open && old) old.hidden = readBackup() == null;
       const oldFirst = menu.querySelector('[data-act=old-copy-first]');
       if (open && oldFirst) oldFirst.hidden = readFirstBackup() == null;
+      const last = menu.querySelector('[data-act=last-upgrade]');
+      if (open && last) last.hidden = lastUpgrade() == null;
       if (open) fitMenu(menu);
     });
   }
@@ -154,6 +157,7 @@ export function initTopbar(app) {
     if (!a) return;
     closeMenus();
     if (a === 'old-copy' || a === 'old-copy-first') { const f = downloadBackup(a === 'old-copy-first'); if (f) app.toast(`Saved ${f}`, 'success', 5000); return; }
+    if (a === 'last-upgrade') { showLastUpgrade(app); return; }
     if (a === 'file-save') app.storyFile?.saveToFile();
     else if (a === 'file-open') app.storyFile?.openFile();
     else if (a === 'copies') app.storyFile?.openCopies();

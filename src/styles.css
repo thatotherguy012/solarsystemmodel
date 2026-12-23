@@ -457,6 +457,17 @@ details.advanced.flat > summary { display: none; }
 .menu-pop .menu-label { padding: 6px 12px 2px; font-size: 11px; letter-spacing: 0.4px; text-transform: uppercase; color: var(--text-3, #7f8896); }
 .menu-pop [role='menuitemradio'][aria-checked='true']::before { content: '● '; color: var(--accent); }
 .menu-pop [role='menuitemradio'][aria-checked='false']::before { content: '○ '; opacity: 0.5; }
+/* ---- the message after an upgrade (src/ui/modals/moonNotice.js): a heading for each list, which opens it */
+.moon-notice .mono { white-space: nowrap; }
+.moon-notice .folds { margin: 8px 0; }
+.moon-notice .fold { border: 1px solid var(--line); border-radius: var(--radius); margin: 4px 0; padding: 0 10px; }
+.moon-notice .fold > summary { cursor: pointer; padding: 6px 0; font-weight: 600; }
+.moon-notice .fold > summary:hover { color: var(--accent); }
+.moon-notice .fold.check { border-color: #7a5a22; }
+.moon-notice .fold.check > summary { color: var(--warn); }
+.moon-notice .fold ul { margin: 4px 0 10px; padding-left: 20px; }
+.moon-notice .fold li { margin: 4px 0; }
+
 /* ---- inspector: how far the position can be trusted on the date shown; what in the Scenic look is real and what is not */
 .pos-note { padding: 0 12px 2px; font-size: 12px; line-height: 1.4; }
 .pos-note:empty { display: none; }

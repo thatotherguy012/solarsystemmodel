@@ -44,12 +44,11 @@ test('an old save is backed up, its moon trip re-solved, and the change announce
   const dialog = page.locator('dialog.modal', { hasText: 'The moons and the small worlds have moved' });
   await expect(dialog).toBeVisible();
   const items = dialog.locator('li');
-  // (two lines: the trip, and the story event that sat on its old arrival time)
+  // (two lines: the story event that sat on the trip's old arrival time, which needs a look; and the trip)
   await expect(items).toHaveCount(2);
-  await expect(items.nth(1)).toContainText('Kestrel reaches Titan');
-  await expect(items.first()).toContainText('Kestrel');
-  await expect(items.first()).toContainText('Earth → Titan');
-  await expect(items.first()).toContainText('was 2187-03-12');
+  await expect(items.first()).toContainText('Kestrel reaches Titan');
+  await expect(items.nth(1)).toContainText('Kestrel, Earth → Titan');
+  await expect(items.nth(1)).toContainText('was 2187-03-12');
   // the kept copy is offered as a file, in plain words (the first delivery showed a storage key instead)
   await expect(dialog).not.toContainText('ssm.scenario');
   await expect(dialog).toContainText('This browser keeps the old copy for good');
@@ -167,7 +166,7 @@ test('the message lists what it changed without moving a date: coasting trips, c
   const dialog = page.locator('dialog.modal', { hasText: 'The moons and the small worlds have moved' });
   await expect(dialog).toBeVisible();
   // the coasting trip to Europa keeps its dates and is listed as such
-  await expect(dialog).toContainText('keeps its dates');
+  await expect(dialog.locator('[data-f="kept"] summary')).toHaveText('1 trip keeps its dates but takes another path');
   await expect(dialog.locator('li', { hasText: 'Hermes II' })).toContainText('Earth → Europa: still arrives');
   // the station at a resized dwarf planet is named
   await expect(dialog).toContainText('Seven dwarf planets');
@@ -175,10 +174,8 @@ test('the message lists what it changed without moving a date: coasting trips, c
   // the event that sat on Kestrel's old arrival time is named with the new arrival
   await expect(dialog.locator('li', { hasText: 'Kestrel reaches Titan' })).toContainText('Kestrel reaches Titan, 2187-03-12');
   await expect(dialog.locator('li', { hasText: 'Kestrel reaches Titan' })).toContainText('Kestrel now arrives at Titan on 2187-03-16');
-  // and the paragraph about the copy comes before the lists, not below them
-  const order = await dialog.evaluate((el) => { const t = el.textContent; return [t.indexOf('gives you your story exactly as it was'), t.indexOf('worked out again, because')]; });
-  expect(order[0]).toBeGreaterThan(0);
-  expect(order[0]).toBeLessThan(order[1]);
+  // and what needs a look comes before the rest
+  await expect(dialog.locator('.folds .fold').first()).toHaveAttribute('data-f', 'events');
 });
 
 // ------------------------------------------------------------------ the second correction: asteroids, dwarf planets, comets
@@ -251,11 +248,19 @@ test('the inspector says what a small body follows, and warns where JPL itself i
   await expect(inspector).not.toContainText('at most');
   await inspector.locator('.tab[data-tab="orbit"]').click();
   await expect(inspector).toContainText('JPL itself is certain of it to half a degree only until about 2106');
-  await expect(inspector).not.toContainText('Never more than');
+  await expect(inspector).not.toContainText('never more than');
   // where nothing is in doubt the figure stands, and it is the one of the Position line
   await show('ceres', T0);
   await expect(inspector).toContainText('within about 0.01°');
-  await expect(inspector).toContainText('Never more than 0.01° from JPL');
+  await expect(inspector).toContainText('In those years it is never more than 0.01° from JPL');
+  // outside them the tab does not promise what the line does not
+  await show('ceres', civilToJd(2350, 1, 1));
+  await expect(inspector).toContainText('usually a degree or two off');
+  await expect(inspector).toContainText('Before and after them the app keeps it on its last known orbit, which nothing checks');
+  // Halley: JPL gives no certainty, and the line says so itself
+  await show('halley', T0);
+  await expect(inspector).toContainText('Position uncertain');
+  await expect(inspector.locator('[data-f="position"]')).toContainText('JPL gives no figure for how certain that orbit is');
   expect(problems).toEqual([]);
 });
 
@@ -277,13 +282,13 @@ test('a story from the last build: the departure that moved, the events near a m
   const dialog = upgradeMessage(page);
   await expect(dialog).toBeVisible();
   // 29 minutes at Ceres stay 29 minutes, and the departure is listed beside the arrivals
-  await expect(dialog.locator('li', { hasText: 'Quickturn, leaving Ceres' })).toContainText('now departs 2187-03-10 23:10 UTC (was 2187-03-10 17:15 UTC, 5.91 h later). It stops there for 29 min');
-  await expect(dialog.locator('[data-f="departures"]')).toHaveText(/^No other departure was moved, so/);
+  await expect(dialog.locator('li', { hasText: 'Quickturn, leaving Ceres' })).toContainText('now departs 2187-03-10 23:10 UTC (was 2187-03-10 17:15 UTC, 5 h 55 min later). It stops there for 29 min');
+  await expect(dialog.locator('[data-f="departures-note"]')).toHaveText(/^No other departure was moved, so/);
   const stop = (await objectByName(page, 'Quickturn')).motion.stops[1];
   expect(Math.abs((stop.departJd - stop.arriveJd) * 1440 - 28.8)).toBeLessThan(0.01);
   // the strike, six hours after the old landing, is four minutes after the new one: said, and the advice stays
-  await expect(dialog.locator('li', { hasText: 'Strike begins six hours after Ilya lands' })).toContainText('Ceres Runner now arrives at Ceres on 2187-03-10 22:41 UTC, 5.91 h later. The event was 5.98 h after it and is now 4 min after it.');
-  await expect(dialog.locator('[data-f="events-advice"]')).toContainText('check its date');
+  await expect(dialog.locator('li', { hasText: 'Strike begins six hours after Ilya lands' })).toContainText('Strike begins six hours after Ilya lands, 2187-03-10 22:46 UTC.Ceres Runner now arrives at Ceres on 2187-03-10 22:41 UTC, 5 h 55 min later. The event was 6 h after it and is now 5 min after it.');
+  await expect(dialog.locator('[data-f="events-advice"]')).toContainText('belongs to a date listed here, check it');
   // two seconds are not worth a line
   await expect(dialog.locator('li', { hasText: 'Near Now' })).toHaveCount(0);
   await expect(dialog.locator('[data-f="small"]')).toHaveText('1 other trip moved by less than a minute.');
@@ -292,8 +297,8 @@ test('a story from the last build: the departure that moved, the events near a m
   await expect(dialog).not.toContainText('it can be imported again');
   const list = await download(page, dialog.locator('[data-a="list"]'));
   expect(list.name).toBe('the-long-fall-book-2-belt-draft-old-and-new-dates.txt');
-  expect(list.text).toContain('Ceres Runner, Earth → Ceres: now arrives 2187-03-10 22:41 UTC (was 2187-03-10 16:46 UTC, 5.91 h later).');
-  expect(list.text).toContain('Quickturn, leaving Ceres: now departs 2187-03-10 23:10 UTC (was 2187-03-10 17:15 UTC, 5.91 h later).');
+  expect(list.text).toContain('Ceres Runner, Earth → Ceres: now arrives 2187-03-10 22:41 UTC (was 2187-03-10 16:46 UTC, 5 h 55 min later).');
+  expect(list.text).toContain('Quickturn, leaving Ceres: now departs 2187-03-10 23:10 UTC (was 2187-03-10 17:15 UTC, 5 h 55 min later).');
   expect(list.text).toContain('Near Now, Earth → Vesta');
 });
 
@@ -303,7 +308,7 @@ test('a later upgrade names what it changed, every time, and says truly which co
   await openApp(page, appUrl);
   const dialog = upgradeMessage(page);
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('li', { hasText: 'Second Thoughts' })).toContainText('million km from where it was recorded');
+  await expect(dialog.locator('li', { hasText: 'Second Thoughts' })).toContainText('Second Thoughts cut its engines on 2187-06-04 00:00 UTC, on the way to Ceres Runner. The place where it happened is now about 2.86 million km away');
   await expect(dialog.locator('li', { hasText: 'Slow Ceres' })).toContainText('still arrives 2188-04-01');
   // the trips that were right already are not listed, and the long explanation is not told twice
   await expect(dialog).not.toContainText('Ceres Runner, Earth');
@@ -356,4 +361,117 @@ test('"Download the old copy" hands over whatever text the caller gives, to the 
   // with a file name of the caller's own
   await show({ ...report, original: { ...report.original, fileName: 'Book 2 before.solarsystem.json' } });
   expect((await download(page, dialog.locator('[data-a="copy"]'))).name).toBe('Book 2 before.solarsystem.json');
+});
+
+// ------------------------------------------------------------------ defects found by the third hostile review
+
+/** Stories as older builds left them after upgrading them, with the texts those builds kept. */
+const UPGRADED = JSON.parse(readFileSync(new URL('../fixtures/upgraded-stories.json', import.meta.url), 'utf8'));
+const storage = (page, key) => page.evaluate((k) => localStorage.getItem(k), key);
+const menuItem = async (page, act) => { await page.locator('#scenario-menu-btn').click(); return page.locator(`#scenario-menu [data-act="${act}"]`); };
+const lengthOf = async (page, name, i) => { const s = (await objectByName(page, name)).motion.stops[i]; return (s.departJd - s.arriveJd) * 1440; };
+
+for (const [build, key] of [['the last delivered build', 'straight'], ['the first build with a story file', 'storyFile'], ['two builds after each other', 'chain']]) {
+  test(`a story upgraded by ${build}: the stops it squeezed to nothing are put right, once, and it says so`, async ({ page, appUrl }) => {
+    const { now, first, latest } = UPGRADED[key];
+    await seed(page, { 'ssm.scenario.v1': now, 'ssm.scenario.v1.before-scenic': first, ...(latest ? { 'ssm.scenario.v1.before-scenic.latest': latest } : {}), 'ssm.ui.moonNoticeShown': '1', 'ssm.ui.smallBodyNoticeShown': '1' });
+    await openApp(page, appUrl);
+    const dialog = page.locator('dialog.modal', { hasText: '3 stops in your story have been put right' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('An earlier version of this tool had shortened 3 stops in this story to nothing');
+    await expect(dialog).toContainText('It told you that no departure had moved, and that was wrong.');
+    await expect(dialog.locator('li', { hasText: 'Quickturn stops at Ceres for 29 min again' })).toBeVisible();
+    // the complete list, from the dates before the correction to the dates now
+    await expect(dialog.locator('[data-f="arrivals"] summary')).toHaveText('17 trips arrive at another time');
+    await expect(dialog.locator('[data-f="arrivals"] li', { hasText: 'Quickturn, Ceres → Mars' })).toContainText('now arrives 2187-03-21 21:16 UTC (was 2187-03-21 09:53 UTC, 11 h 23 min later)');
+    await expect(dialog.locator('[data-f="arrivals"] li', { hasText: 'Shuttle Twice' })).toHaveCount(4);
+    // both texts are on offer: the one with the old dates, and the story as it was a moment ago, to the last character
+    expect((await download(page, dialog.locator('[data-a="copy"]'))).text).toBe(latest ?? first);
+    expect((await download(page, dialog.locator('[data-a="now"]'))).text).toBe(now);
+    await dialog.locator('[data-a="ok"]').click();
+    for (const [name, i, min] of [['Quickturn', 1, 28.8], ['Shuttle Twice', 2, 14.4], ['Dock Boat', 1, 43.2]]) expect(Math.abs((await lengthOf(page, name, i)) - min)).toBeLessThan(0.01);
+    const saved = JSON.parse(await storage(page, 'ssm.scenario.v1'));
+    expect([saved.version, saved.ephemeris]).toEqual([1, 3]);
+    expect(await storage(page, 'ssm.scenario.v1.before-scenic')).toBe(first);
+    await reloadApp(page, 4000);
+    await expect(page.locator('dialog.modal')).toHaveCount(0);
+    expect(JSON.parse(await storage(page, 'ssm.scenario.v1')).objects).toEqual(saved.objects);
+  });
+}
+
+test('a squeezed stop the user has changed himself since is left alone, and named', async ({ page, appUrl }) => {
+  const doc = JSON.parse(UPGRADED.straight.now), s = doc.objects.find((o) => o.name === 'Quickturn').motion.stops[1];
+  s.departJd = s.arriveJd + 2 / 24;
+  await seed(page, { 'ssm.scenario.v1': JSON.stringify(doc), 'ssm.scenario.v1.before-scenic': UPGRADED.straight.first, 'ssm.ui.smallBodyNoticeShown': '1' });
+  await openApp(page, appUrl);
+  const dialog = page.locator('dialog.modal', { hasText: '2 stops in your story have been put right' });
+  await expect(dialog).toContainText('because you have changed this stop yourself');
+  await expect(dialog).toContainText('Quickturn at Ceres: it stops for 2 h now, and stopped for 29 min at first.');
+  expect(Math.abs((await lengthOf(page, 'Quickturn', 1)) - 120)).toBeLessThan(0.01);
+});
+
+test('the message is seen when it is closed, not when it is shown: it comes back after a reload and in a second tab', async ({ page, appUrl }) => {
+  await seed(page, { 'ssm.scenario.v1': STORIES.small });
+  await openApp(page, appUrl);
+  await expect(upgradeMessage(page)).toBeVisible();
+  await reloadApp(page, 4000);
+  await expect(upgradeMessage(page)).toBeVisible();
+  await expect(upgradeMessage(page).locator('[data-f="arrivals"] summary')).toHaveText('8 trips arrive at another time');
+  await expect(upgradeMessage(page)).toContainText('88 million km'); // (the first message still, with its explanation)
+  // the old copy is still the right one
+  expect((await download(page, upgradeMessage(page).locator('[data-a="copy"]'))).text).toBe(STORIES.small);
+  const second = await page.context().newPage();
+  await second.goto(page.url());
+  await expect(upgradeMessage(second)).toBeVisible({ timeout: 30_000 });
+  await second.close();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.modal')).toHaveCount(0);
+  await reloadApp(page, 4000);
+  await expect(page.locator('dialog.modal')).toHaveCount(0);
+});
+
+test('afterwards the list is in the Scenario menu, with "Save this list"', async ({ page, appUrl }) => {
+  await openApp(page, appUrl);
+  await expect(await menuItem(page, 'last-upgrade')).toBeHidden(); // nothing has been upgraded here
+  await page.evaluate((text) => { localStorage.clear(); localStorage.setItem('ssm.scenario.v1', text); }, STORIES.small);
+  await reloadApp(page, 4000);
+  await upgradeMessage(page).locator('[data-a="ok"]').click();
+  await (await menuItem(page, 'last-upgrade')).click();
+  const dialog = page.locator('dialog.modal', { hasText: 'What the last upgrade changed' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('The Long Fall');
+  await expect(dialog.locator('[data-f="arrivals"] summary')).toHaveText('8 trips arrive at another time');
+  const list = await download(page, dialog.locator('[data-a="list"]'));
+  expect(list.text).toContain('Quickturn, leaving Ceres: now departs 2187-03-10 23:10 UTC');
+  await page.keyboard.press('Escape');
+  await reloadApp(page, 4000);
+  await expect(await menuItem(page, 'last-upgrade')).toBeVisible();
+});
+
+test('a ship that now disappears before it arrives is named, and its "Exists until" is not moved', async ({ page, appUrl }) => {
+  await seed(page, { 'ssm.scenario.v1': UPGRADED.tangle.first });
+  await openApp(page, appUrl);
+  const row = upgradeMessage(page).locator('[data-f="exists"] li');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Short Lived, “Exists until” 2187-03-10 17:30 UTC.');
+  await expect(row).toContainText('So it disappears before it arrives: give it a later date');
+  const until = JSON.parse(UPGRADED.tangle.first).objects.find((o) => o.name === 'Short Lived').existsUntilJd;
+  expect((await objectByName(page, 'Short Lived')).existsUntilJd).toBe(until);
+});
+
+test('the first screen says how much is affected; the lists open on demand, and no date breaks across lines', async ({ page, appUrl }) => {
+  await page.setViewportSize({ width: 1536, height: 730 }); // the owner's window
+  await seed(page, { 'ssm.scenario.v1': UPGRADED.straight.first });
+  await openApp(page, appUrl);
+  const dialog = upgradeMessage(page);
+  await expect(dialog.locator('.folds summary')).toHaveText(['5 story events to check', '17 trips arrive at another time', '3 departures moved', '4 stops are noticeably longer or shorter', '1 engine cut or course change now happens somewhere else', '3 trips keep their dates but take another path']);
+  const [seen, all] = await dialog.locator('.modal-body').evaluate((e) => [e.clientHeight, e.scrollHeight]);
+  expect(all, 'the whole message, with the lists closed, is little more than one screen').toBeLessThan(seen * 1.3);
+  const arrivals = dialog.locator('[data-f="arrivals"]');
+  await expect(arrivals.locator('li').first()).toBeHidden();
+  await arrivals.locator('summary').click();
+  await expect(arrivals.locator('li').first()).toBeVisible();
+  await dialog.locator('[data-f="events"] summary').click();
+  const broken = await dialog.locator('.mono').evaluateAll((l) => l.filter((e) => e.getClientRects().length > 1).map((e) => e.textContent));
+  expect(broken).toEqual([]);
 });
