@@ -2,7 +2,9 @@
 //
 // A STEP is one change to the story as the user made it: the story before and the story after. "The story" is the
 // objects, the events and the scenario's name, and nothing else: the clock, the camera, the selection, the look and
-// the layers are ways of looking and are never undone.
+// the layers are ways of looking, and undo does not step through them. One thing follows from a step all the same:
+// when a step takes the selected, followed or measured object away, the opposite step, bringing it back, selects,
+// follows and measures it again (see "what a step takes from the view" below). The camera's own place is never kept.
 //
 // What a step holds is the store's own arrays, by reference. The store never changes an object or a list in place (it
 // makes a new one), so a step costs almost nothing and gives back exactly what was there, including any field of an
@@ -12,8 +14,8 @@
 // code that made it gave it a name (see createHistory's subscription). Undoing and redoing go through the store too,
 // so they are saved, and written to the story file, by the normal path.
 //
-// This module knows nothing of the store's shape beyond those three keys and `hiddenIds`; src/sim/store.js creates
-// the one history of the app.
+// This module knows nothing of the store's shape beyond those three keys, `hiddenIds` and the names of the view's
+// keys it is given (`viewKeys`); src/sim/store.js creates the one history of the app.
 
 const STORY_KEYS = ['objects', 'events', 'scenarioName'];
 
@@ -53,7 +55,7 @@ export function describeChange(before, after) {
  * @param {{limit?:number, cleanUp?:(()=>void)|null}} [opts] limit: steps kept (the oldest go first); cleanUp: called
  *   after an undo or a redo has been put into the store, to drop a selection or a followed object that is no longer there
  */
-export function createHistory(store, { limit = 100, cleanUp = null } = {}) {
+export function createHistory(store, { limit = 100, cleanUp = null, viewKeys = [], viewPatch = (p) => p } = {}) {
   /** @type {Object[]} */
   let undone = [], done = [];
   let last = snap(store.get());
@@ -63,6 +65,25 @@ export function createHistory(store, { limit = 100, cleanUp = null } = {}) {
   let seq = 0;
   /** how many times the history has been forgotten because the story was replaced */
   let clears = 0;
+  // ---- what a step takes from the view, and gives back
+  //
+  // The selection, the followed object and the measuring line are not part of the story, and undo does not step
+  // through them. But a step can take them away: deleting the ship that is followed, or undoing the adding of the ship
+  // that is selected. When the opposite step brings that object back, it is selected, followed and measured to again,
+  // if the view is still as the first step left it (he has not chosen something else since).
+  const viewOf = () => { const s = store.get(), v = {}; for (const k of viewKeys) v[k] = s[k]; return v; };
+  const same = (a, b) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const lostBetween = (before, after) => {
+    const keys = viewKeys.filter((k) => !same(before[k], after[k]));
+    return keys.length ? { keys, before, after } : null;
+  };
+  function giveBack(lost) {
+    if (!lost) return;
+    const s = store.get(), patch = {};
+    for (const k of lost.keys) if (same(s[k], lost.after[k])) patch[k] = lost.before[k];
+    if (Object.keys(patch).length) store.set(viewPatch(patch));
+  }
+
   const listeners = new Set();
   const emit = () => { for (const fn of listeners) { try { fn(); } catch { /* a listener must never stop a change */ } } };
 
@@ -72,6 +93,7 @@ export function createHistory(store, { limit = 100, cleanUp = null } = {}) {
     if (st.merge && top && top.merge === st.merge) {
       // more of the same (typing in the notes box): one step, from before the first key to after the last
       top.after = st.after;
+      if (st.relabel) top.label = st.label;
       if (st.unhid?.length) top.unhid = [...(top.unhid ?? []), ...st.unhid];
       undone = [];
       // typed and then taken back in the box itself (the browser's own undo): nothing is left of the step
@@ -99,6 +121,7 @@ export function createHistory(store, { limit = 100, cleanUp = null } = {}) {
   /** Put one side of a step into the store. */
   function put(target, st, undoing) {
     applying = true;
+    const view0 = viewOf();
     try {
       const patch = { objects: target.objects, events: target.events, scenarioName: target.scenarioName };
       if (st.unhid?.length) {
@@ -109,7 +132,11 @@ export function createHistory(store, { limit = 100, cleanUp = null } = {}) {
       }
       store.set(patch);
       last = snap(store.get());
+      giveBack(undoing ? st.lostDoing : st.lostUndoing);
       cleanUp?.();
+      // (what this undo or redo took from the view in its turn: given back when the step goes the other way)
+      const lost = lostBetween(view0, viewOf());
+      if (undoing) st.lostUndoing = lost; else st.lostDoing = lost;
     } finally {
       applying = false;
     }
@@ -120,13 +147,14 @@ export function createHistory(store, { limit = 100, cleanUp = null } = {}) {
      * Make one change to the story as one named step. Every write to the store inside `fn` belongs to it.
      * @param {string} label what the step does, as it reads after "Undo: " ("delete Olympus Base")
      * @param {() => void} fn makes the change, through the store
-     * @param {{merge?:string|null}} [opts] merge: steps with the same key that follow one another become one step
+     * @param {{merge?:string|null, relabel?:boolean}} [opts] merge: steps with the same key that follow one another
+     *   become one step; relabel: that one step then takes this label (making an event and giving it its title)
      * @returns {number|null} the step's id (see isLatest, has), or null when nothing changed
      */
-    step(label, fn, { merge = null } = {}) {
+    step(label, fn, { merge = null, relabel = false } = {}) {
       if (open || applying) { fn(); return null; } // part of the step in hand
       const s0 = store.get();
-      open = { label, merge, before: snap(s0), hidden: s0.hiddenIds };
+      open = { label, merge, relabel, before: snap(s0), hidden: s0.hiddenIds, view: viewOf() };
       let rec = null;
       try {
         fn();
@@ -137,7 +165,7 @@ export function createHistory(store, { limit = 100, cleanUp = null } = {}) {
         last = snap(s);
         const gone = new Set((o.hidden ?? []).filter((id) => !(s.hiddenIds ?? []).includes(id)));
         const unhid = (o.hidden ?? []).map((id, at) => ({ id, at })).filter((u) => gone.has(u.id));
-        rec = record({ label: o.label, merge: o.merge, before: o.before, after: last, unhid });
+        rec = record({ label: o.label, merge: o.merge, relabel: o.relabel, before: o.before, after: last, unhid, lostDoing: lostBetween(o.view, viewOf()) });
       }
       return rec ? rec.id : null;
     },
@@ -168,6 +196,9 @@ export function createHistory(store, { limit = 100, cleanUp = null } = {}) {
     redoLabel: () => (undone.length ? undone[undone.length - 1].label : null),
     /** Is the step with this id the one Undo would undo? */
     isLatest: (id) => id != null && done.length > 0 && done[done.length - 1].id === id,
+    /** The id of the step Undo would undo, and of the step Redo would redo (null: none). */
+    undoId: () => (done.length ? done[done.length - 1].id : null),
+    redoId: () => (undone.length ? undone[undone.length - 1].id : null),
     /** Is the step with this id still there to be undone (not undone already, not forgotten)? */
     has: (id) => id != null && done.some((st) => st.id === id),
     /** The story before the step with this id, or null: { objects, events, scenarioName }. */

@@ -1,5 +1,5 @@
 // Tiny observable application state. The single source of mutable app state (DESIGN.md §10).
-import { createContext } from './custom.js';
+import { createContext, isSetAside, referencedIds } from './custom.js';
 import { createHistory } from './history.js';
 import { withoutObject } from './dependants.js';
 import { hasBody } from './ephemeris.js';
@@ -128,6 +128,8 @@ export const store = createStore({
   rate: 86400,
   stepDays: 1,
   focus: 'sun',
+  /** counts the changes of `focus` that nobody asked for (see quietly): the camera then stays where it is */
+  focusQuiet: 0,
   selection: null,
   toggles: { ...DEFAULT_TOGGLES },
   markerPx: 4,
@@ -156,6 +158,14 @@ export const store = createStore({
 });
 
 /**
+ * A change of the followed object that the user did not ask for: the thing he was following has gone (deleted, or
+ * taken away by an undo), or an undo has brought it back. The view must not jump. The renderer sees the counter
+ * change with the focus: it leaves the camera exactly where it is when the old focus is gone, and glides to a focus
+ * that has come back without changing the zoom (src/scene/renderer.js). Before, the camera flew to the Sun, 3.5 AU out.
+ */
+export const quietly = (patch) => ('focus' in patch ? { ...patch, focusQuiet: (store.get().focusQuiet ?? 0) + 1 } : patch);
+
+/**
  * Let go of what points at an object that is no longer in the story: the selection, the followed object, the
  * measuring line. (After an undo or a redo; deleting does the same for the object it deletes.)
  */
@@ -167,14 +177,18 @@ export function dropStaleReferences() {
   if (s.multiSelection.some((id) => !there(id))) patch.multiSelection = s.multiSelection.filter(there);
   if (s.focus !== 'sun' && !there(s.focus)) patch.focus = 'sun';
   if (s.measure && ((s.measure.a && !there(s.measure.a)) || (s.measure.b && !there(s.measure.b)))) { patch.measure = null; patch.measureArmed = false; }
-  if (Object.keys(patch).length) store.set(patch);
+  if (Object.keys(patch).length) store.set(quietly(patch));
 }
 
 /**
  * Undo and redo for the story (src/sim/history.js): the one history of the app. Every change of the objects, the
  * events or the scenario's name that goes through the store is a step in it, named by the action that made it.
  */
-export const history = createHistory(store, { limit: 100, cleanUp: dropStaleReferences });
+export const history = createHistory(store, {
+  limit: 100, cleanUp: dropStaleReferences,
+  // what a step may take from the view and its opposite gives back (see history.js): never the camera's place itself
+  viewKeys: ['selection', 'multiSelection', 'focus', 'measure'], viewPatch: (p) => quietly(p),
+});
 
 /**
  * Start viewing from a place ("View from here"). The Scenic look is used while it lasts, whatever look was on.
@@ -326,21 +340,45 @@ export function newId() {
   return 'id-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
 }
 
-/** Select an object and centre the camera on it (the single click behaviour). */
+/**
+ * Select an object and centre the camera on it (the single click behaviour). An object that is set aside has no
+ * place to centre on: it is selected, so that its reason can be read, and the camera stays where it is. (It used to
+ * be sent to the middle of the Sun.)
+ */
 export function selectAndFocus(id) {
   if (!id) return;
+  if (isSetAside(id, store.get().ctx)) { store.set({ selection: id, multiSelection: [] }); return; }
   store.set({ selection: id, focus: id, multiSelection: [] });
+}
+
+/**
+ * Stop following, and stop measuring from or to, an object that is set aside: it has no place. The camera goes back
+ * to following the Sun from where it is (it does not move). Called whenever what is set aside may have changed.
+ */
+export function letGoOfSetAside() {
+  const s = store.get();
+  const patch = {};
+  if (s.focus !== 'sun' && isSetAside(s.focus, s.ctx)) patch.focus = 'sun';
+  if (s.measure && (isSetAside(s.measure.a, s.ctx) || isSetAside(s.measure.b, s.ctx))) { patch.measure = null; patch.measureArmed = false; }
+  if (Object.keys(patch).length) store.set(quietly(patch));
 }
 
 // Each of these is one step of the history, and returns that step's id (null when nothing changed). The label is
 // what the step does, as it reads after "Undo: ".
+
+/** Are two records the same but for one field? */
+const sameBut = (a, b, key) => JSON.stringify({ ...a, [key]: null }) === JSON.stringify({ ...b, [key]: null });
 
 /** Insert or replace a custom object. */
 export function upsertObject(obj) {
   const list = store.get().objects;
   const i = list.findIndex((o) => o.id === obj.id);
   const next = i >= 0 ? list.map((o) => (o.id === obj.id ? obj : o)) : [...list, obj];
-  return history.step(i >= 0 ? `edit ${obj.name}` : `add ${obj.name}`, () => store.set({ objects: next }));
+  // (a step that renames says both names: after undoing it, "edit <the new name>" named something no longer there)
+  const was = i >= 0 ? list[i].name : null;
+  const label = i < 0 ? `add ${obj.name}` : was === obj.name ? `edit ${obj.name}`
+    : sameBut(list[i], obj, 'name') ? `rename ${was} to ${obj.name}` : `edit ${was} (renamed ${obj.name})`;
+  return history.step(label, () => store.set({ objects: next }));
 }
 
 /**
@@ -357,8 +395,13 @@ export function patchObject(id, patch, { label = null, merge = null } = {}) {
 
 /** Give several objects a new motion (a course) as one step. `changes`: [{ id, motion }]. */
 export function setMotions(changes, label) {
-  const byId = new Map(changes.map((c) => [c.id, c.motion]));
   const list = store.get().objects;
+  // Nothing is ever written that refers to something not in the story: such a course is left out, whoever hands it
+  // in. (A course kept from before, put back after the station it started from had been deleted, once did this.)
+  const there = new Set(list.map((o) => o.id));
+  const sound = changes.filter((c) => referencedIds({ motion: c.motion }).every((id) => id == null || id === '' || hasBody(id) || there.has(id)));
+  if (!sound.length) return null;
+  const byId = new Map(sound.map((c) => [c.id, c.motion]));
   return history.step(label, () => store.set({ objects: list.map((o) => (byId.has(o.id) ? { ...o, motion: byId.get(o.id) } : o)) }));
 }
 
@@ -371,23 +414,30 @@ export function deleteObject(id) {
   const s = store.get();
   const o = s.ctx.byId.get(id);
   if (!o) return null;
-  const patch = { objects: withoutObject(id, s.objects, s.ctx, s.jd).objects };
+  const patch = { objects: withoutObject(id, s.objects, s.ctx).objects };
   if (s.selection === id) patch.selection = null;
   if (s.multiSelection.includes(id)) patch.multiSelection = s.multiSelection.filter((x) => x !== id);
-  if (s.focus === id) patch.focus = 'sun';
+  if (s.focus === id) patch.focus = 'sun'; // (from where the camera is: see quietly)
   if (s.measure && (s.measure.a === id || s.measure.b === id)) patch.measure = null;
   if (s.hiddenIds.includes(id)) patch.hiddenIds = s.hiddenIds.filter((x) => x !== id);
-  return history.step(`delete ${o.name}`, () => store.set(patch));
+  return history.step(`delete ${o.name}`, () => store.set(quietly(patch)));
 }
 
-/** Insert or replace a story event (kept sorted by date). */
-export function upsertEvent(ev) {
+/**
+ * Insert or replace a story event (kept sorted by date).
+ * @param {{making?:boolean}} [how] making: this is the making of a new event, or the first saving of the one just
+ *   made: the two are one step, named after the event as it was saved ("add event “Landing”")
+ */
+export function upsertEvent(ev, { making = false } = {}) {
   const all = store.get().events;
-  const had = all.some((e) => e.id === ev.id);
+  const old = all.find((e) => e.id === ev.id);
   const list = all.filter((e) => e.id !== ev.id);
   list.push(ev);
   list.sort((a, b) => a.jd - b.jd);
-  return history.step(`${had ? 'edit' : 'add'} event “${ev.title}”`, () => store.set({ events: list }));
+  const label = making || !old ? `add event “${ev.title}”`
+    : old.title === ev.title ? `edit event “${ev.title}”`
+      : sameBut(old, ev, 'title') ? `rename event “${old.title}” to “${ev.title}”` : `edit event “${old.title}” (renamed “${ev.title}”)`;
+  return history.step(label, () => store.set({ events: list }), making ? { merge: `event-made:${ev.id}`, relabel: true } : {});
 }
 
 export function deleteEvent(id) {

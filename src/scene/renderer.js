@@ -8,7 +8,7 @@ import { tick } from '../sim/clock.js';
 import { getBody, hasBody, getBodyFrame } from '../sim/ephemeris.js';
 import { bodyRadiiKm } from '../astro/rotation.js';
 import { createBeThere } from './beThere.js';
-import { positionOf, routePhase, existsAt, routeAnchor } from '../sim/custom.js';
+import { positionOf, routePhase, existsAt, routeAnchor, isSetAside } from '../sim/custom.js';
 import { surfacePoint } from '../sim/observer.js';
 import { createBodies, largestMoonOrbitAu } from './bodies.js';
 import { createScenic } from './scenic/index.js';
@@ -171,6 +171,8 @@ export function createRenderer(container, opts) {
   function worldPos(id, jd, ctx) {
     return positionOf(id, jd, ctx) ?? [0, 0, 0];
   }
+  /** Where something is, or null when it has no place: it is gone from the story, or set aside. */
+  const placeOf = (id, jd, ctx) => (isSetAside(id, ctx) ? null : positionOf(id, jd, ctx));
 
   /** Distance from the camera to the orbit target (the zoom level). */
   const camDistance = () => camera.position.distanceTo(controls.target);
@@ -200,6 +202,24 @@ export function createRenderer(container, opts) {
     };
     displayedFocus = toId;
     if (id && s.focus !== id) store.set({ focus: id });
+  }
+
+  /**
+   * The followed object changed without anyone asking to go anywhere (src/sim/store.js, quietly): the thing that was
+   * followed has gone (deleted, set aside, or taken away by an undo), or an undo has brought it back. The view must
+   * not jump. When the old focus is gone the camera stays exactly where it is: the new focus is followed from there
+   * (the offset between the two becomes the pan offset). When the new focus is something that has come back, the
+   * view glides to it at the distance and from the side the camera already has; if it is looking there already,
+   * nothing moves.
+   */
+  function quietFocus(s) {
+    if (placeOf(displayedFocus, s.jd, s.ctx) != null) { moveCamera({ id: s.focus }); return; }
+    const to = worldPos(s.focus, s.jd, s.ctx);
+    const shift = new THREE.Vector3(lastF[0] - to[0], lastF[1] - to[1], lastF[2] - to[2]);
+    if (Number.isFinite(shift.lengthSq())) { controls.target.add(shift); camera.position.add(shift); }
+    transition = null;
+    displayedFocus = s.focus;
+    lastF = to.slice();
   }
 
   const tmpV = new THREE.Vector3();
@@ -243,7 +263,8 @@ export function createRenderer(container, opts) {
     // "View from here" has begun while a place was still being asked for: the question is over
     if (s.beThere && globePick) finishGlobePick(null);
     if (changed.includes('focus') && s.focus !== displayedFocus && !s.beThere) {
-      moveCamera({ id: s.focus, distance: focusDistanceFor(s.focus, s.jd, s.ctx, 0, s.look), dir: arrivalDir(s.focus, s) });
+      if (changed.includes('focusQuiet')) quietFocus(s);
+      else moveCamera({ id: s.focus, distance: focusDistanceFor(s.focus, s.jd, s.ctx, 0, s.look), dir: arrivalDir(s.focus, s) });
     }
     if (changed.includes('objects') || changed.includes('ctx')) custom.sync(s.objects, s.ctx);
     if (changed.includes('command')) setCursor();
@@ -268,7 +289,8 @@ export function createRenderer(container, opts) {
       case 'outer': moveCamera({ id: 'sun', distance: 45, dir: dirFor(35, cur), recentre: true }); break;
       case 'kuiper': moveCamera({ id: 'sun', distance: 110, dir: dirFor(35, cur), recentre: true }); break;
       case 'frame': {
-        const id = s.selection ?? s.focus;
+        // (a selected object that is set aside has no place to go to: the followed one is framed instead)
+        const id = s.selection && placeOf(s.selection, s.jd, s.ctx) != null ? s.selection : s.focus;
         moveCamera({ id, distance: focusDistanceFor(id, s.jd, s.ctx, 0, s.look), dir: arrivalDir(id, s), recentre: true });
         break;
       }
@@ -581,7 +603,12 @@ export function createRenderer(container, opts) {
     // radius, and the camera stopped inside it)
     const tri = fb ? (fb.semiAxesKm ?? bodyRadiiKm(displayedFocus)) : null;
     const longR = tri && tri[0] > 0 ? Math.max(tri[0], tri[1], tri[2]) / AU_KM : fbR;
-    controls.minDistance = fb ? Math.max(longR * 1.15, fbR * (fb.radiusKm < 200 ? 1.6 : 1.15), 1e-10) : 2e-7;
+    const outside = fb ? Math.max(longR * 1.15, fbR * (fb.radiusKm < 200 ? 1.6 : 1.15), 1e-10) : 2e-7;
+    // (That limit keeps the camera out of the world it turns about. When the view has been moved well away from the
+    // followed world, it turns about a point in space and the limit has nothing to keep it out of: the camera stays
+    // where it was after the thing it followed was deleted, 9,000 km from that spot, and is not pushed out to the
+    // Sun's radius from it.)
+    controls.minDistance = fb && controls.target.length() > 4 * outside ? 2e-7 : outside;
     const near = fb && fbR * 0.1 < 1e-7 ? Math.max(fbR * 0.1, 1e-11) : 1e-7;
     if (!there.active && camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
     // drag inertia and wheel zoom are applied here; true while the camera is still moving
@@ -628,7 +655,7 @@ export function createRenderer(container, opts) {
     } else if (transition) {
       const u = transition.dur > 0 ? (now - transition.t0) / (transition.dur * 1000) : 1;
       const e = easeOut(u);
-      const to = worldPos(transition.toId, jd, ctx);
+      const to = placeOf(transition.toId, jd, ctx) ?? lastF;
       F = [0, 1, 2].map((k) => transition.fromPos[k] + (to[k] - transition.fromPos[k]) * e);
       const d = Math.exp(Math.log(transition.d0) + (Math.log(transition.d1) - Math.log(transition.d0)) * e);
       const dir = transition.dir0.clone().lerp(transition.dir1, e).normalize();
@@ -636,7 +663,9 @@ export function createRenderer(container, opts) {
       camera.position.copy(controls.target).add(dir.multiplyScalar(d));
       if (u >= 1) { transition = null; store.set({ cameraDistance: d }); }
     } else {
-      F = worldPos(displayedFocus, jd, ctx);
+      // (something followed that has no place just now, set aside or gone, is not at the centre of the Sun: the
+      // view stays where it was)
+      F = placeOf(displayedFocus, jd, ctx) ?? lastF;
     }
     if (!obs && !transition) {
       // The camera never goes inside a world. For a followed natural body the controls' nearest distance does that;
