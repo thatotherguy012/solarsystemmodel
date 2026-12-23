@@ -1580,5 +1580,5 @@ aside, the question and the two versions, the earlier copies, a long file name s
 for a new scenario, a full browser storage, saved text that cannot be read, and a browser without the file functions.
 No console errors.
 
-**Size:** light edition 2,688,372 bytes (limit 3 MB; 78,373 more than before the story file). Full edition as built
+**Size:** light edition 2,688,372 bytes (limit 3 MB; 24,709 more than at the commit these fixes started from, 78,373 more than before the story file and the upgrade message were added). Full edition as built
 outside the project: 88 files, 203,112,656 bytes.
