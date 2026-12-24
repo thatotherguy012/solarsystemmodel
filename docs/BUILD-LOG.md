@@ -2190,3 +2190,273 @@ pull (see "A ship caught by a world" above). Treating the planet as its departur
 trips out like any other, and is what the owner would expect, but it changes the arrival of trips that the build
 before undo did solve. Decided on 2026-12-23 to leave it as it is: it needs the owner's word and its own piece of
 work, with its own measurements.
+
+## The final review of undo and safe deleting: its list, worked through (2026-12-24)
+
+The work of the two sections above was reviewed once more, from two sides (the machinery in Node, the screen in
+Edge), on the build of commit `ec4434a`. What held up, and must stay so: deleting moves nothing else (5.9 million
+comparisons of place and speed, difference 0); every trip the build before undo solved keeps its answer; nothing is
+slower; a stale step is never applied. What did not hold up was put in one list (`UNDO-FIX-LIST.md`, kept outside
+the repository): six faults that matter (A1 to A6), eight small things on the screen (B1 to B8), four in the
+machinery (C1 to C4). This section is that list worked through, in one pass. There was no further review round, so
+each fix below names the test that fails on `ec4434a` and passes now, and the reviewer's own script run again.
+
+### A1. Ships that intercept one another in a ring blocked the page for 20 seconds
+
+Four ships, each sent with T after the next: the fourth course was refused, rightly, after 20 seconds of a frozen
+page, and a story that held such a ring took 27 seconds to open (the build before undo: 0.035 s). **Cause.** A trip
+that is asked for while it is being worked out gets a provisional answer (see "the circle guard" above), and
+whatever is worked out on top of a provisional answer is marked as resting on it and was kept nowhere. Every trial
+of every solver above it therefore worked the same legs out again: four nested solvers, each with dozens of trials.
+**Now** (`src/sim/custom.js`, `legData`): an answer that rests on work still in hand is kept for as long as that work
+is in hand (`ctx.restMemo`, under the leg, the depth of provisional answers and the legs in hand; it is used again
+only while the frames it rested on are on the stack in the same state, `stillRests`), and once a circle is certain
+(`ctx.verdict`) everything above it is wound up with empty answers instead of being solved to the end.
+`tests/numeric/set-aside.test.mjs`, "A1": every ring of 2 to 12 ships, with T and with G, and 3, 5 and 7 ships
+that all chase one another, each refused and set aside within half a second (measured: 1 to 11 ms; the reviewer's `one.mjs`: 9 to 20 ms), and
+the fourth course by commands refused within half a second. In the browser (`tests/e2e/undo-final.spec.js`, "A1") a
+stored ring of four opens and says what is set aside within the limit of 8 seconds that the test sets for a page
+load (the reviewed build: 22 s in that test), and the fourth course is refused in under 3 s; the reviewer's `b1.mjs`
+and `b2.mjs` in Edge: longest block 45 to 76 ms at each course, and no block over 0.3 s on opening (20 s and 27 s).
+
+### A6. A chase was accepted, and then both ships were set aside
+
+Alder (0.05 g) passes Birch; a quarter of an hour later Birch gives chase: "Course set", then "2 objects are set
+aside". **Cause.** A course was checked with the trip worked out without gravity (`plan.apply(false)`), and saved
+with the trip worked out under gravity (`apply(true)`). At 0.05 g the two arrivals of Alder lie many minutes apart,
+so that the check saw Birch leave after Alder had arrived, and the saved story had Birch leave before. And the
+circle guard itself judged Alder's arrival by the rougher of the two. **Now:** `finalCourse` (`src/sim/commands.js`)
+checks the very motion that is saved, in the story as it will be (G, T and "Set course…" all go through it; several
+ships sent at once are each checked in the story with the earlier ones' courses in), and refuses before anything is
+saved, with the fault itself. The guard judges a torch leg's arrival at the date that is flown (`arrivalToJudge`:
+the refined one when it is known, else the stored one).
+
+**And a second cause, found only by opening the saved story in a fresh process** (the reviewer's `c3.mjs` on the
+reviewer's own saved stories; every check made in the visit that set the course passed). The background job that
+works a torch trip out under gravity looked for the gravity-free solution again, from nothing, before refining it
+(`planManeuver`), and that search begins with a guess of one day. In the visit that made the story Alder's trip was
+worked out while Birch was still docked. After a reload it is worked out with Birch's chase in the story: a day on,
+Birch is wherever the chase has taken it, and the search settled on a second "solution" 27 hours after the true one,
+at which Birch is under way. The trip that came back was not the one saved, and both ships were set aside. **Now**
+the job refines the very solution the leg itself found (`thrustSetup` hands it over as `kin`; `planManeuver` takes it
+as `start`): that one is found where a ship that is asked about while its own trip is in hand answers as if it had
+not left, which is the truth before it leaves. For a trip that involves no other ship's trip the two are the same
+search with the same answer, and the trip table (`tests/numeric/trip-table.test.mjs`, 144 trips of the build before
+undo, figure for figure) passes unchanged.
+
+`set-aside.test.mjs`, "A6": six of the reviewer's cases accepted and still sound after every trip is worked out in
+full, Birch within 20,000 km of Alder at its arrival; two stories made here and the six stories the reviewed build
+saved and then set aside (`tests/fixtures/chases-ec4434a.json`), each opened in a fresh process
+(`tests/lib/reopen-job.mjs`): nothing set aside after every trip is worked out, Alder passes Birch and Birch reaches
+Alder when the story says; a real circle refused before saving. All 640 two-ship chases of the reviewer's `c2.mjs`,
+saved and opened in a fresh process: none set aside, at once or after every trip is worked out, and the ship that was passed arrives
+at the stored minute in every one (worst difference 0.07 s); the reviewed build on the same 640 saved stories: 26 set
+aside at once, and in 25 the ship that was passed arrives at another time, by up to 3.6 days.
+
+### A3. Deleting ships that call at one another more than once swelled the story until it could not be saved
+
+Twelve ships, each calling three times at the one before, deleted oldest first: 0.43 million characters at the
+sixth delete, 11.5 million at the ninth ("NOT saved"), and the page fell over at the tenth. **Cause.** The rule for
+deleting wrote a copy of the deleted thing's whole motion into every stop that had referred to it; a ship with
+three stops at another held three copies of that one's trip, and its own trip, with those inside, went three times
+into the next.
+
+**Now a deleted thing's motion is kept once** (`src/sim/dependants.js`, `src/sim/custom.js`):
+
+- It is kept under a name (`gone:` and a figure made from the thing's id, its name and its motion), in a register
+  that lasts for the visit (`keptDefs`), and whatever referred to the thing says that name: a stop
+  `{ ref: null, kind: 'hold', was, keptId }`, an orbit `{ parent: null, parentWas, parentKeptId }`. A ship that was
+  docked at it takes the motion over, as before.
+- **What a name stands for never changes.** A kept motion that referred to the thing deleted now is written again
+  under a new name (made from the old name and the new one), and what used the old name is given the new one. The
+  new names are all settled before any motion is written, so kept motions may refer to one another in a ring, as a
+  shuttle and its mother ship do. Because names are fixed, one register serves every version of the story: the one
+  on screen, the ones undo goes back to, a file being read; nothing has to be threaded through the store or the
+  history, and undo is still "put the old list of objects back".
+- **Saved** beside the objects, in an optional table: `"kept": { "gone:…": { "was", "motion" } }`, holding exactly
+  the kept motions the objects use (`keptTable`). The format is still version 1. **Read** (`adoptKept`, called by
+  `validateScenario`): the table goes into the register, and a story of the older form, with copies written out and
+  copies inside copies, is rewritten into names (`slimMotion`); a name that already stands for something else in
+  the visit (a file changed by hand) is given another for that story. A merge that renames objects renames the kept
+  motions that refer to them (`remapKept`).
+- A kept motion is still worked out as an object of its own, by the same code, so nothing moves. One thing had to
+  follow: a trip to a kept place is named after what its target does (`obj@…`, see "Trips: the same answers"), and
+  that naming asked whether the stop carried a motion; it now asks whether it is a kept place. (Found by the
+  randomised test at once: without it a delete gave every such trip a new name, and for a moment the ship flew its
+  rougher path.)
+- An older copy of the tool does not know the table: it would set such objects aside ("something that is no longer
+  in this story"), and lose the table if it saved. Nothing can be done about that from here; the README says so.
+
+`tests/numeric/delete-rule.test.mjs`, "A3": the reviewer's twelve ships through ten deletes (largest saved text
+12,295 characters, from 9,737; slowest delete 23 ms; everything left where it was at 70 dates,
+worst difference 0 km; ten kept motions, each once; the saved story read again in a fresh process, the same; undo
+and redo to the letter); two stories as `ec4434a` saved them (`tests/fixtures/nested-copies-ec4434a.json`, with
+where that build had every object): 53,012 characters become 10,820, everything where that build had it (0 km),
+also in a fresh process; and a merge of a story into itself.
+
+### A2. After deleting the thing he followed, the next opening showed a blank screen
+
+The camera stayed where it was, as decided, and "followed the Sun" from there, with the pan as the offset. But only
+the followed object and the zoom are saved: the story was saved as "the Sun, from 9,000 km" and opened inside the
+Sun's glare (plain cream in Chart, plain white in Scenic). "Re-centre on the Sun", the button offered after such a
+delete, did the same at once. Related: the world he was looking at slid out of view as soon as time moved (N3); and
+an undo re-centred on the restored thing although he had chosen an overview or panned away since (N4).
+
+**Now:**
+
+- When the followed thing goes (deleted, or taken away by an undo), the camera follows **the world it was at or
+  round** (`hostWorldId` in `src/sim/custom.js`, `afterFollowing` in `src/sim/store.js`): the world of a base, of a
+  station in orbit, of a ship docked or parked there, through other objects and kept motions; the Sun for something
+  under way or out in space. The camera still does not move.
+- **What is saved as the zoom is the camera's distance from what it follows** (`savedDistance` in
+  `src/scene/renderer.js`), which is the zoom whenever the view is not panned. A story therefore opens with the
+  followed thing in the middle at the size it had.
+- **Re-centre** on a panned view keeps that same distance: the camera turns to the followed thing from where it is,
+  instead of carrying the zoom of a close look at a far spot to the thing itself. With a small pan the two differ by
+  a few per cent.
+- A story saved "following the Sun" from within two radii of its centre opens at the usual distance for the Sun
+  (`openingDistance`): for stories the reviewed build saved after such a delete.
+- An overview (Inner system and the others), Re-centre, "Frame" and a pan by hand count as choosing something else
+  (`viewChoice` in the store; the history notes it when a step takes the followed thing away, `viewStamp`): an undo
+  then leaves the view alone.
+- When the view is a little away from the followed world (after a base on its ground was deleted), the camera is
+  not pushed out to the world's nearest distance from that spot: it only cannot come closer.
+
+`tests/numeric/history.test.mjs`, "A2" (nine kinds of thing, and N4); in the browser, in both looks: delete, the
+camera has not moved, forty days on the view is still beside Earth, the stored story says "earth" and the camera's
+true distance, reopened it is at that distance and the picture is not one flat colour; a ship under way deleted,
+then "Re-centre on the Sun": the Sun from where the camera was; a story saved "the Sun, from 9,000 km" opens at
+3.5 AU.
+
+### A4. The form for a ship whose trip had lost a stop led him to wipe the whole trip
+
+The form said "The part to change is marked below", but the marked stop lay below the fold of a 730-pixel window,
+and what he saw was an empty "Starting location" list; choosing Mars there and pressing Save threw every stop and
+date away without a word. **Now** (`src/ui/modals/objectEditor.js`): the form opens with the marked part in view and
+the keyboard on it; something that has a trip shows "Where it is: On a trip: Earth → … → Mars" in place of the
+list, with a button "Replace the trip with a place…"; saving a place over a trip asks first ("Homebound has a
+trip: … The trip goes, with all its stops and dates."), with Cancel as the default; the red line at the top gives
+way to "With this change it can be worked out again" as soon as the form, as it stands, would be sound, and comes
+back if that is undone. A stop that is the object itself, and an object placed at itself, are now marked in words
+too (the form said "marked below" of those and marked nothing).
+
+### A5. The Undo button on a line worked while a form was open
+
+The line is shown inside the open dialog. Its button brought a deleted dock back behind an open form, which then
+saved the ship as it had read it, no longer docked; in the events list it threw away what was being typed. **Now**
+(`src/ui/historyUi.js`, `src/ui/toast.js`): the button is offered only while Ctrl+Z would be (looked at when the
+line appears and every 120 ms while it is up), and a click that still reaches it is refused by the same rule.
+
+### B and C, shortly
+
+- **B1.** In the events list Ctrl+Z is listened for on the whole page while the list is open: after a click on a bin
+  or Save the keyboard is on the page itself, and "Nothing more to undo in this list" was never said.
+- **B2.** A line goes when its change has been undone, also after it has lost its button.
+- **B3.** While an event is being edited, Ctrl+Z outside its boxes does nothing (the browser's own undo used to
+  reach into a box that did not have the keyboard); in a box it takes back the last typing there. Help says so.
+- **B4.** One wording for the place of a deleted thing (`atPlace`, `atKeptPlace`): "Parked where Gateway Station
+  was", "arrives where…", "Keeping its distance from where…", "Docked where…". Never "at where", "with where".
+- **B5.** The warning that a path goes through the Sun is worked out ahead of time, in a quiet moment after the
+  story or the date has changed (`legPassesThroughLater`, called from the inspector for the trip each ship would
+  show; never while the clock runs), so that it is there with the panel and does not push the notes box down a
+  moment later. The click itself is no slower: nothing is looked at on the click.
+- **B6.** "Undone: …" and "Redone: …" also say where: an event's date, or where the object is ("· in orbit around
+  Earth").
+- **B7.** A list of dependants too long for the window keeps its scroll bar in sight, and a line under it says "The
+  list is longer than fits here: scroll it to read all 23."
+- **B8.** The README has a paragraph on the "passes through the Sun" warning; the warning and Help also name what a
+  coasting ship can change most easily, the length of the trip.
+- **C1.** The look at a path took the ship's place at 241 even dates and found a dip only where the distance was
+  lower than at the dates either side. A 60-year coast from Venus to Neptune fell to 341,739 km from the Sun's
+  centre on day 17, between the first two dates, 91 days apart: the distance was simply greater at the second.
+  **Now** the dates are added to where the path needs them (the date nearest the Sun between a date at which the
+  ship is falling and one at which it is climbing; dates between any two at which its distance from the Sun differs
+  by more than a quarter), a dip is also found between two dates at which the distance is falling and then rising,
+  and a world is looked at every fortieth of its year wherever the path crosses its distance from the Sun. Ordinary
+  trips cost what they did (4 to 12 ms); a coast of 60 to 250 years costs 15 to 25 ms more, once, off the click.
+- **C2.** While a place is being chosen on the map for a waiting form, undo and delete wait ("Finish choosing the
+  place first (Esc cancels)"), as they already did for a place on a globe; a form whose object has gone meanwhile
+  is not opened again as a form for a new object. And **Esc** while choosing now brings the form back: the form was
+  opened while the Esc key was still being handled, and the same key press closed it at once (this is older than
+  undo).
+- **C3.** A figure that cannot be read (an orbit of size 0, a word where a number belongs, a balance point "L9")
+  sets the object aside with the reason, "Odd has a figure that cannot be read (the size of its orbit)"
+  (`figureFault`). A number written as text is still read.
+- **C4.** `tests/e2e/undo.spec.js`, "a course given with G": the test now waits for the frame in which the line is
+  drawn before it looks at it "in one go". The tool was right.
+
+Group D of the list (a pursuer's saved arrival after its target is sent elsewhere; single trips that block for
+seconds; the departure world of a ship that leaves from a parked ship) is older than undo and was not part of this
+job.
+
+### Changes to the files shared with the story-file work
+
+`src/sim/scenario.js`, four lines: the import of `adoptKept`, `keptTable`, `remapKept` from `./dependants.js`; in
+`serializeScenario`, `...keptTable(state.objects),` after `objects` (with a comment line above it); in
+`validateScenario`, `objects: adoptKept(objects, doc.kept)` where it said `objects`; in `applyScenario`'s merge,
+`motion: remapKept(remapRefs(o.motion, map), map)` where it said `motion: remapRefs(o.motion, map)`.
+`src/ui/modals/importExport.js`: nothing. None of the story-file session's own files was touched. Help: five
+passages (a path through the Sun, what undo leaves alone, the Undo button on a line, the events list, objects that
+are set aside), inside the text that `said(…)` wraps; the phrase it looks for is as it was.
+
+### Tests (copied from the runs, on the code as committed)
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0: eight scripts, all "ALL ... PASSED" |
+| `npm run test:numeric` | 426 unit tests pass, 0 fail, 92 s (417 before). New: "A1", "A6" and "C3" in `set-aside.test.mjs`, three "A3" in `delete-rule.test.mjs`, "A2" and "A2 (N4)" in `history.test.mjs`, "C1" in `passes-through.test.mjs`. The trip table (144 trips of the build before undo) and the randomised test pass unchanged in what they ask. |
+| The randomised test with 200 seeds (`SSM_SEEDS=200`) | 201 pass, 0 fail (6 min) |
+| Click-through tests in Chrome, the three groups one after the other, one browser at a time | 272 passed: 131 from the source files (one more skipped there on purpose), 132 from disk, 9 on the full edition with test maps (243 before: 14 new in `tests/e2e/undo-final.spec.js` in each of the first two groups, and the story-file work's own new test in the second) |
+| `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %, headless) | 12 passed, 1 skipped on purpose (the story-file case), 1.4 min, on a full edition built with `--no-story-file` outside the project |
+| The new tests on the reviewed commit `ec4434a` | unit, in a copy of that commit: 8 of the 9 new tests fail, each on its own fault ("ring of intercepts 4 took 40,967 ms (limit 500)"; "after the delete the camera follows mars"; "after 3 deletes the story is 22,553 characters (it began at 9,736)"; "no copy is left written out"; the chase "at once"; the dive not found; "it is set aside"); the ninth, the merge, is a guard for the new code and passes there too. Click-through, against the reviewed light edition: 14 of 14 fail, each on its own fault (opened in 21.9 s; follows "sun"; "deleting Ship I took 10,125 ms"; the mark at y = 853 of 730; the button still there; both set aside; and so on). |
+
+**The reviewers' scripts, run again on the final code** (copies in a scratch folder; the browser ones in headless
+Edge against a light and a full edition built there):
+
+- A1: `one.mjs` every ring 9 to 20 ms; `b1.mjs` longest block 45 to 76 ms at each of the four courses, the fourth
+  refused with the reason; `b2.mjs` the stored ring opens with no block over 0.3 s, four set aside. All 262 stories of
+  `nasty.mjs`: the 39 that finished in the reviewer's run and in this one cost 52.9 s then and 54.6 s now; the rings
+  and "everyone chases everyone", which ran into the reviewer's time limit, finish at once; opened in a fresh process
+  and worked out in full, 21 ring, chase and kept-course stories give the same verdict before and after.
+- A2: `f1.mjs` after deleting the followed base "Following: Mars", still so after a step and three seconds of play,
+  left alone after an overview and after a pan, the same after closing and reopening; `f4.mjs` (the button it clicks
+  is now "Re-centre", and only there when the view is off centre): light edition "saved earth, 82,137 km, reopened
+  82,137 km", full edition "saved mars, 20,337 km, reopened 20,337 km". The two reopened pictures were looked at:
+  Earth with the ships' orbit round it in Chart, Mars with its map in Scenic.
+- A3: `grow.mjs` 9,184 characters at the start, never more than 9,304 afterwards (the objects alone; with the table
+  12,295 at most); `b5.mjs` eleven deletes by clicks, 170 to 280 ms each, 12,527 characters stored at the end, the
+  same after a reload; `b6.mjs` saved after nine deletes and after the reload. The delete driver `d1.mjs` over
+  stories 1 to 300 as the reviewer wrote it: 4,393 deletes, 6,102,195 comparisons of place and speed, worst
+  difference 0 km and 0 km/s, also after undo and redo, nothing set aside; the saved text with its table never more
+  than 1.55 times its starting size. `d2.mjs` and `d3.mjs` (each saved story opened in a fresh process; two lines
+  adapted so that the story is handed over with its table, and the helper that finishes every trip taught to finish
+  the trips of the kept motions, which it only knew written into the stops): 576,712 comparisons, worst 0 km and
+  0 km/s.
+- A4: `f2.mjs` cannot choose a "Starting location" for Homebound any more (the list is not offered); `aside.mjs`
+  seven forms, the marked part in view in each (the lost stop of a trip at y = 379 of 730), each put right.
+- A5: `b8.mjs` and `b9.mjs` stop where they click Undo on the line inside the form: the button is hidden.
+- A6: `c2.mjs` 640 of 640 accepted, none refused, none set aside; `c3.mjs` and the same in a fresh process, see A6
+  above; `b4.mjs` both courses set, nothing set aside, nothing after a reload.
+- B and C: `ev.mjs` "Nothing more to undo in this list" after the bins, the typing kept, the date in "Undone";
+  `p1a.mjs` "Undone: add Kestrel · it was in orbit around Saturn"; `del.mjs` one wording throughout; `pass.mjs` the
+  warning in the first frame of the panel (it came 86 ms later and moved the notes box 75 px); `p1.mjs` 629 trips, 6
+  real passes, none missed and none said wrongly; `u3.mjs` and `u4.mjs` delete refused while a place is being
+  chosen, the form back as "Edit — Tender".
+
+**Size:** light edition 2,772,848 bytes (limit 3 MB). Full edition, as built in the scratch folder with
+`--no-story-file`: 88 files, 203.2 MB.
+
+### Known, and not done
+
+- **Group D of the list**, older than undo: a pursuer's saved arrival after its target is sent elsewhere; single
+  trips that block for seconds (the reviewer's "mixed" story of 131 absurd objects still blocks for about 28 seconds
+  on opening, in the reviewed build too: trips that start next to the Sun and run to the work limit); the departure
+  world (see the end of the section before this one).
+- **A chaser's stored arrival can differ from the flown one by up to two minutes** when the story is opened again (140
+  of the 640 chases; 155, and up to 30 hours, in the reviewed build): the coast of the ship that was passed is worked
+  out more exactly later than the chase was planned. Older than this work.
+- **A story with copies nested thousands deep**, which only a file made by hand can hold (the reviewer's 5,000),
+  cannot be opened: the tool runs out of stack on it, as the reviewed build does.
+- **A copy of the tool from before this section does not know the table of kept motions.**
+- Not run: the click-through tests in Edge and Firefox. Not done: a check by hand in a visible window (the owner
+  works at this computer; everything here ran headless).

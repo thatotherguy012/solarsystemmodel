@@ -315,6 +315,11 @@ Select a ship, fleet or probe: a command bar appears at the bottom of the 3D vie
 - **Shift-click** more ships (in the view or the list) to command them together; one Undo reverts all of them.
 - A course that would make two ships wait for each other (one's trip ending at the other, whose own trip ends at the
   first) is refused, with the reason: neither trip could be worked out.
+- **A path through the Sun or a world.** The tool works a trip out as if the Sun and the worlds were points, so a
+  path can go straight through one. Such a trip keeps its dates, and the inspector and the route form say so: "This
+  path passes through the Sun." To go round, leave on another date, change the drive or, for a ship that coasts,
+  give the trip another length (**Set course…**). A ship that starts or ends at a world, or in low orbit round it, is
+  not said to pass through that world.
 - The inspector's status line follows the ship: “Under thrust toward Mars · flip in 2.1 d · arrives …”, “Under thrust
   toward Hermes (intercept) · … · closing at 1,155 km/s”, “Engines off · drifting at 31 km/s”, “Parked at Earth”.
 
@@ -534,17 +539,26 @@ arrows in the top bar, to the left of **＋ Add**, do the same; each says in its
   change that is undone or redone is saved like any other.
 - **What undo leaves alone:** the date on the clock, the look and the layers. They are ways of looking at the story,
   not the story. And the view never jumps because of an undo or a redo: if the thing you were following is taken
-  away, the camera stays exactly where it is. If an undo brings back the thing you were following or had selected
-  when it was deleted, it is followed and selected again, and a measuring line that ended at it comes back, unless
-  you have chosen something else since.
+  away, the camera stays exactly where it is, and from there it follows the world that thing was at (the world of a
+  base, of a station in orbit, of a ship parked there), or the Sun for something that was under way or out in space.
+  **Re-centre** then turns the view to that world, or to the Sun, from the distance the camera is at; and that
+  distance is what is saved, so the story opens on a view that can be read. If an undo brings back the thing you
+  were following or had selected when it was deleted, it is followed and selected again, and a measuring line that
+  ended at it comes back, unless you have chosen something else since: another object, an overview such as **Inner
+  system**, **Re-centre**, or a pan by hand. The line that says what was undone also says where it is ("Undone:
+  delete Gateway Station · in orbit around Earth"; for an event, its date).
 - **The Undo button on a line.** After a delete or a new course a line offers **Undo** for exactly that change. The
   button is there only while that change is the latest one; as soon as you do anything else it is gone from the
-  line, and Ctrl+Z steps back through the changes in order. (A step is never undone out of order.)
+  line, and Ctrl+Z steps back through the changes in order. (A step is never undone out of order.) Nor is it offered
+  while a form is open or an event is being edited, just as Ctrl+Z is not; and when the change has been undone, the
+  line goes.
 - **While you type** in a box (a name, the notes, a date), Ctrl+Z is the usual undo of the typing in that box. Click
   outside the box to undo a change to the story. Everything typed during one visit to the notes box is one change.
   While a form is open, Ctrl+Z belongs to the form. After a slider, a tick box or a drop-down list the key works at
   once. In the list of **Story events**, Ctrl+Z takes back only the changes to events that you made in that list
-  since you opened it, never something behind it; while you are editing an event there, the key belongs to that edit.
+  since you opened it, never something behind it (it says so when nothing of the list's own is left, wherever the
+  keyboard is); while you are editing an event there, the key belongs to that edit: in one of its boxes it takes
+  back the last typing in that box, and anywhere else it does nothing.
 - **What undo does not bring back.** The list of changes lasts as long as the page is open: closing or reloading the
   page empties it (the story itself is saved, as always). And putting another story in the place of this one is not
   undone by Ctrl+Z: **New empty scenario**, **Load the example scenario**, an **Import** that replaces, **Open a
@@ -578,8 +592,11 @@ it. It carries a ⚠ in the list of objects, it is not drawn, and no trips are w
 from it. When the story is opened the tool says which objects are set aside, and why (if another message is up, this
 one waits for it to close); select one to read what puts it right. Selecting it does not move the view, and what
 needs a place (Go to, Intercept, Cut engines, Set course…, Follow, Measure) is greyed or left out for it, with the
-reason. Its **Edit** form opens on the part that is wrong, shows nothing as chosen where the thing it was at is
-gone, and says so in words. There are two ways an object comes to be set aside:
+reason. Its **Edit** form opens on the part that is wrong, with that part in view, shows nothing as chosen where the
+thing it was at is gone, and says so in words; the warning at its top goes as soon as the form, as it stands, can
+be worked out again. A ship that has a trip shows the trip in words where other objects show their starting
+location: to give it a place instead, press **Replace the trip with a place…**, and saving that asks first, because
+the trip's stops and dates go. There are three ways an object comes to be set aside:
 
 - **It refers to something that is no longer in the story.** Deleting can no longer cause this, but until
   December 2026 it did, so a story saved by an older version of the tool can hold such objects. (One of them used
@@ -587,8 +604,12 @@ gone, and says so in words. There are two ways an object comes to be set aside:
   the centre of the Sun.) Edit the object and choose another place or stop.
 - **Things go round in a circle.** One ship's trip ends at a second ship whose own trip ends at the first, or two
   things are each placed at the other. Neither can be worked out. Give one of them another destination or place.
-  A course or an edit that would make such a circle is refused, with the reason. Things that merely refer to each
-  other are fine: a shuttle that left a ship, and is later met by that ship, is no circle.
+  A course or an edit that would make such a circle is refused, with the reason, in a moment and before anything is
+  saved. Things that merely refer to each other are fine: a shuttle that left a ship, and is later met by that ship,
+  is no circle; nor is a chase that sets out after the quarry has passed.
+- **A figure saved for it cannot be read.** An orbit of size 0, or a word where a number belongs, in a story file
+  that was changed by hand or damaged. The reason names the figure ("the size of its orbit"). Edit the object and
+  enter it again.
 
 An object that depends on one that is set aside is set aside with it, and comes back when that one is put right.
 
@@ -719,17 +740,20 @@ defining the leg that arrives there (`profile`: `thrust` · `ballistic` · `brac
 `mode`: `rendezvous` · `intercept`); otherwise the route's `profile` applies. Commands add course-change stops
 `{ "ref": null, "kind": "waypoint", "x", "y", "z", "vx", "vy", "vz", "arriveJd", "departJd", "aborted": { …the stop the ship
 was flying to… } }` (AU, AU/day) and, for objects that were not on a route, a first stop
-`{ "ref": null, "kind": "hold", "motion": { …the previous motion… }, "departJd" }`. Deleting an object turns the stops
-that stood at it into such `hold` stops, which keep the deleted object's whole motion as their place (an orbit, a
-place on a world, or a whole route with its stops, if it was a ship) and may then stand anywhere in a route; they
-carry `"was": "Gateway Station"`, the deleted object's name, which is what the stop is called on screen. (Such a
-stop also carries `x, y, z`: where its place is at the stop's own date. This version does not read them; they are
-there for older copies of the tool.) Something that kept a fixed distance from a deleted object keeps it in the same
-way: its orbit has `"parent": null`, `"parentMotion": { …the deleted object's motion… }` and `"parentWas"`, its name.
-When the deleted object's own motion involved the object itself (a ship whose course ends at the kept place of a
-shuttle that had left from that very ship), the kept copy carries a name, `"keptId": "gone:…"` (`"parentKeptId"` in
-an orbit), and says that name inside itself where it said the object's id; an id that begins with `gone:` is never
-an object of the story. A route that ends at a waypoint with a
+`{ "ref": null, "kind": "hold", "motion": { …the previous motion… }, "departJd" }`. Deleting an object keeps its
+whole motion (an orbit, a place on a world, or a whole route with its stops, if it was a ship) **once**, under a name,
+in the optional top-level table `"kept": { "gone:…": { "was": "Gateway Station", "motion": { … } } }`, and turns the
+stops that stood at it into `hold` stops that say that name: `{ "ref": null, "kind": "hold", "was": "Gateway
+Station", "keptId": "gone:…" }`. They may stand anywhere in a route; `was`, the deleted object's name, is what the
+stop is called on screen. (Such a stop also carries `x, y, z`: where its place is at the stop's own date, for a
+reader of the file. The tool does not read them.) Something that kept a fixed distance from a deleted object keeps
+it in the same way: its orbit has `"parent": null`, `"parentKeptId": "gone:…"` and `"parentWas"`, its name. A kept
+motion may itself say the names of others (the course of a ship that called at something deleted earlier); an id
+that begins with `gone:` is never an object of the story, and what a name stands for never changes: a kept motion
+that has to change is written again under a new name. Stories saved before 24 December 2026 wrote a copy of the
+motion into every such stop (`"motion": { … }` beside `was`, `"parentMotion"` in an orbit), copies inside copies;
+they are still read, and are rewritten into names when they are opened. A copy of the tool from before that date
+does not know the table: it sets such objects aside, and loses the table if it saves. A route that ends at a waypoint with a
 non-zero velocity, or with an intercept leg, drifts afterwards. The stop data fully determines every solution; nothing
 else is stored. `view.toggles` also has `belt`, `kirkwood` and `beltMean`.
 
