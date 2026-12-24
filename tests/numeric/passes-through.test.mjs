@@ -96,3 +96,33 @@ test('the screen is not kept waiting for a first look: it is told a moment later
   // a leg with nothing to look at answers at once
   assert.deepEqual(legPassesThroughSoon(null), []);
 });
+
+// ---------------------------------------------------------------------------------------------- the final review: C1
+
+test('C1: a 60-year coast from Venus to Neptune falls to within the Sun on day 17, between the first two dates looked at: it is said', () => {
+  // The final review's case (p1.mjs). The path was looked at on 241 even dates, 91 days apart on this trip. The ship
+  // is at Venus on the first and far outside on the second: its distance from the Sun was simply greater at the
+  // second, and the fall to the Sun and back between the two left no trace.
+  const coaster = { ...base, id: 'c', name: 'Longfall', type: 'ship', drive: { kind: 'coast' }, motion: { kind: 'colocated', parent: 'venus' } };
+  const jd = T + 130;
+  const plan = planCourse(coaster, { ref: 'neptune' }, { mode: 'rendezvous', durationDays: 60 * 365.25 }, jd, C.createContext([coaster]));
+  assert.equal(plan.ok, true, plan.reason);
+  const flown = { ...coaster, motion: plan.apply(true) };
+  const ctx = C.createContext([flown]);
+  let leg = C.legData(flown, 0, ctx);
+  if (leg.nbodyParams) TR.computeTrajectoryNow('ballistic', leg.nbodyParams);
+  leg = C.legData(flown, 0, ctx);
+  // how near the Sun the path really goes, by brute force: its place every quarter of an hour for the first 40 days,
+  // then closer and closer round the nearest of those
+  const far = (t) => { const r = C.legState(leg, t).r; return Math.hypot(r[0], r[1], r[2]) * KM; };
+  let deepest = Infinity, when = 0;
+  for (let t = leg.t0; t < leg.t0 + 40; t += 1 / 96) { const d = far(t); if (d < deepest) { deepest = d; when = t; } }
+  for (let a = when - 1 / 96, z = when + 1 / 96, k = 0; k < 80; k++) { const p = a + (z - a) / 3, q = z - (z - a) / 3; if (far(p) < far(q)) z = q; else a = p; when = (a + z) / 2; deepest = far(when); }
+  assert.ok(deepest < 695700, `the path goes within ${deepest.toFixed(0)} km of the Sun's centre, on day ${(when - leg.t0).toFixed(1)}`);
+  const t0 = performance.now();
+  const through = legPassesThrough(leg, ctx);
+  const ms = performance.now() - t0;
+  assert.deepEqual(through.map((p) => p.id), ['sun']);
+  assert.ok(Math.abs(through[0].distAu * KM - deepest) < 2000 && Math.abs(through[0].jd - when) < 0.02, `found on day ${(through[0].jd - leg.t0).toFixed(2)} at ${(through[0].distAu * KM).toFixed(0)} km`);
+  assert.ok(ms < 1500, `the look took ${ms.toFixed(0)} ms`);
+});

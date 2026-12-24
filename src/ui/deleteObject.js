@@ -22,6 +22,15 @@ export function deleteQuestion(o, ctx, jd) {
   el.innerHTML = `<p>${n === 1 ? 'One other thing depends' : `${n} other things depend`} on <b>${esc(o.name)}</b>. Only ${esc(o.name)} goes; nothing else moves:</p>
     <ul class="delete-deps">${deps.map((d) => `<li><b>${esc(d.name)}</b> ${esc(d.text)}</li>`).join('')}</ul>
     <p class="muted">You can bring everything back with Undo (Ctrl+Z).</p>`;
+  // A long list in a small window shows only its beginning: say so in words, and keep its scroll bar in sight. (At
+  // 1100 by 600 the list of 23 showed 7, with no sign that it went on.)
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => {
+    const ul = el.querySelector('.delete-deps');
+    if (!ul || !ul.isConnected || ul.scrollHeight <= ul.clientHeight + 4 || el.querySelector('[data-f=more]')) return;
+    ul.classList.add('more');
+    ul.tabIndex = 0;
+    ul.insertAdjacentHTML('afterend', `<p class="delete-more" data-f="more">The list is longer than fits here: scroll it to read all ${n}.</p>`);
+  });
   return el;
 }
 
@@ -35,6 +44,8 @@ export async function askDeleteObject(app, id) {
   const s = store.get();
   const o = s.ctx.byId.get(id);
   if (!o) return false;
+  // (a form is waiting for a place to be chosen on the map: it holds the story's objects as it read them)
+  if (s.command?.mode === 'place') { app.toast('Finish choosing the place first (Esc cancels); then delete.', 'info', 5000); return false; }
   // When other things depend on it there is a list to read first: the keyboard starts on Cancel, so that Enter does
   // not delete. With nothing depending on it, Delete stays one key away.
   const depends = describeDeletion(o.id, s.ctx, s.jd).length > 0;

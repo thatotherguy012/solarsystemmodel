@@ -4,7 +4,7 @@
 // cancel. Shift-click adds ships to the selection; a command then applies to each of them.
 import { store, selectedIds, setMotions, history } from '../sim/store.js';
 import { driveOf, nameOf, TYPE_GLYPHS, DEFAULT_ACCEL_G, problemOf, onProblems } from '../sim/custom.js';
-import { planCourse, planCutEngines } from '../sim/commands.js';
+import { planCourse, planCutEngines, finalCourse } from '../sim/commands.js';
 import { modalOpen } from './modal.js';
 import { whenText } from './status.js';
 import { fmtKmS, fmtDuration, fmtG, esc } from './format.js';
@@ -144,12 +144,19 @@ export function initCommandBar(app) {
     hoverKey = '';
   }
 
-  function finishPlace(loc) {
+  /**
+   * @param {Object|null} loc the place chosen, or null (given up)
+   * @param {boolean} [afterKey] given up with the Esc key: whoever waits is told once that key press is over. (The
+   *   form that waits opens a dialog, and a dialog opened while Esc is still being handled is closed by that same
+   *   Esc: the form came back and was gone at once, with what had been typed in it.)
+   */
+  function finishPlace(loc, afterKey = false) {
     const cb = placeCb;
     placeCb = null;
     store.set({ command: null });
     clearPreview();
-    cb?.(loc);
+    if (!cb) return;
+    if (afterKey) setTimeout(() => cb(loc), 0); else cb(loc);
   }
 
   function start(mode) {
@@ -163,9 +170,9 @@ export function initCommandBar(app) {
     app.view.rehover();
   }
 
-  function cancel() {
+  function cancel(afterKey = false) {
     if (!store.get().command) return;
-    if (store.get().command.mode === 'place') { finishPlace(null); return; }
+    if (store.get().command.mode === 'place') { finishPlace(null, afterKey); return; }
     store.set({ command: null });
     clearPreview();
   }
@@ -245,6 +252,8 @@ export function initCommandBar(app) {
     const cmd = s.command;
     if (!cmd) return;
     const changes = [], fails = [], etas = [];
+    // (each course is checked as it will be saved, in the story as it will be once the courses before it are in)
+    let story = s.objects;
     for (const id of cmd.ids) {
       const o = s.ctx.byId.get(id);
       if (!o) continue;
@@ -252,7 +261,10 @@ export function initCommandBar(app) {
       try { plan = planCourse(o, target, { mode: cmd.mode === 'intercept' ? 'intercept' : 'rendezvous' }, s.jd, s.ctx); }
       catch (err) { plan = { ok: false, reason: String(err?.message ?? err) }; }
       if (!plan.ok) { fails.push(`${o.name}: ${plan.reason}`); continue; }
-      const motion = plan.apply(true);
+      const course = finalCourse(o, plan, story);
+      if (!course.ok) { fails.push(`${o.name}: ${course.reason}`); continue; }
+      const motion = course.motion;
+      story = story.map((x) => (x.id === id ? { ...x, motion } : x));
       changes.push({ id, motion });
       etas.push(motion.stops[motion.stops.length - 1].arriveJd);
     }
@@ -355,7 +367,7 @@ export function initCommandBar(app) {
       if (typing) return;
       if (app.closeMenus?.()) return;
       if (!pop.hidden) { pop.hidden = true; return; }
-      if (store.get().command) { cancel(); return; }
+      if (store.get().command) { ev.preventDefault(); cancel(true); return; }
       if (store.get().measureArmed) { store.set({ measureArmed: false, measure: null }); return; }
       if (store.get().selection || store.get().multiSelection.length) app.deselect();
       return;

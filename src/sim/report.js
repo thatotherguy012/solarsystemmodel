@@ -6,7 +6,7 @@ import { vlen, vsub } from '../astro/vec3.js';
 import { formatJd } from '../astro/time.js';
 import { getBody, allBodies, hasBody } from './ephemeris.js';
 import {
-  positionOf, velocityOf, existsAt, nameOf, routePhase, legData, stopFrameBody, orbitMotionElements, terminalDrift, legSpec, isSetAside, parentName,
+  positionOf, velocityOf, existsAt, nameOf, routePhase, legData, stopFrameBody, orbitMotionElements, terminalDrift, legSpec, isSetAside, parentName, atPlace, atKeptPlace,
 } from './custom.js';
 import { computeMilestones, stopName, legFlipJd } from './milestones.js';
 import { thrustSummary } from './legPhysics.js';
@@ -138,14 +138,14 @@ export function objectStatus(obj, jd, ctx, speedUnit = 'kms') {
         parts.push(`period ${P < 1 ? `${(P * 24).toFixed(2)} h` : `${P.toFixed(2)} d`}`);
       }
       if (parts.length) extra = ` (${parts.join(', ')})`;
-      return `In orbit around ${parentName(m, ctx)}${extra}`;
+      return atKeptPlace(m) ? `Keeping its distance from ${parentName(m, ctx)}${extra}` : `In orbit around ${parentName(m, ctx)}${extra}`;
     }
     case 'colocated': {
       const p = parentName(m, ctx);
       const label = (m.label || '').trim();
       if (/^surface$/i.test(label)) return `On the surface of ${p}`;
-      if (label) return `${label}, at ${p}`;
-      return `Co-located with ${p}`;
+      if (label) return `${label}, ${atPlace(p)}`;
+      return atKeptPlace(m) ? `At the place ${p}` : `Co-located with ${p}`;
     }
     case 'lagrange':
       return `Holding station at the ${nameOf(m.primary, ctx)}–${nameOf(m.secondary, ctx)} ${m.point || 'L1'} point`;
@@ -168,10 +168,10 @@ function routeStatus(obj, jd, ctx, speedUnit) {
     const here = placeName(stops[i], ctx);
     const next = stops[i + 1];
     if (next && stops[i].departJd != null && next.arriveJd != null) {
-      const verb = ph.kind === 'before' ? 'Awaiting departure at' : 'Parked at';
-      return `${verb} ${here}; departs for ${placeName(next, ctx)} ${dateTime(stops[i].departJd)} (${relative(stops[i].departJd - jd)})`;
+      const verb = ph.kind === 'before' ? 'Awaiting departure' : 'Parked';
+      return `${verb} ${atPlace(here)}; departs for ${placeName(next, ctx)} ${dateTime(stops[i].departJd)} (${relative(stops[i].departJd - jd)})`;
     }
-    return `Parked at ${here}`;
+    return `Parked ${atPlace(here)}`;
   }
   if (ph.kind === 'arrived') {
     const last = stops[stops.length - 1];
@@ -182,7 +182,7 @@ function routeStatus(obj, jd, ctx, speedUnit) {
         ? `; intercepted ${placeName(last, ctx)} ${dateTime(last.arriveJd)} (${relative(last.arriveJd - jd)})` : '';
       return `Engines off, drifting at ${speedText(v, speedUnit)}${passed}`;
     }
-    return `Parked at ${placeName(last, ctx)} (arrived ${dateTime(last.arriveJd)}, ${relative(last.arriveJd - jd)})`;
+    return `Parked ${atPlace(placeName(last, ctx))} (arrived ${dateTime(last.arriveJd)}, ${relative(last.arriveJd - jd)})`;
   }
   // in transit
   const leg = legData(obj, ph.leg, ctx, 0);

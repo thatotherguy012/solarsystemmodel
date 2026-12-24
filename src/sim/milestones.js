@@ -8,7 +8,7 @@ import { AU_KM, auDayToKmS, auDay2ToMS2, G0_M_S2 } from '../astro/constants.js';
 import { vlen, vsub } from '../astro/vec3.js';
 import { store } from './store.js';
 import { onTrajectoryUpdate } from './trajectory.js';
-import { legData, legSpec, legArrival, nameOf, nameOfStop, positionOf, isWaypoint, isHold, terminalDrift, driftResult, derivedContext, isSetAside } from './custom.js';
+import { legData, legSpec, legArrival, nameOf, nameOfStop, positionOf, isWaypoint, isHold, terminalDrift, driftResult, derivedContext, isSetAside, atPlace } from './custom.js';
 import { ballisticSummary, routeFlybys, thrustSummary } from './legPhysics.js';
 import { getBody, getPerturbers } from './ephemeris.js';
 
@@ -234,7 +234,7 @@ function routeMilestones(o, ctx, out) {
       push('arrive', i, tArr, `${o.name} intercepts ${to}`, `from ${from} after ${days(T)} · closing speed ${kms(closing)}`, { bodyId: B.ref ?? null });
     } else {
       const dv = leg.profile === 'brachistochrone' ? ` · Δv ${kms(leg.dv)}` : ts && !ts.failed ? ` · Δv ${kms(ts.deltaV)}` : sum ? ` · v∞ ${kms(sum.vinfArr)}, capture ${kms(sum.arr.dv)}` : '';
-      push('arrive', i, tArr, `${o.name} arrives at ${to}`, `from ${from} after ${days(T)}${dv}`, { bodyId: B.ref ?? null });
+      push('arrive', i, tArr, `${o.name} arrives ${atPlace(to)}`, `from ${from} after ${days(T)}${dv}`, { bodyId: B.ref ?? null });
     }
   }
   // engines off at the end of the route: impacts found by the N-body drift

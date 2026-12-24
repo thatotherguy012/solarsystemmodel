@@ -6,12 +6,13 @@
  * @param {'info'|'success'|'error'} [kind]
  * @param {number} [ms] display time
  * @param {{label:string, onClick:()=>void}} [action] a button in the toast (the toast closes when it is clicked)
- * @returns {{close:()=>void, dropAction:()=>void}} dropAction takes the button away and leaves the words (its action
- *   is no longer possible)
+ * @returns {{close:()=>void, dropAction:()=>void, offerAction:(on:boolean)=>void}} dropAction takes the button away
+ *   for good and leaves the words (its action is no longer possible); offerAction(false) takes it away for now (its
+ *   action is not possible just now), offerAction(true) shows it again
  */
 export function toast(message, kind = 'info', ms = 3200, action = null) {
   const host = document.getElementById('toasts');
-  if (!host) return { close() {}, dropAction() {} };
+  if (!host) return { close() {}, dropAction() {}, offerAction() {} };
   const el = document.createElement('div');
   el.className = `toast toast-${kind}`;
   el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
@@ -41,5 +42,6 @@ export function toast(message, kind = 'info', ms = 3200, action = null) {
   el.addEventListener('pointerenter', () => clearTimeout(timer));
   el.addEventListener('pointerleave', () => { clearTimeout(timer); timer = setTimeout(close, 2000); });
   const dropAction = () => { if (!button) return; button.remove(); button = null; el.classList.remove('has-action'); };
-  return { close, dropAction };
+  const offerAction = (on) => { if (!button || button.hidden === !on) return; button.hidden = !on; el.classList.toggle('has-action', !!on); };
+  return { close, dropAction, offerAction };
 }

@@ -2,7 +2,7 @@
 // worked out again, what is different afterwards, and which stops an earlier version of this tool had squeezed to
 // nothing. Nothing here touches the browser. Used by src/sim/migrate.js.
 import { hasBody, getBody, allBodies } from './ephemeris.js';
-import { legSpec, legData, legState, isWaypoint, isHold, nameOfStop, solveThrustLegNow, solveBrachistochroneTime, MAX_DEPTH } from './custom.js';
+import { legSpec, legData, legState, isWaypoint, isHold, nameOfStop, solveThrustLegNow, solveBrachistochroneTime, MAX_DEPTH, stopStandIn } from './custom.js';
 import { computeTrajectoryNow } from './trajectory.js';
 import { AU_KM } from '../astro/constants.js';
 
@@ -45,7 +45,8 @@ export function stopDepends(s, ctx, test, depth = 0) {
   if (!s) return false;
   if (s.ref && refDepends(s.ref, ctx, test, depth)) return true;
   if (s.aborted && stopDepends(s.aborted, ctx, test, depth)) return true;
-  return isHold(s) && motionDepends(s.motion, ctx, test, depth);
+  // (its own starting place, or the course kept for something deleted: by its name, or written out in older stories)
+  return isHold(s) && motionDepends(stopStandIn(s)?.motion ?? s.motion, ctx, test, depth);
 }
 const isRoute = (o) => o?.motion?.kind === 'route' && Array.isArray(o.motion.stops) && o.motion.stops.length >= 2;
 /** The first leg of a route that begins or ends at something for which `test` holds, or -1. */
@@ -137,7 +138,7 @@ const length = (s) => (s?.arriveJd != null && s.departJd != null ? s.departJd - 
 /** The same stop, as far as the user sets it (where, how it is reached), whatever its dates. */
 function sameStop(a, b) {
   if (!a || !b) return false;
-  const what = (s) => JSON.stringify([s.ref ?? null, s.kind ?? null, s.leg ?? null, !!s.solved, s.aborted?.ref ?? null, s.ref || isWaypoint(s) ? null : [s.x ?? null, s.y ?? null, s.z ?? null, s.motion ?? null]]);
+  const what = (s) => JSON.stringify([s.ref ?? null, s.kind ?? null, s.leg ?? null, !!s.solved, s.aborted?.ref ?? null, s.ref || isWaypoint(s) ? null : [s.x ?? null, s.y ?? null, s.z ?? null, s.motion ?? null, s.keptId ?? null]]);
   return what(a) === what(b);
 }
 

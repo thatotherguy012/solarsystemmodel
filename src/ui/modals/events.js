@@ -29,16 +29,29 @@ export function openEvents(app, opts = {}) {
   let made = opts.made ? opts.editId ?? null : null;
   if (made) note(history.undoId());
   const here = (kind) => mine.has(kind === 'redo' ? history.redoId() : history.undoId());
-  const modal = openModal({ title: 'Story events', body, footer: foot, wide: true, allowUndo: (kind) => editing == null && here(kind), onClose: () => unsub() });
+  const modal = openModal({ title: 'Story events', body, footer: foot, wide: true, allowUndo: (kind) => editing == null && here(kind), onClose: () => { unsub(); document.removeEventListener('keydown', onKey); } });
   const list = body.querySelector('[data-f=list]');
-  modal.dialog.addEventListener('keydown', (ev) => {
+  // The keys are listened for on the whole page while this list is open, not only inside it: after a click on a bin
+  // or on Save the button that was clicked is gone, the keyboard is on the page itself, and a Ctrl+Z from there was
+  // not heard here ("Nothing more to undo in this list" was never said).
+  function onKey(ev) {
     if (!(ev.ctrlKey || ev.metaKey) || ev.altKey) return;
     const k = ev.key.toLowerCase();
     const kind = k === 'z' && !ev.shiftKey ? 'undo' : k === 'y' || (k === 'z' && ev.shiftKey) ? 'redo' : null;
-    if (!kind || ev.target.matches?.('input, textarea') || here(kind) || editing != null) return;
+    if (!kind || [...document.querySelectorAll('dialog[open]')].pop() !== modal.dialog) return;
+    const inBox = !!ev.target.matches?.('input, textarea');
+    if (editing != null) {
+      // While an event is being edited the keys belong to that edit. In one of its boxes they take back the last
+      // typing there (the browser's own undo). Anywhere else they do nothing: the browser used to take back typing
+      // in a box that did not have the keyboard, unseen.
+      if (!inBox) ev.preventDefault();
+      return;
+    }
+    if (inBox || here(kind)) return;
     // nothing of this list's own is left to take back: say so, instead of doing nothing without a word
     app.toast(kind === 'undo' ? 'Nothing more to undo in this list. Close it to undo other changes.' : 'Nothing to redo in this list.', 'info', 5000);
-  });
+  }
+  document.addEventListener('keydown', onKey);
 
   function render() {
     const evs = store.get().events;

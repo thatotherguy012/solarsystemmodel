@@ -41,7 +41,7 @@ export function passesThroughHtml(leg, ctx) {
   const list = legPassesThroughSoon(leg, ctx); // (null: not looked at yet; the screen is told when it has been)
   if (!list || !list.length) return '';
   const names = list.map((p) => (p.id === 'sun' ? 'the Sun' : esc(nameOf(p.id, ctx))));
-  return `<div class="msg warn" data-f="passes-through">⚠ This path passes through ${listed(names)}. The tool works the trip out as if nothing were in the way, so the dates stand. To go round, leave on another date or change the drive.</div>`;
+  return `<div class="msg warn" data-f="passes-through">⚠ This path passes through ${listed(names)}. The tool works the trip out as if nothing were in the way, so the dates stand. To go round, leave on another date, change the drive or, for a ship that coasts, give the trip another length.</div>`;
 }
 
 const WORK_LIMIT_THRUST = '<div class="msg warn" data-f="work-limit">⚠ The tool stopped working this trip out under gravity: it asked for more work than the tool allows for one trip. The path without gravity is shown, and its dates may be off by days or more.</div>';

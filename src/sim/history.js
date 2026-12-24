@@ -55,7 +55,7 @@ export function describeChange(before, after) {
  * @param {{limit?:number, cleanUp?:(()=>void)|null}} [opts] limit: steps kept (the oldest go first); cleanUp: called
  *   after an undo or a redo has been put into the store, to drop a selection or a followed object that is no longer there
  */
-export function createHistory(store, { limit = 100, cleanUp = null, viewKeys = [], viewPatch = (p) => p } = {}) {
+export function createHistory(store, { limit = 100, cleanUp = null, viewKeys = [], viewPatch = (p) => p, viewStamp = null, stampedKeys = [] } = {}) {
   /** @type {Object[]} */
   let undone = [], done = [];
   let last = snap(store.get());
@@ -70,17 +70,20 @@ export function createHistory(store, { limit = 100, cleanUp = null, viewKeys = [
   // The selection, the followed object and the measuring line are not part of the story, and undo does not step
   // through them. But a step can take them away: deleting the ship that is followed, or undoing the adding of the ship
   // that is selected. When the opposite step brings that object back, it is selected, followed and measured to again,
-  // if the view is still as the first step left it (he has not chosen something else since).
+  // if the view is still as the first step left it (he has not chosen something else since). For the keys in
+  // `stampedKeys` (the followed object) "something else" is also a choice that leaves the key as it is: an overview,
+  // a pan by hand. `viewStamp()` changes with every such choice, and is noted when the step takes the thing away.
   const viewOf = () => { const s = store.get(), v = {}; for (const k of viewKeys) v[k] = s[k]; return v; };
   const same = (a, b) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const lostBetween = (before, after) => {
     const keys = viewKeys.filter((k) => !same(before[k], after[k]));
-    return keys.length ? { keys, before, after } : null;
+    return keys.length ? { keys, before, after, stamp: viewStamp?.() } : null;
   };
   function giveBack(lost) {
     if (!lost) return;
     const s = store.get(), patch = {};
-    for (const k of lost.keys) if (same(s[k], lost.after[k])) patch[k] = lost.before[k];
+    const chosen = viewStamp != null && lost.stamp !== viewStamp();
+    for (const k of lost.keys) if (same(s[k], lost.after[k]) && !(chosen && stampedKeys.includes(k))) patch[k] = lost.before[k];
     if (Object.keys(patch).length) store.set(viewPatch(patch));
   }
 
@@ -121,7 +124,7 @@ export function createHistory(store, { limit = 100, cleanUp = null, viewKeys = [
   /** Put one side of a step into the store. */
   function put(target, st, undoing) {
     applying = true;
-    const view0 = viewOf();
+    const view0 = viewOf(), state0 = store.get();
     try {
       const patch = { objects: target.objects, events: target.events, scenarioName: target.scenarioName };
       if (st.unhid?.length) {
@@ -133,7 +136,7 @@ export function createHistory(store, { limit = 100, cleanUp = null, viewKeys = [
       store.set(patch);
       last = snap(store.get());
       giveBack(undoing ? st.lostDoing : st.lostUndoing);
-      cleanUp?.();
+      cleanUp?.(state0);
       // (what this undo or redo took from the view in its turn: given back when the step goes the other way)
       const lost = lostBetween(view0, viewOf());
       if (undoing) st.lostUndoing = lost; else st.lostDoing = lost;
@@ -201,6 +204,8 @@ export function createHistory(store, { limit = 100, cleanUp = null, viewKeys = [
     redoId: () => (undone.length ? undone[undone.length - 1].id : null),
     /** Is the step with this id still there to be undone (not undone already, not forgotten)? */
     has: (id) => id != null && done.some((st) => st.id === id),
+    /** The step Undo ('undo') or Redo ('redo') would take next, or null: { label, before, after } (the story either side of it). */
+    peek: (kind = 'undo') => { const st = kind === 'redo' ? undone[undone.length - 1] : done[done.length - 1]; return st ? { label: st.label, before: st.before, after: st.after } : null; },
     /** The story before the step with this id, or null: { objects, events, scenarioName }. */
     before: (id) => done.find((st) => st.id === id)?.before ?? null,
     /** How many steps can be undone, and redone. */

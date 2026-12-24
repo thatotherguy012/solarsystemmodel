@@ -4,7 +4,7 @@ import { vlen } from '../astro/vec3.js';
 import { formatJd } from '../astro/time.js';
 import { getBody } from '../sim/ephemeris.js';
 import {
-  nameOf, nameOfStop, routePhase, legData, terminalDrift, velocityOf, existsAt, isWaypoint, isHold, legSpec, problemOf, parentName, isKeptPlace,
+  nameOf, nameOfStop, routePhase, legData, terminalDrift, velocityOf, existsAt, isWaypoint, isHold, legSpec, problemOf, parentName, isKeptPlace, atKeptPlace,
 } from '../sim/custom.js';
 import { thrustSummary } from '../sim/legPhysics.js';
 import { fmtKmS, fmtDuration } from './format.js';
@@ -19,9 +19,11 @@ const inText = (jd, now) => (jd >= now ? `in ${fmtDuration(jd - now)}` : `${fmtD
 /** Status of a non-route motion. */
 function motionText(m, ctx) {
   switch (m?.kind) {
-    case 'orbit': return getBody(m.parent) ? `In orbit around ${nameOf(m.parent, ctx)}` : `Holding formation with ${parentName(m, ctx)}`;
+    case 'orbit': return getBody(m.parent) ? `In orbit around ${nameOf(m.parent, ctx)}` : atKeptPlace(m) ? `Keeping its distance from ${parentName(m, ctx)}` : `Holding formation with ${parentName(m, ctx)}`;
     case 'colocated': {
       const at = parentName(m, ctx);
+      // (the place of something deleted: "Docked where Gateway Station was")
+      if (atKeptPlace(m)) return m.label === 'Docked' ? `Docked ${at}` : m.label === 'Nearby' ? `Near ${at}` : `At the place ${at}`;
       if (m.label === 'Surface') return `On the surface of ${at}`;
       if (m.label === 'Docked') return `Docked at ${at}`;
       if (m.label === 'In orbit (unspecified)') return `In orbit around ${at}`;

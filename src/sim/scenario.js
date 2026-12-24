@@ -1,6 +1,7 @@
 // Scenario persistence: serialize/validate/apply, localStorage autosave, JSON export, example scenario. §9.
 import { store, newId, DEFAULT_TOGGLES, history } from './store.js';
 import { createContext, resolveRoute, MOTION_KINDS, OBJECT_TYPES } from './custom.js';
+import { adoptKept, keptTable, remapKept } from './dependants.js';
 import { nowJd, parseDateToJd } from '../astro/time.js';
 import {
   EPHEMERIS_VERSION, UPGRADE_RULES, backupBeforeScenic, backupBeforeStops, keptStories, stopsChecked, markStopsChecked, migrateScenario, setMigrationReport, rememberUpgrade, lastUpgrade,
@@ -105,6 +106,8 @@ export function serializeScenario(state = store.get()) {
     // the story's tag and counter (optional fields: older builds ignore them, and drop them when they save)
     story: identity.id ? { id: identity.id, rev: identity.rev } : { rev: identity.rev },
     objects: state.objects,
+    // the motions kept for deleted objects, each once, by the names the objects use (optional field: src/sim/dependants.js)
+    ...keptTable(state.objects),
     events: state.events,
     view: {
       // "View from here" borrows the clock, the selection and the followed object. What is saved is what "Leave"
@@ -156,7 +159,7 @@ export function validateScenario(doc) {
     scenario: {
       version: SCENARIO_VERSION, ephemeris: Number(doc.ephemeris) >= 1 ? Math.floor(Number(doc.ephemeris)) : 1,
       upgrade: Number(doc.upgrade) >= 1 ? Math.floor(Number(doc.upgrade)) : 1,
-      name: String(doc.name ?? 'Imported scenario'), objects, events, view: doc.view ?? null,
+      name: String(doc.name ?? 'Imported scenario'), objects: adoptKept(objects, doc.kept), events, view: doc.view ?? null,
       story: storyOf(doc), fileBase: baseOf(doc.fileBase),
     },
   };
@@ -197,7 +200,7 @@ export function applyScenario(sc, mode = 'replace') {
     const used = new Set([...s.objects.map((o) => o.id), ...s.events.map((e) => e.id)]);
     const map = new Map();
     for (const o of sc.objects) if (used.has(o.id)) map.set(o.id, newId());
-    const objects = sc.objects.map((o) => ({ ...o, id: map.get(o.id) ?? o.id, motion: remapRefs(o.motion, map) }));
+    const objects = sc.objects.map((o) => ({ ...o, id: map.get(o.id) ?? o.id, motion: remapKept(remapRefs(o.motion, map), map) }));
     const events = sc.events.map((e) => (used.has(e.id) ? { ...e, id: newId() } : e));
     store.set({ objects: [...s.objects, ...objects], events: [...s.events, ...events].sort((a, b) => a.jd - b.jd) });
     return;

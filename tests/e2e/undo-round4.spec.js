@@ -389,7 +389,8 @@ test('F12: undo and redo never make the view jump; what was followed, selected a
   await keys(app, 'Control+z');
   expect(await objectByName(app, 'Newcomer')).toBeNull();
   expect(await state(app, 'selection')).toBeNull();
-  expect(await state(app, 'focus')).toBe('sun');
+  // (from where it is the camera follows the world the ship was at: A2 of the final review; it followed the Sun)
+  expect(await state(app, 'focus')).toBe('earth');
   await cameraAtRest(app);
   const stayed = await cameraInSpace(app);
   expect(gapKm(near.at, stayed.at), 'the camera has not moved').toBeLessThan(1);
@@ -410,7 +411,7 @@ test('F12: undo and redo never make the view jump; what was followed, selected a
   await app.locator('#inspector [data-act="delete"]').click();
   await app.locator('dialog.modal [data-a="ok"]').click();
   await expect(toast(app, 'Deleted Gateway Station')).toBeVisible();
-  expect(await state(app, 'focus')).toBe('sun');
+  expect(await state(app, 'focus')).toBe('earth');
   await cameraAtRest(app);
   const left = await cameraInSpace(app);
   expect(gapKm(atStation.at, left.at), 'after the delete the camera is where it was, not out at the Sun').toBeLessThan(1);

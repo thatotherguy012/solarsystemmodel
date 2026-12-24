@@ -5,7 +5,7 @@ import { initEphemeris, hasBody } from './sim/ephemeris.js';
 import { store, history, selectAndFocus, deselect, toggleMultiSelect, enterBeThere, exitBeThere, setBeThereOptions } from './sim/store.js';
 import { nameOf, problemOf, positionOf, legData, legArrival } from './sim/custom.js';
 import { loadStored, applyScenario, exampleScenario, startAutosave, saveNow } from './sim/scenario.js';
-import { createRenderer, focusDistanceFor } from './scene/renderer.js';
+import { createRenderer, openingDistance } from './scene/renderer.js';
 import { initTopbar } from './ui/topbar.js';
 import { initSidebar } from './ui/sidebar.js';
 import { initInspector } from './ui/inspector.js';
@@ -110,7 +110,7 @@ const app = {
   loadExample: () => loadExample(app),
   afterScenarioLoad() {
     const s = store.get();
-    app.view.moveCamera({ id: s.focus, distance: s.cameraDistance ?? focusDistanceFor(s.focus, s.jd, s.ctx, 0, s.look), recentre: true });
+    app.view.moveCamera({ id: s.focus, distance: openingDistance(s), recentre: true });
   },
 };
 

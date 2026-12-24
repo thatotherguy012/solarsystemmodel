@@ -17,3 +17,7 @@
 .toasts.in-dialog { bottom: auto; top: 10px; }
 /* (no more than the two newest there at once: several in a row would hide what the dialog is showing) */
 .toasts.in-dialog .toast:not(:nth-last-child(-n+2)) { display: none; }
+
+/* A list of dependants too long for the window: its scroll bar stays in sight, and a line under it says so. */
+.delete-deps.more { overflow-y: scroll; border-bottom: 1px dashed var(--line-2); }
+.delete-more { margin: -4px 0 10px; font-size: 12px; color: var(--text-2, inherit); font-style: italic; }

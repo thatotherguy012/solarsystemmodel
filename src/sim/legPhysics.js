@@ -7,7 +7,7 @@ import { AU_KM, G0_M_S2, kmToAu, auDayToKmS, auDay2ToMS2 } from '../astro/consta
 import { vsub, vlen } from '../astro/vec3.js';
 import { parkingOrbitDeltaV, flybyAnalysis } from '../astro/nbody.js';
 import { getBody, getMu, getState, getStateUncached, allBodies, moonsOf, isMuEstimated, perturberIdFor, getPerturber } from './ephemeris.js';
-import { legData, legNbody, legAudit, legSpec, legSolution, legThrustRefined, thrustStatus, stopFrameBodyOf, isFlybyStop, isHold, legState } from './custom.js';
+import { legData, legNbody, legAudit, legSpec, legSolution, legThrustRefined, thrustStatus, stopFrameBodyOf, isFlybyStop, isHold, legState, objectOf, stopStandIn } from './custom.js';
 import { announceTrajectoryUpdate } from './trajectory.js';
 
 const GAS_GIANTS = new Set(['jupiter', 'saturn', 'uranus', 'neptune']);
@@ -39,7 +39,7 @@ export function stopGravity(stop, ctx) {
   if (!bodyId || bodyId === 'sun') return { bodyId, gm: 0 };
   const b = getBody(bodyId);
   let altKm, source;
-  const own = isHold(stop) ? stop.motion : stop?.ref && !getBody(stop.ref) ? ctx.byId.get(stop.ref)?.motion : null;
+  const own = isHold(stop) ? stopStandIn(stop)?.motion ?? stop.motion : stop?.ref && !getBody(stop.ref) ? ctx.byId.get(stop.ref)?.motion : null;
   if (stop.parkAltKm != null && Number.isFinite(stop.parkAltKm)) { altKm = stop.parkAltKm; source = 'stop'; }
   else if (own?.kind === 'orbit' && own.parent === bodyId && own.aKm > b.radiusKm) { altKm = own.aKm - b.radiusKm; source = 'object'; }
   else { altKm = defaultParkAltKm(b); source = 'default'; }
@@ -103,7 +103,9 @@ const PASS_SAMPLES = 240;
  * at every change to the story, and looking again cost 10 to 40 ms at each key typed into a ship's notes.
  */
 const passCache = new Map();
-const PASS_KEPT = 600;
+const PASS_KEPT = 2000;
+/** The most dates the ship's place is taken at for one path (see the dates in legPassesThrough). */
+const PASS_MOST = 4000;
 const fx = (a) => (Array.isArray(a) ? a.map((x) => Number(x).toFixed(11)).join(',') : '');
 /** A text that is the same for two legs exactly when they fly the same path between the same dates. */
 function pathKey(leg, t1, sol, local) {
@@ -124,22 +126,30 @@ function lowest(f, a, b) {
   return fc < fd ? { t: c, d: fc } : { t: d, d: fd };
 }
 
-/** Distances f(t) at n + 1 even dates from t0 to t1. */
-function sampled(f, t0, t1, n) {
-  const ds = new Array(n + 1);
-  for (let k = 0; k <= n; k++) ds[k] = f(t0 + ((t1 - t0) * k) / n);
-  return ds;
+/** n + 1 even dates from t0 to t1. */
+function evenDates(t0, t1, n) {
+  const ts = new Array(n + 1);
+  for (let k = 0; k <= n; k++) ts[k] = t0 + ((t1 - t0) * k) / n;
+  return ts;
 }
 
-/** The deepest dip of f below R strictly between t0 and t1, or null. */
-function dipBelow(f, ds, t0, t1, R) {
-  const n = ds.length - 1, at = (k) => t0 + ((t1 - t0) * k) / n;
+/**
+ * The deepest dip of f below R between the dates ts, or null. `ds`: f at those dates. A dip shows as a date at which
+ * f is lower than at the dates on either side; and, where it is known which way f is going at each date (`rates`:
+ * negative while falling), as two neighbouring dates with f falling at the first and rising at the second. (Without
+ * the second sign a dive between the first two dates was never seen: f was simply higher at the second. A ship that
+ * coasted 60 years from Venus to Neptune fell to within 342,000 km of the Sun's centre on day 17; the first two
+ * dates looked at were 91 days apart.)
+ */
+function dipBelow(f, ds, ts, R, rates = null) {
+  const n = ds.length - 1;
   let best = null;
+  const look = (a, b) => { const m = lowest(f, a, b); if (m.d < R && (!best || m.d < best.d)) best = m; };
   for (let k = 1; k < n; k++) {
     if (!(ds[k] <= ds[k - 1] && ds[k] <= ds[k + 1]) || (ds[k] === ds[k - 1] && ds[k] === ds[k + 1])) continue;
-    const m = lowest(f, at(k - 1), at(k + 1));
-    if (m.d < R && (!best || m.d < best.d)) best = m;
+    look(ts[k - 1], ts[k + 1]);
   }
+  if (rates) for (let k = 0; k < n; k++) if (rates[k] < 0 && rates[k + 1] > 0) look(ts[k], ts[k + 1]);
   return best;
 }
 
@@ -194,50 +204,124 @@ export function legPassesThrough(leg, ctx = null) {
   const hit = passCache.get(key);
   if (hit) return hit;
   const ship = (t) => legState(leg, t).r;
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
   const to = (id) => (id === 'sun' ? (t) => vlen(ship(t)) : (t) => vlen(vsub(ship(t), getStateUncached(id, t).r)));
-  // The ship's place at each of the even dates, worked out once for all the worlds; and how near the Sun and how far
-  // from it the path goes, so that a world whose own distance from the Sun never falls in that range is not looked
-  // at at all (most are not: a trip from Earth to Mars has no business with Neptune).
-  const N = PASS_SAMPLES;
-  const ts = new Array(N + 1), ps = new Array(N + 1);
-  let nearest = Infinity, farthest = 0, stride = 0;
-  for (let k = 0; k <= N; k++) {
-    ts[k] = t0 + ((t1 - t0) * k) / N;
-    ps[k] = ship(ts[k]);
-    const r = vlen(ps[k]);
-    if (r < nearest) nearest = r;
-    if (r > farthest) farthest = r;
-    if (k) stride = Math.max(stride, vlen(vsub(ps[k], ps[k - 1])));
-  }
-  const coarse = (id) => { const ds = new Array(N + 1); for (let k = 0; k <= N; k++) ds[k] = id === 'sun' ? vlen(ps[k]) : vlen(vsub(ps[k], getStateUncached(id, ts[k]).r)); return ds; };
-  const outOfReach = (b) => {
-    if (b.id === 'sun') return false;
-    let lo = Infinity, hi = 0, step = 0, last = null;
-    for (let k = 0; k <= 8; k++) {
-      const r = vlen(getStateUncached(b.id, t0 + ((t1 - t0) * k) / 8).r);
-      if (r < lo) lo = r;
-      if (r > hi) hi = r;
-      if (last != null) step = Math.max(step, Math.abs(r - last));
-      last = r;
-    }
-    // (room for what lies between the dates looked at, for the world's size, and for its moons)
-    const room = stride + step + kmToAu(b.radiusKm) + (moonsOf(b.id).length ? 0.3 : 0);
-    return farthest < lo - room || nearest > hi + room;
-  };
   const out = [];
-  const check = (b, f, ds, a, z) => {
-    const R = kmToAu(b.radiusKm);
-    if (!(R > 0) || f(t0) < 2 * R || f(t1) < 2 * R) return;
-    const dip = dipBelow(f, ds, a, z, R);
-    if (dip && !out.some((p) => p.id === b.id)) out.push({ id: b.id, jd: dip.t, distAu: dip.d });
-  };
   try {
+    // ---- The dates at which the ship's place is taken, once for all the worlds.
+    //
+    // 241 even dates to begin with. Then more where the path needs them: the date at which the ship is nearest the
+    // Sun between two dates (it was falling at the first and climbing at the second), and dates between any two at
+    // which its distance from the Sun differs by more than a quarter. So a dive at the Sun, and a quick crossing of
+    // the inner worlds' orbits, are looked at closely however long the whole trip is. (Even dates alone are 91 days
+    // apart on a 60-year coast: a fall to the Sun and back between two of them left no trace.)
+    const take = (t) => {
+      const s = legState(leg, t);
+      const d = vlen(s.r);
+      let rate = Array.isArray(s.v) ? dot(s.r, s.v) : NaN;
+      if (!Number.isFinite(rate)) { const e = (t1 - t0) * 1e-7, fwd = t + e <= t1; rate = (fwd ? 1 : -1) * (vlen(ship(fwd ? t + e : t - e)) - d); }
+      return { t, p: s.r, v: Array.isArray(s.v) && s.v.every(Number.isFinite) ? s.v : null, d, rate, apse: false };
+    };
+    const pts = evenDates(t0, t1, PASS_SAMPLES).map(take);
+    // (the worlds are looked at at the even dates, as before, and more finely only where the path crosses their
+    // distance from the Sun: see below. The dates added here serve the Sun, and say where those crossings are.)
+    const even = pts.slice();
+    const gap = (t1 - t0) * 1e-7;
+    for (let k = 0; k < pts.length - 1 && pts.length < PASS_MOST;) {
+      const a = pts[k], b = pts[k + 1];
+      let mid = null;
+      if (b.t - a.t > gap) {
+        if (a.rate < 0 && b.rate > 0 && !a.apse && !b.apse) { mid = take(lowest((t) => vlen(ship(t)), a.t, b.t).t); mid.apse = true; }
+        else if (Math.abs(b.d - a.d) > 0.25 * Math.min(a.d, b.d)) mid = take((a.t + b.t) / 2);
+      }
+      if (mid && mid.t - a.t > gap / 4 && b.t - mid.t > gap / 4) pts.splice(k + 1, 0, mid); else k++;
+    }
+    const N = pts.length - 1;
+    const ts = pts.map((x) => x.t), ps = pts.map((x) => x.p);
+    // how near the Sun and how far from it the path goes, so that a world whose own distance from the Sun never falls
+    // in that range is not looked at at all (most are not: a trip from Earth to Mars has no business with Neptune)
+    let nearest = Infinity, farthest = 0, stride = 0;
+    for (let k = 0; k <= N; k++) {
+      if (pts[k].d < nearest) nearest = pts[k].d;
+      if (pts[k].d > farthest) farthest = pts[k].d;
+      if (k) stride = Math.max(stride, vlen(vsub(ps[k], ps[k - 1])));
+    }
+    /**
+     * The distances from the Sun (at every date) or from a world (at the even dates), the dates themselves, and
+     * which way each distance is going (null where the ship's speed is not known).
+     */
+    const coarse = (id) => {
+      if (id === 'sun') return { ds: pts.map((x) => x.d), dates: ts, rates: pts.map((x) => x.rate) };
+      const n = even.length, ds = new Array(n), rates = new Array(n);
+      let known = true;
+      for (let k = 0; k < n; k++) {
+        const b = getStateUncached(id, even[k].t);
+        const rel = vsub(even[k].p, b.r);
+        ds[k] = vlen(rel);
+        if (even[k].v && Array.isArray(b.v)) rates[k] = dot(rel, vsub(even[k].v, b.v)); else known = false;
+      }
+      return { ds, dates: even.map((x) => x.t), rates: known ? rates : null };
+    };
+    /** A world's least and greatest distance from the Sun during the leg, and the room to leave round that range. */
+    const rangeOf = (b) => {
+      let lo = Infinity, hi = 0, step = 0, last = null;
+      for (let k = 0; k <= 8; k++) {
+        const r = vlen(getStateUncached(b.id, t0 + ((t1 - t0) * k) / 8).r);
+        if (r < lo) lo = r;
+        if (r > hi) hi = r;
+        if (last != null) step = Math.max(step, Math.abs(r - last));
+        last = r;
+      }
+      // (room for what lies between the dates looked at, for the world's size, and for its moons)
+      return { lo, hi, step, room: stride + step + kmToAu(b.radiusKm) + (moonsOf(b.id).length ? 0.3 : 0) };
+    };
+    const check = (b, f, ds, dates, rates = null) => {
+      const R = kmToAu(b.radiusKm);
+      if (!(R > 0) || f(t0) < 2 * R || f(t1) < 2 * R) return;
+      const dip = dipBelow(f, ds, dates, R, rates);
+      if (dip && !out.some((p) => p.id === b.id)) out.push({ id: b.id, jd: dip.t, distAu: dip.d });
+    };
+    /** Runs of n + 1 dates at which `near(k)` holds, each widened by one date either side: [first, last] indices. */
+    const runs = (near, n) => {
+      const list = [];
+      for (let k = 0; k <= n; k++) {
+        if (!near(k)) continue;
+        let e = k;
+        while (e < n && near(e + 1)) e++;
+        list.push([Math.max(0, k - 1), Math.min(n, e + 1)]);
+        k = e;
+      }
+      return list;
+    };
     for (const b of allBodies()) {
       if (b.type === 'moon') continue;
       if (b.type !== 'star' && b.type !== 'planet' && b.type !== 'dwarf' && b.type != null && !local.has(b.id)) continue;
-      if (outOfReach(b)) continue;
-      const f = to(b.id), ds = coarse(b.id);
-      check(b, f, ds, t0, t1);
+      const range = b.id === 'sun' ? null : rangeOf(b);
+      if (range && (farthest < range.lo - range.room || nearest > range.hi + range.room)) continue;
+      const f = to(b.id), { ds, dates: at, rates } = coarse(b.id);
+      check(b, f, ds, at, rates);
+      // A world goes round the Sun while the ship is on its way: where the path is at the world's own distance from
+      // the Sun, and the dates there are further apart than a fortieth of the world's year, it is looked at that
+      // finely. (On a trip of decades the dates far from the Sun are months apart, and Mercury's year is 88 days.)
+      if (range) {
+        const year = 2 * Math.PI * Math.sqrt((range.lo * range.lo * range.lo) / getMu('sun'));
+        // (between two dates the ship's distance from the Sun lies between its values at them: the nearest point
+        // to the Sun is itself one of the dates)
+        const m = range.step + 4 * kmToAu(b.radiusKm);
+        const crossing = (k) => k < N && Math.min(pts[k].d, pts[k + 1].d) < range.hi + m && Math.max(pts[k].d, pts[k + 1].d) > range.lo - m;
+        for (let k = 0; k < N && year > 0; k++) {
+          if (!crossing(k)) continue;
+          let e = k;
+          while (crossing(e + 1)) e++;
+          let widest = 0;
+          for (let q = k; q <= e; q++) widest = Math.max(widest, ts[q + 1] - ts[q]);
+          if (widest > year / 40) {
+            const dates = evenDates(ts[k], ts[e + 1], Math.min(1500, Math.max(8, Math.ceil((ts[e + 1] - ts[k]) / (year / 40)))));
+            check(b, f, dates.map(f), dates);
+          }
+          k = e;
+        }
+      }
       // its moons, wherever the path comes near enough to them (looked at more finely there: a moon goes round in days)
       for (const mid of moonsOf(b.id)) {
         const m = getBody(mid);
@@ -246,14 +330,9 @@ export function legPassesThrough(leg, ctx = null) {
         const limit = 1.5 * rel + 3 * kmToAu(m.radiusKm);
         const period = 2 * Math.PI * Math.sqrt((rel * rel * rel) / getMu(b.id));
         const fm = to(mid);
-        for (let k = 0; k <= PASS_SAMPLES; k++) {
-          if (!(ds[k] < limit)) continue;
-          let e = k;
-          while (e < PASS_SAMPLES && ds[e + 1] < limit) e++;
-          const a = t0 + ((t1 - t0) * Math.max(0, k - 1)) / PASS_SAMPLES, z = t0 + ((t1 - t0) * Math.min(PASS_SAMPLES, e + 1)) / PASS_SAMPLES;
-          const n = Math.min(1500, Math.max(40, Math.ceil((z - a) / (period / 40))));
-          check(m, fm, sampled(fm, a, z, n), a, z);
-          k = e;
+        for (const [i, j] of runs((k) => ds[k] < limit, ds.length - 1)) {
+          const dates = evenDates(at[i], at[j], Math.min(1500, Math.max(40, Math.ceil((at[j] - at[i]) / (period / 40)))));
+          check(m, fm, dates.map(fm), dates);
         }
       }
     }
@@ -262,6 +341,31 @@ export function legPassesThrough(leg, ctx = null) {
   passCache.set(key, out);
   if (passCache.size > PASS_KEPT) passCache.delete(passCache.keys().next().value);
   return out;
+}
+
+/** The paths waiting for a look in a quiet moment (see legPassesThroughLater): key -> [leg, ctx]. */
+const later = new Map();
+let laterTimer = null;
+/**
+ * Have a leg's path looked at in a quiet moment, so that the answer is there when the leg is shown: one look at a
+ * time, with a pause after each, and those who show trips are told only when something was found. (Looked at only
+ * when a ship was clicked, the warning came a moment after the panel and pushed the notes box under it down.)
+ */
+export function legPassesThroughLater(leg, ctx = null) {
+  const path = pathOf(leg, ctx);
+  if (!path || passCache.has(path.key) || looking.has(path.key) || later.has(path.key)) return;
+  later.set(path.key, [leg, ctx]);
+  const next = () => {
+    laterTimer = null;
+    const first = later.entries().next().value;
+    if (!first) return;
+    later.delete(first[0]);
+    let found = [];
+    try { found = legPassesThrough(first[1][0], first[1][1]); } catch { /* nothing to say */ }
+    if (found.length) announceTrajectoryUpdate();
+    if (later.size) laterTimer = setTimeout(next, 30);
+  };
+  laterTimer ??= setTimeout(next, 250);
 }
 
 /**
@@ -350,7 +454,7 @@ export function routeFlybys(obj, ctx) {
     const vIn = nbIn?.ok ? nbIn.vEnd : legIn.ballistic.v2;
     const vOut = nbOut?.ok ? nbOut.v0 : legOut.ballistic.v1;
     const pending = !nbIn || !nbOut;
-    const planet = perturberIdFor(stop.ref, (id) => ctx.byId.get(id));
+    const planet = perturberIdFor(stop.ref, (id) => objectOf(id, ctx));
     if (!planet) {
       const dv = vlen(vsub(vOut, vIn));
       out.push({ stopIndex: i, jd, ref: stop.ref, bodyId: null, pending, mismatchAuDay: dv, dv,

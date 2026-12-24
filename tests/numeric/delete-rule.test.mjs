@@ -4,6 +4,11 @@
 //   node --test tests/numeric/delete-rule.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { installPretendBrowser } from '../lib/pretend-browser.mjs';
 
 installPretendBrowser();
@@ -14,7 +19,7 @@ const { withoutObject, dependantsOf, describeDeletion } = await import('../../sr
 const { planCourse } = await import('../../src/sim/commands.js');
 const { computeTrajectoryNow, pendingTrajectoryCount } = await import('../../src/sim/trajectory.js');
 const { store, history, deleteObject } = await import('../../src/sim/store.js');
-const { applyScenario, emptyScenario } = await import('../../src/sim/scenario.js');
+const { applyScenario, emptyScenario, serializeScenario, validateScenario } = await import('../../src/sim/scenario.js');
 const { civilToJd, parseDateToJd } = await import('../../src/astro/time.js');
 
 initEphemeris(buildCatalog());
@@ -36,7 +41,10 @@ function route(ctx, stops, profile = 'thrust', accelG = 0.3) {
 /** Work every leg out in full (the background jobs, done now), so that both sides of a comparison are final. */
 function settle(ctx) {
   for (let pass = 0; pass < 3; pass++) {
-    for (const o of ctx.byId.values()) {
+    // (the objects, and the courses kept for deleted ones, which are worked out as objects of their own)
+    const all = new Map([...ctx.byId.values()].map((o) => [o.id, o]));
+    if (C.keptDef) for (const o of ctx.byId.values()) for (const n of C.keptRefsOf(o.motion)) { const g = C.keptDef(n); if (g) all.set(g.id, g); }
+    for (const o of all.values()) {
       if (o.motion?.kind !== 'route' || C.isSetAside(o.id, ctx)) continue;
       for (let i = 0; i < o.motion.stops.length - 1; i++) {
         if (o.motion.stops[i].departJd == null || (o.motion.stops[i + 1].aborted ?? o.motion.stops[i + 1]).arriveJd == null) continue;
@@ -46,7 +54,7 @@ function settle(ctx) {
         if (leg.driftParams) computeTrajectoryNow('drift', leg.driftParams);
       }
       const d = C.terminalDrift(o, ctx);
-      if (d) C.driftResult(d) ?? computeTrajectoryNow('drift', { key: `${d.t.toFixed(7)}|${d.r.map((x) => x.toFixed(11)).join(',')}|${d.v.map((x) => x.toFixed(13)).join(',')}`, r0: d.r, v0: d.v, t0: d.t });
+      if (d && d.r) C.driftResult(d) ?? computeTrajectoryNow('drift', { key: `${d.t.toFixed(7)}|${d.r.map((x) => x.toFixed(11)).join(',')}|${d.v.map((x) => x.toFixed(13)).join(',')}`, r0: d.r, v0: d.v, t0: d.t });
     }
     ctx.posCache.clear();
   }
@@ -92,7 +100,9 @@ test('a ship at a deleted base keeps the base\'s place on its world; one that ke
   // An escort 500 km off a station: it goes on keeping those 500 km from where the station would be, at every date.
   // (The first rule gave the gap up, and the question then said "nothing else moves" of a ship that moved 500 km.)
   const r2 = remove([station(), ship('e', 'Escort', orbit('st', 500))], 'st');
-  assert.deepEqual(r2.objects[0].motion, { ...orbit('st', 500), parent: null, parentMotion: station().motion, parentWas: 'Gateway Station' });
+  const keptAs = r2.objects[0].motion.parentKeptId;
+  assert.deepEqual(r2.objects[0].motion, { ...orbit('st', 500), parent: null, parentWas: 'Gateway Station', parentKeptId: keptAs });
+  assert.deepEqual(C.keptDef(keptAs).motion, station().motion, 'the station\'s motion is kept under that name');
   assert.ok(!refersTo(r2.objects, 'st'));
   assert.ok(worstKm('e', r2.before, r2.after, dates(T - 300, T + 3000, 60)) < EXACT, `it has not moved (${worstKm('e', r2.before, r2.after, dates(T - 300, T + 3000, 60))} km)`);
   sound(r2.after);
@@ -135,7 +145,8 @@ test('trips that start from, stop at and end at a deleted station keep their dat
   assert.equal(stop.ref, null);
   assert.equal(stop.kind, 'hold');
   assert.equal(stop.was, 'Gateway Station');
-  assert.deepEqual(stop.motion, st.motion);
+  assert.equal(stop.motion, undefined, 'by its name, not as a copy');
+  assert.deepEqual(C.stopStandIn(stop).motion, st.motion);
   assert.equal(C.nameOfStop(stop, after), 'where Gateway Station was');
   // for an older copy of the tool, which does not know a kept place as the end of a torch trip, the stop also carries
   // the point where the station would have been on arrival (it used to aim such a trip at the centre of the Sun)
@@ -161,7 +172,7 @@ test('the reviewer\'s case: a docked ship sent off with G, then its station dele
   assert.ok(ms < 3000, `deleting and working everything out again took ${ms.toFixed(0)} ms (it was 65 seconds)`);
   assert.ok(!refersTo(now, 'st'));
   sound(after);
-  assert.deepEqual(now[0].motion.stops[0].motion, st.motion, 'the trip now starts from the station\'s own orbit');
+  assert.deepEqual(C.stopStandIn(now[0].motion.stops[0]).motion, st.motion, 'the trip now starts from the station\'s own orbit');
   assert.equal(now[0].motion.stops[0].was, 'Hub Station');
   const leg = C.legData(now[0], 0, after);
   assert.ok(Math.hypot(...leg.P0) > 0.9, 'it starts near Earth, not at the centre of the Sun');
@@ -215,7 +226,7 @@ test('deleting a ship that is under way: what rode it takes its course; what cha
     const stop = o.motion.stops[1];
     assert.equal(stop.kind, 'hold');
     assert.equal(stop.was, 'Liner');
-    assert.deepEqual(stop.motion, liner.motion, 'the place kept is the liner\'s whole motion');
+    assert.deepEqual(C.stopStandIn(stop).motion, liner.motion, 'the place kept is the liner\'s whole motion');
     assert.equal(C.nameOfStop(stop, after), 'where Liner was');
     assert.equal(C.legArrival(a), C.legArrival(b), `${o.name}: arrives at the same instant`);
     assert.ok(worstKm(id, before, after, dates(T - 2, end + 60, 120)) < EXACT, `${o.name}: where it would have been, at every date (${worstKm(id, before, after, dates(T - 2, end + 60, 120))} km)`);
@@ -361,7 +372,7 @@ test('through the store: delete, then undo, gives back the very objects that wer
   assert.deepEqual(s.objects.map((x) => x.name), ['Ardent', 'Outbound']);
   assert.ok(!refersTo(s.objects, 'st'));
   assert.equal(s.selection, null);
-  assert.equal(s.focus, 'sun');
+  assert.equal(s.focus, 'earth', 'the camera goes on following the world the station was at');
   assert.deepEqual([...s.ctx.problems.keys()], []);
   history.undo();
   s = store.get();
@@ -404,15 +415,21 @@ test('two ships whose courses involve each other, deleted one after the other: n
       assert.ok(worst < EXACT, `after deleting ${name}, ${o.name} is where it was at every date (${worst} km)`);
     }
   }
-  // Yawl's stop is a named kept place: inside it, "Hauler" is that name; Rider, who was docked at Hauler, has her course
-  // with itself in her place
+  // Yawl's stop says the name Hauler's course is kept under. That course ends at where Gig was, and Gig's course, kept
+  // too, started from Hauler: it now says the same name, so the two kept courses refer to each other as the ships
+  // did. Rider, who was docked at Hauler, has her course; Escort keeps its distance from the same kept course.
   const stop = objects.find((o) => o.id === 'Y').motion.stops[1];
   assert.match(stop.keptId, /^gone:/);
   assert.equal(stop.was, 'Hauler');
-  assert.ok(JSON.stringify(stop.motion).includes(`"ref":"${stop.keptId}"`));
-  assert.deepEqual(C.keptRefsOf(objects.find((o) => o.id === 'Y').motion), [stop.keptId]);
-  assert.ok(JSON.stringify(objects.find((o) => o.id === 'R').motion).includes('"ref":"R"'));
+  assert.equal(stop.motion, undefined);
+  const haulers = C.keptDef(stop.keptId).motion;
+  const gigs = C.keptRefsOf(haulers).filter((n) => n !== stop.keptId);
+  assert.equal(gigs.length, 1, 'Hauler\'s kept course uses one other: Gig\'s');
+  assert.ok(JSON.stringify(C.keptDef(gigs[0]).motion).includes(`"keptId":"${stop.keptId}"`), 'and Gig\'s says Hauler\'s name');
+  assert.deepEqual(C.keptRefsOf(objects.find((o) => o.id === 'Y').motion).sort(), [stop.keptId, gigs[0]].sort());
+  assert.deepEqual(objects.find((o) => o.id === 'R').motion, haulers);
   assert.equal(objects.find((o) => o.id === 'E').motion.parentKeptId, stop.keptId);
+  assert.ok(!JSON.stringify(objects).includes('"motion":{"kind":"route","stops":[{"ref":null,"kind":"hold","motion"'), 'no copy is written into a stop');
   // such a story is saved and read again as it is, and a kept name that nothing declares is a missing reference
   const again = C.createContext(JSON.parse(JSON.stringify(objects)));
   settle(again);
@@ -438,6 +455,152 @@ test('R5-2: a kept stop handed to the route solver as it is stored is solved aga
     const live = C.resolveRoute({ profile: 'thrust', accelG, stops: [{ ref: 'earth', departStr: String(T + 10 + later) }, { ref: 'gw' }] }, ctx0, parseDateToJd);
     assert.equal(res.stops[1].arriveJd, live.stops[1].arriveJd);
     assert.equal(res.stops[1].was, 'Gateway');
-    assert.deepEqual(res.stops[1].motion, st.motion);
+    assert.equal(res.stops[1].keptId, kept.keptId);
+    assert.deepEqual(C.stopStandIn(res.stops[1]).motion, st.motion);
   }
+});
+
+// ---------------------------------------------------------------------------------------------- the final review: A3
+
+const fixture = (name) => JSON.parse(readFileSync(new URL(`../fixtures/${name}`, import.meta.url), 'utf8'));
+/** How many copies of a deleted thing's course are written out inside a motion (the older form), at any depth. */
+function copiesIn(m) {
+  if (!m) return 0;
+  let n = 0;
+  if (m.parentMotion) n += 1 + copiesIn(m.parentMotion);
+  for (const s of m.stops ?? []) for (const x of [s, s?.aborted]) {
+    if (x?.kind !== 'hold' || !x.motion) continue;
+    if (x.was != null && (x.motion.parent || x.motion.parentMotion || x.motion.parentKeptId || x.motion.kind === 'route' || x.motion.kind === 'fixed' || x.motion.kind === 'lagrange')) n += 1;
+    n += copiesIn(x.motion);
+  }
+  return n;
+}
+/** The story as it is saved, read in a fresh process (nothing remembered from this one): tests/lib/reopen-job.mjs. */
+function reopened(doc, dates) {
+  const dir = mkdtempSync(join(tmpdir(), 'ssm-reopen-'));
+  try {
+    const file = join(dir, 'story.json');
+    writeFileSync(file, JSON.stringify({ doc, dates }));
+    const run = spawnSync(process.execPath, [fileURLToPath(new URL('../lib/reopen-job.mjs', import.meta.url)), file], { encoding: 'utf8', maxBuffer: 1 << 28 });
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout.trim().split('\n').pop());
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+const worstOf = (ids, dates, where, was) => Math.max(0, ...ids.flatMap((id) => dates.map((t, k) => dist(where(id, t, k), was[id][k]) / KM)));
+
+test('A3: twelve ships that each call three times at the one before, deleted oldest first: the story does not swell, and nothing moves', () => {
+  // The final review's case (grow.mjs). Each stop at a deleted ship held a copy of that ship's whole trip, with the
+  // copies it held itself inside: 0.43 million characters at the 6th delete, 11.5 million at the 9th, which the
+  // browser would not store, and the page fell over at the 10th. A deleted thing's course is now kept once.
+  const objects = fixture('calling-ships.json');
+  assert.equal(objects.length, 12);
+  applyScenario({ ...emptyScenario(), objects }, 'replace');
+  const first = store.get().ctx;
+  settle(first);
+  sound(first);
+  const last = Math.max(...objects.flatMap((o) => (o.motion.stops ?? []).map((s) => s.arriveJd ?? 0)));
+  const span = dates(T - 5, last + 40, 70);
+  const was = Object.fromEntries(objects.map((o) => [o.id, span.map((t) => C.positionOf(o.id, t, first))]));
+  const size = () => JSON.stringify(serializeScenario()).length;
+  const size0 = size(), texts = [JSON.stringify(store.get().objects)];
+  let worst = 0, slowest = 0, biggest = 0;
+  for (let k = 0; k < 10; k++) {
+    const t0 = performance.now();
+    deleteObject(`g${k}`);
+    const ctx = store.get().ctx;
+    C.checkTrips(ctx);
+    slowest = Math.max(slowest, performance.now() - t0);
+    biggest = Math.max(biggest, size());
+    assert.ok(size() <= 1.5 * size0, `after ${k + 1} deletes the story is ${size()} characters (it began at ${size0})`);
+    assert.ok(slowest < 1500, `delete ${k + 1} took ${slowest.toFixed(0)} ms`);
+    texts.push(JSON.stringify(store.get().objects));
+    settle(ctx);
+    sound(ctx);
+    worst = Math.max(worst, worstOf(store.get().objects.map((o) => o.id), span, (id, t) => C.positionOf(id, t, ctx), was));
+    assert.ok(worst < EXACT, `after ${k + 1} deletes everything left is where it was at every date (${worst} km)`);
+  }
+  const s = store.get();
+  assert.equal(s.objects.length, 2);
+  assert.equal(copiesIn(s.objects[0].motion) + copiesIn(s.objects[1].motion), 0, 'no copy is written into a stop');
+  const doc = JSON.parse(JSON.stringify(serializeScenario()));
+  assert.equal(doc.version, 1);
+  assert.equal(Object.keys(doc.kept).length, 10, 'ten courses are kept, each once');
+  // read again in a fresh process, as after closing the browser: everything is where it was
+  const again = reopened(doc, span);
+  assert.deepEqual([again.ok, again.errors, again.problems], [true, [], []]);
+  assert.equal(again.text, JSON.stringify(s.objects.map((o) => o.motion)), 'the trips are read as they were saved');
+  const far = worstOf(s.objects.map((o) => o.id), span, (id, t, k) => again.at[id][k], was);
+  assert.ok(far < EXACT, `reopened, everything is where it was (${far} km)`);
+  // undo gives the story back delete by delete, the very text; redo deletes again
+  for (let k = 10; k > 0; k--) { history.undo(); assert.equal(JSON.stringify(store.get().objects), texts[k - 1], `undo ${k}`); }
+  assert.equal(size(), size0);
+  for (let k = 1; k <= 10; k++) { history.redo(); assert.equal(JSON.stringify(store.get().objects), texts[k], `redo ${k}`); }
+  console.log(`      [A3] 12 calling ships, 10 deletes: largest saved text ${biggest} characters (began at ${size0}), slowest delete ${slowest.toFixed(0)} ms, worst difference ${Math.max(worst, far)} km`);
+});
+
+test('A3: a story saved with copies inside copies opens, is slimmed, and everything is where the build that saved it had it', () => {
+  // tests/fixtures/nested-copies-ec4434a.json: two stories as the reviewed build saved them after deletes, and where
+  // that build had every object. (The second holds a copy that carries a name of the older kind, by which its own
+  // course referred to itself.)
+  for (const story of fixture('nested-copies-ec4434a.json').stories) {
+    const before = JSON.stringify(story.doc).length;
+    assert.ok(story.doc.objects.reduce((n, o) => n + copiesIn(o.motion), 0) > 0, 'the saved story holds copies');
+    const res = validateScenario(structuredClone(story.doc));
+    assert.equal(res.ok, true, res.errors?.join());
+    const objects = res.scenario.objects;
+    assert.equal(objects.reduce((n, o) => n + copiesIn(o.motion), 0), 0, `${story.name}: no copy is left written out`);
+    applyScenario(res.scenario, 'replace');
+    const ctx = store.get().ctx;
+    settle(ctx);
+    sound(ctx);
+    const ids = objects.map((o) => o.id);
+    assert.deepEqual(ids, Object.keys(story.at));
+    const worst = worstOf(ids, story.dates, (id, t) => C.positionOf(id, t, ctx), story.at);
+    assert.ok(worst < EXACT, `${story.name}: everything is where the build that saved it had it (${worst} km)`);
+    // saved again it is small, and read again (here, and in a fresh process) it is the same story
+    const doc = JSON.parse(JSON.stringify(serializeScenario()));
+    const after = JSON.stringify(doc).length;
+    // (a story with one copy of each course has nothing to lose: it is given names, a few characters each)
+    assert.ok(after < (story.deleted.length > 2 ? before / 3 : before * 1.1), `${story.name}: ${before} characters as it was saved, ${after} saved again`);
+    const twice = validateScenario(structuredClone(doc));
+    assert.deepEqual(twice.scenario.objects, objects, 'read again, nothing changes any more');
+    const again = reopened(doc, story.dates);
+    assert.deepEqual([again.ok, again.errors, again.problems], [true, [], []]);
+    assert.equal(again.text, JSON.stringify(objects.map((o) => o.motion)));
+    const far = worstOf(ids, story.dates, (id, t, k) => again.at[id][k], story.at);
+    assert.ok(far < EXACT, `${story.name}: and in a fresh process (${far} km)`);
+    console.log(`      [A3] ${story.name}: ${before} characters as saved, ${after} after slimming; worst difference ${Math.max(worst, far)} km`);
+  }
+});
+
+test('A3: merging a story into itself gives the copies their own kept courses, which see the copies', () => {
+  // Alder's trip ends at a station; Birch's ends at Alder. Delete Alder: Birch's stop says Alder's kept course, which
+  // ends "at the station". Merge the story into itself: the second Birch must travel to where a second Alder would
+  // be, at the SECOND station, so that deleting the first station does not touch it.
+  const st = station('st', 'Gateway Station');
+  const alder = ship('A', 'Alder', route(C.createContext([st]), [{ ref: 'mars', departStr: String(T + 3) }, { ref: 'st' }]));
+  const birch = ship('B', 'Birch', route(C.createContext([st, alder]), [{ ref: 'venus', departStr: String(T + 40) }, { ref: 'A' }]));
+  applyScenario({ ...emptyScenario(), objects: [st, alder, birch] }, 'replace');
+  deleteObject('A');
+  const doc = JSON.parse(JSON.stringify(serializeScenario()));
+  applyScenario(validateScenario(structuredClone(doc)).scenario, 'merge');
+  let s = store.get();
+  assert.equal(s.objects.length, 4);
+  const [st1, b1, st2, b2] = s.objects;
+  assert.deepEqual([st1.id, b1.id], ['st', 'B']);
+  assert.ok(st2.id !== 'st' && b2.id !== 'B');
+  assert.deepEqual(C.referencedIds(b1).filter((x) => s.ctx.byId.has(x)), ['st']);
+  assert.deepEqual(C.referencedIds(b2).filter((x) => s.ctx.byId.has(x)), [st2.id], 'the copy\'s kept course refers to the copy of the station');
+  settle(s.ctx);
+  sound(s.ctx);
+  const span = dates(T, T + 200, 40);
+  const was = span.map((t) => C.positionOf(b2.id, t, s.ctx));
+  assert.ok(Math.max(...span.map((t, k) => dist(C.positionOf('B', t, s.ctx), was[k]) / KM)) < EXACT, 'both are in the same place, as the two stations are');
+  deleteObject('st');
+  s = store.get();
+  settle(s.ctx);
+  sound(s.ctx);
+  assert.equal(s.objects.find((o) => o.id === b2.id), b2, 'the copy is not touched by deleting the first station');
+  assert.ok(Math.max(...span.map((t, k) => dist(C.positionOf(b2.id, t, s.ctx), was[k]) / KM)) < EXACT);
+  assert.ok(Math.max(...span.map((t, k) => dist(C.positionOf('B', t, s.ctx), was[k]) / KM)) < EXACT);
 });

@@ -119,13 +119,13 @@ export function computeThrust(p) {
   const gravity = meterWork(makeAccel(cached, { endpointIds: p.endpointIds, trapLimit: TRAP_LIMIT }), JOB_WORK_LIMIT);
   let sol, trapped = null;
   try {
-    sol = planManeuver(p.mode, p.P0, p.V0, p.t0, p.targetFn, p.a, gravity);
+    sol = planManeuver(p.mode, p.P0, p.V0, p.t0, p.targetFn, p.a, gravity, p.kin ?? null);
   } catch (err) {
     if (!overLimit(err) && !caught(err)) throw err;
     // Over the limit, or caught inside a world: the trip keeps its solution without gravity, as when the refinement
     // does not converge, and the result says which it was (the inspector puts the first in words; the second is what
     // "did not converge" always meant for such a trip, only that it used to take minutes to say so).
-    const kin = planManeuver(p.mode, p.P0, p.V0, p.t0, p.targetFn, p.a, null);
+    const kin = planManeuver(p.mode, p.P0, p.V0, p.t0, p.targetFn, p.a, null, p.kin ?? null);
     if (caught(err)) trapped = err.bodyId;
     sol = { ...kin, approximate: true, gravityRefined: false, refineFailure: trapped ? 'shooting did not converge' : 'work-limit' };
   }

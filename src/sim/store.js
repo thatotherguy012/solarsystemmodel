@@ -1,5 +1,5 @@
 // Tiny observable application state. The single source of mutable app state (DESIGN.md §10).
-import { createContext, isSetAside, referencedIds } from './custom.js';
+import { createContext, isSetAside, referencedIds, hostWorldId } from './custom.js';
 import { createHistory } from './history.js';
 import { withoutObject } from './dependants.js';
 import { hasBody } from './ephemeris.js';
@@ -130,6 +130,12 @@ export const store = createStore({
   focus: 'sun',
   /** counts the changes of `focus` that nobody asked for (see quietly): the camera then stays where it is */
   focusQuiet: 0,
+  /**
+   * counts the times the user has chosen where to look without choosing another object to follow: an overview
+   * (Inner system ...), Re-centre, a pan by hand (src/scene/renderer.js). An undo that brings back the thing he was
+   * following only follows it again if this has not moved since (src/sim/history.js, viewStamp).
+   */
+  viewChoice: 0,
   selection: null,
   toggles: { ...DEFAULT_TOGGLES },
   markerPx: 4,
@@ -168,16 +174,29 @@ export const quietly = (patch) => ('focus' in patch ? { ...patch, focusQuiet: (s
 /**
  * Let go of what points at an object that is no longer in the story: the selection, the followed object, the
  * measuring line. (After an undo or a redo; deleting does the same for the object it deletes.)
+ * @param {AppState} [before] the state before the change that took the objects away: the camera then goes on
+ *   following the world the followed thing was at (see afterFollowing)
  */
-export function dropStaleReferences() {
+export function dropStaleReferences(before = null) {
   const s = store.get();
   const there = (id) => id != null && (hasBody(id) || s.ctx.byId.has(id));
   const patch = {};
   if (s.selection && !there(s.selection)) patch.selection = null;
   if (s.multiSelection.some((id) => !there(id))) patch.multiSelection = s.multiSelection.filter(there);
-  if (s.focus !== 'sun' && !there(s.focus)) patch.focus = 'sun';
+  if (s.focus !== 'sun' && !there(s.focus)) patch.focus = before ? afterFollowing(s.focus, s.jd, before.ctx) : 'sun';
   if (s.measure && ((s.measure.a && !there(s.measure.a)) || (s.measure.b && !there(s.measure.b)))) { patch.measure = null; patch.measureArmed = false; }
   if (Object.keys(patch).length) store.set(quietly(patch));
+}
+
+/**
+ * What the camera follows once the thing it followed is gone: the world that thing was at or round (the world of a
+ * base, of a station in orbit, of a ship parked there), so that the view goes on travelling with what he was looking
+ * at; the Sun for something that was under way or out in space. Either way the camera does not move when the thing
+ * goes (see quietly). (It used to be the Sun always: as soon as time moved, the world slid out of the picture, and the
+ * story was saved as "follows the Sun, from 9,000 km", which opened on a blank screen.)
+ */
+export function afterFollowing(id, jd, ctx) {
+  try { return hostWorldId(id, jd, ctx) ?? 'sun'; } catch { return 'sun'; }
 }
 
 /**
@@ -188,6 +207,8 @@ export const history = createHistory(store, {
   limit: 100, cleanUp: dropStaleReferences,
   // what a step may take from the view and its opposite gives back (see history.js): never the camera's place itself
   viewKeys: ['selection', 'multiSelection', 'focus', 'measure'], viewPatch: (p) => quietly(p),
+  // (the followed object is given back only if he has not chosen where to look since: see viewChoice)
+  viewStamp: () => store.get().viewChoice, stampedKeys: ['focus'],
 });
 
 /**
@@ -417,7 +438,7 @@ export function deleteObject(id) {
   const patch = { objects: withoutObject(id, s.objects, s.ctx).objects };
   if (s.selection === id) patch.selection = null;
   if (s.multiSelection.includes(id)) patch.multiSelection = s.multiSelection.filter((x) => x !== id);
-  if (s.focus === id) patch.focus = 'sun'; // (from where the camera is: see quietly)
+  if (s.focus === id) patch.focus = afterFollowing(id, s.jd, s.ctx); // (from where the camera is: see quietly)
   if (s.measure && (s.measure.a === id || s.measure.b === id)) patch.measure = null;
   if (s.hiddenIds.includes(id)) patch.hiddenIds = s.hiddenIds.filter((x) => x !== id);
   return history.step(`delete ${o.name}`, () => store.set(quietly(patch)));

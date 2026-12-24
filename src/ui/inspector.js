@@ -15,7 +15,7 @@ import {
   isWaypoint, driveOf, driftResult, TYPE_GLYPHS, problemOf, onProblems,
 } from '../sim/custom.js';
 import { onTrajectoryUpdate } from '../sim/trajectory.js';
-import { ballisticSummary } from '../sim/legPhysics.js';
+import { ballisticSummary, legPassesThroughLater } from '../sim/legPhysics.js';
 import { TYPE_LABELS } from '../data/catalog.js';
 import { fmtAu, fmtKm, fmtMkm, fmtDist, fmtKmS, fmtSpeedKmS, fmtLightTime, fmtG, fmtDeg, fmtDuration, fmtNum, esc } from './format.js';
 import { ballisticHtml, auditHtml, flybysHtml, routeDeltaVHtml, thrustHtml, passesThroughHtml, legWarningsHtml } from './legInfo.js';
@@ -638,7 +638,25 @@ export function initInspector(app) {
     if (changed.some((k) => k === 'venusRadar' || k === 'quality')) requestAnimationFrame(() => requestAnimationFrame(() => refresh()));
   });
   // N-body legs / gravity audits finishing in the background
-  onTrajectoryUpdate(() => refresh(true));
+  onTrajectoryUpdate(() => { refresh(true); lookAhead(); });
+  // The warning that a trip's path goes through the Sun or a world is worked out apart from the trip, and not on the
+  // click that selects a ship (that would make the click slower). So that it is there with the panel all the same,
+  // and does not arrive a moment later and push the notes box down, the trip each ship would show is looked at ahead
+  // of time, in a quiet moment after the story or the date has changed (never while the clock is running).
+  let ahead = null;
+  function lookAhead() {
+    clearTimeout(ahead);
+    ahead = setTimeout(() => {
+      const s = store.get();
+      if (s.playing) return;
+      for (const o of s.objects) {
+        if (o.motion?.kind !== 'route' || problemOf(o.id, s.ctx)) continue;
+        try { const t = tripFacts(o, s.jd, s.ctx); if (t?.leg) legPassesThroughLater(t.leg, s.ctx); } catch { /* a trip that cannot be read has no path to look at */ }
+      }
+    }, 600);
+  }
+  store.subscribe((_s, changed) => { if (changed.some((k) => k === 'objects' || k === 'ctx' || k === 'jd' || k === 'playing')) lookAhead(); });
+  lookAhead();
   // an object found to be in a circle while trips were worked out: its buttons and its reason must show at once
   onProblems(() => { const s = store.get(); if (s.selection && (!problemOf(s.selection, s.ctx)) !== placedBuilt) { builtFor = s.selection; shell(s); } });
   shell(store.get());

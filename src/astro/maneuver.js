@@ -294,9 +294,15 @@ export function refineInterceptWithGravity(P0, V0, jd0, targetFn, a, gravity, ki
 /**
  * Convenience: plan a torch-ship maneuver. mode 'rendezvous' | 'intercept'. If `gravity` is given, the kinematic
  * solution is refined under it; if refinement fails the kinematic solution is returned with `approximate: true`.
+ * `start`: a gravity-free solution already found for exactly this maneuver (what solveIntercept or solveRendezvous
+ * returned): it is refined as it is, instead of being looked for again from nothing. (The search from nothing begins
+ * with a guess of one day. For a ship that flies past another, which gives chase a quarter of an hour later, the
+ * quarry a day on is wherever the chase has taken it, and the search settled on a second "solution" 27 hours after
+ * the true one: the story came back from the browser's storage with a trip that was not the one saved.)
  */
-export function planManeuver(mode, P0, V0, jd0, targetFn, a, gravity = null) {
-  const kin = mode === 'intercept' ? solveIntercept(P0, V0, jd0, targetFn, a) : solveRendezvous(P0, V0, jd0, targetFn, a);
+export function planManeuver(mode, P0, V0, jd0, targetFn, a, gravity = null, start = null) {
+  const kin = start?.ok && start.T > 0 && typeof start.stateAt === 'function' ? start
+    : mode === 'intercept' ? solveIntercept(P0, V0, jd0, targetFn, a) : solveRendezvous(P0, V0, jd0, targetFn, a);
   if (!kin.ok) return { ...kin, mode, approximate: true };
   if (!gravity) return { ...kin, mode, approximate: false, gravityRefined: false };
   const ref = mode === 'intercept'

@@ -93,6 +93,23 @@ function destStopFor(target) {
   return { ref: null, x, y, z, arriveJd: null, departJd: null };
 }
 
+/**
+ * The course as it will be saved, checked as it will be saved. The plan is worked out in full (under gravity), and
+ * that very motion is tried in a copy of the story. It is then flown, or refused before anything is saved, with
+ * the reason. (The quick check made while a course is planned uses the gravity-free solution, which can arrive many
+ * minutes apart from the saved one: a chase could be accepted and both ships set aside the next moment, or refused
+ * though it was sound.)
+ * @param {Object} obj the ship
+ * @param {Object} plan a plan from planCourse (ok)
+ * @param {Object[]} objects the story's objects as they will be when this course is saved
+ * @returns {{ok:true, motion:Object}|{ok:false, reason:string}}
+ */
+export function finalCourse(obj, plan, objects) {
+  const motion = plan.apply(true);
+  const p = problemIfSaved({ ...obj, motion }, objects);
+  return p ? { ok: false, reason: `with this course, ${(p.root ?? p).why}` } : { ok: true, motion };
+}
+
 /** Days for a Hohmann-like transfer between the radii of two heliocentric points. */
 export function hohmannDays(r1, r2) {
   const a = (vlen(r1) + vlen(r2)) / 2;

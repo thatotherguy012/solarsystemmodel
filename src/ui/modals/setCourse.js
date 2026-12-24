@@ -5,7 +5,7 @@
 import { parseDateToJd } from '../../astro/time.js';
 import { store } from '../../sim/store.js';
 import { driveOf, nameOf, DEFAULT_ACCEL_G } from '../../sim/custom.js';
-import { planCourse } from '../../sim/commands.js';
+import { planCourse, finalCourse } from '../../sim/commands.js';
 import { openModal, h } from '../modal.js';
 import { refPicker, FIXED_REF } from '../components.js';
 import { applyMotions, planText } from '../commandBar.js';
@@ -152,7 +152,10 @@ export function openSetCourse(app, id) {
   foot.querySelector('[data-a=apply]').addEventListener('click', () => {
     if (!plan) return;
     const s = store.get();
-    const motion = plan.apply(true);
+    // (checked as it will be saved: see finalCourse)
+    const course = finalCourse(obj, plan, s.objects);
+    if (!course.ok) { app.toast(`No course: ${obj.name}: ${course.reason}`, 'error', 7000); return; }
+    const motion = course.motion;
     const eta = motion.stops[motion.stops.length - 1].arriveJd;
     modal.close();
     applyMotions(app, [{ id, motion }], `Course set: ${plan.targetName}, ETA ${whenText(eta, s.jd)}`, `set the course of ${obj.name}`);

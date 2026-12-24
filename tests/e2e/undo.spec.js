@@ -193,6 +193,10 @@ test('a course given with G: its Undo button and Ctrl+Z are one and the same his
   await app.locator('#object-list .row[data-id="vesta"]').click();
   const third = app.locator('.toast', { hasText: 'Vesta' });
   await expect(third.locator('.toast-action')).toBeVisible();
+  // (the line is drawn one frame after it is made: src/ui/toast.js adds "show" then. The look "in one go" below asks
+  // for that class, so wait for the frame first: on a busy computer the look came before it, and the test failed
+  // though the tool was right. C4 of the final review.)
+  await expect(third).toHaveClass(/\bshow\b/);
   await app.evaluate(() => window.__ssm.store.set({ scenarioName: 'Renamed meanwhile' }));
   // (looked at in one go: waiting for "no button" would also be satisfied by the line running out its nine seconds)
   expect(await third.evaluate((el) => ({ onScreen: el.isConnected && el.classList.contains('show'), button: !!el.querySelector('.toast-action') }))).toEqual({ onScreen: true, button: false });
@@ -235,9 +239,14 @@ test('the question before deleting names what depends on the thing and what beco
   expect(after.map((o) => o.name)).toEqual(['Ardent', 'Far Horizon', 'Outbound', 'Bystander']);
   expect(JSON.stringify(after)).not.toContain('"st"');
   expect(after[0].motion).toEqual(orbit('earth', 42164));
-  expect(after[1].motion.stops[1]).toMatchObject({ ref: null, kind: 'hold', was: 'Hub Station', motion: orbit('earth', 42164) });
+  // (the station's orbit is kept once, under a name, and the stops say that name: A3 of the final review)
+  expect(after[1].motion.stops[1]).toMatchObject({ ref: null, kind: 'hold', was: 'Hub Station' });
+  const keptAs = after[1].motion.stops[1].keptId;
+  expect(keptAs).toMatch(/^gone:/);
+  expect(after[1].motion.stops[1].motion).toBeUndefined();
+  await expect.poll(async () => (await app.evaluate((KEY) => JSON.parse(localStorage.getItem(KEY)), KEY)).kept?.[keptAs]?.motion, { timeout: 8000 }).toEqual(orbit('earth', 42164));
   expect(JSON.stringify(after[1].motion.stops.map((x) => [x.arriveJd, x.departJd]))).toBe(farBefore);
-  expect(after[2].motion.stops[0]).toMatchObject({ ref: null, kind: 'hold', was: 'Hub Station' });
+  expect(after[2].motion.stops[0]).toMatchObject({ ref: null, kind: 'hold', was: 'Hub Station', keptId: keptAs });
   expect(await app.evaluate(() => window.__ssm.store.get().ctx.problems.size)).toBe(0);
   // Ardent is drawn, on its own (selected, so that it shows at this zoom, where a ship in orbit round Earth is one dot with Earth)
   await app.locator('#object-list .row.custom', { hasText: 'Ardent' }).click();
@@ -280,7 +289,8 @@ test('timed: a station deleted under a ship that was sent off from it no longer 
   expect(Date.now() - t0).toBeLessThan(12_000);
   const ship = await objectByName(app, 'Docked Ship');
   expect(JSON.stringify(ship)).not.toContain('"st"');
-  expect(ship.motion.stops[0].motion).toEqual(orbit('earth', 42164));
+  expect(ship.motion.stops[0]).toMatchObject({ ref: null, kind: 'hold', keptId: expect.stringMatching(/^gone:/) });
+  await expect.poll(async () => (await app.evaluate((KEY) => JSON.parse(localStorage.getItem(KEY)), KEY)).kept?.[ship.motion.stops[0].keptId]?.motion, { timeout: 8000 }).toEqual(orbit('earth', 42164));
   expect(await app.evaluate(() => window.__ssm.store.get().ctx.problems.size)).toBe(0);
   // reopen: the story comes back from the browser's storage, in seconds
   await app.waitForTimeout(1500);

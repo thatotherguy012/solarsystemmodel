@@ -168,7 +168,7 @@ test('an undo that takes away the selected or followed object lets go of it; not
   history.undo(); // Heron was never added
   const s = store.get();
   assert.equal(s.selection, null);
-  assert.equal(s.focus, 'sun');
+  assert.equal(s.focus, 'earth', 'the camera goes on following the world Heron was at (A2 of the final review)');
   assert.deepEqual(s.multiSelection, ['a']);
   assert.equal(s.measure, null);
 });
@@ -348,8 +348,8 @@ test('F12: an undo that brings back what was followed, selected and measured to 
   const quiet0 = store.get().focusQuiet;
   deleteObject('a');
   let s = store.get();
-  assert.deepEqual([s.selection, s.focus, s.measure], [null, 'sun', null]);
-  assert.ok(s.focusQuiet > quiet0, 'the view is told that nobody asked to go to the Sun: the camera stays where it is');
+  assert.deepEqual([s.selection, s.focus, s.measure], [null, 'earth', null]); // (Kestrel was in orbit round Earth: see A2 below)
+  assert.ok(s.focusQuiet > quiet0, 'the view is told that nobody asked to go anywhere: the camera stays where it is');
   history.undo();
   s = store.get();
   assert.equal(s.selection, 'a', 'selected again');
@@ -358,7 +358,7 @@ test('F12: an undo that brings back what was followed, selected and measured to 
   // redo takes them away again, undo gives them back again
   history.redo();
   s = store.get();
-  assert.deepEqual([s.selection, s.focus, s.measure], [null, 'sun', null]);
+  assert.deepEqual([s.selection, s.focus, s.measure], [null, 'earth', null]);
   history.undo();
   assert.deepEqual([store.get().selection, store.get().focus], ['a', 'a']);
 });
@@ -384,8 +384,8 @@ test('F12: undoing the adding of the ship that is followed lets go of it quietly
   const quiet0 = store.get().focusQuiet;
   history.undo();
   let s = store.get();
-  assert.deepEqual([s.objects.length, s.selection, s.focus], [0, null, 'sun']);
-  assert.ok(s.focusQuiet > quiet0, 'quietly: the camera stays where it is instead of flying to the Sun');
+  assert.deepEqual([s.objects.length, s.selection, s.focus], [0, null, 'earth']);
+  assert.ok(s.focusQuiet > quiet0, 'quietly: the camera stays where it is instead of flying off');
   history.redo();
   s = store.get();
   assert.deepEqual([s.objects.length, s.selection, s.focus], [1, 'a', 'a']);
@@ -434,4 +434,70 @@ test('R5-3: a course that refers to something not in the story is never written,
   assert.ok(setMotions([{ id: 'a', motion: old }, { id: 'b', motion: { kind: 'colocated', parent: 'earth', label: 'Docked' } }], 'two courses') != null);
   assert.equal(store.get().objects.find((o) => o.id === 'b').motion.parent, 'earth');
   assert.equal(store.get().objects.find((o) => o.id === 'a').motion.parent, 'mars');
+});
+
+// ---------------------------------------------------------------------------------------------- the final review: A2
+
+test('A2: when the thing he follows is deleted, the camera follows the world it was at; the Sun only for something out in space', async () => {
+  // It used to be the Sun always. The view did not jump, but as soon as time moved the world he was looking at slid
+  // out of the picture, and the story was saved as "follows the Sun" at the close-up distance: it opened on a blank
+  // screen, inside the Sun's glare.
+  const C = await import('../../src/sim/custom.js');
+  const place = (kind, parent, more = {}) => ({ kind, parent, ...more });
+  const orbit = (parent, aKm) => ({ kind: 'orbit', parent, aKm, e: 0, iDeg: 0, omDeg: 0, wDeg: 0, m0Deg: 0, epochJd: D });
+  const trip = (from, to, t0, t1) => ({ kind: 'route', profile: 'linear', stops: [{ ref: from, arriveJd: null, departJd: t0 }, { ref: to, arriveJd: t1, departJd: null }] });
+  const cases = [
+    ['a base on Mars', ship('x', 'Olympus Base', { type: 'base', motion: place('colocated', 'mars', { label: 'Surface', lat: 18.65, lon: 226.2 }) }), [], 'mars'],
+    ['a station in orbit round Earth', ship('x', 'Gateway Station', { type: 'station', motion: orbit('earth', 42164) }), [], 'earth'],
+    ['a ship docked at a station round Earth', ship('x', 'Ardent', { motion: place('colocated', 'st', { label: 'Docked' }) }), [ship('st', 'Gateway Station', { type: 'station', motion: orbit('earth', 42164) })], 'earth'],
+    ['a station at the Earth–Moon balance point L1', ship('x', 'Halfway', { type: 'station', motion: { kind: 'lagrange', primary: 'earth', secondary: 'moon', point: 'L1' } }), [], 'moon'],
+    ['a ship parked at Mars after its trip', ship('x', 'Corsair', { motion: trip('earth', 'mars', D - 40, D - 10) }), [], 'mars'],
+    ['a ship that has not left Earth yet', ship('x', 'Corsair', { motion: trip('earth', 'mars', D + 5, D + 40) }), [], 'earth'],
+    ['a ship under way', ship('x', 'Corsair', { motion: trip('earth', 'mars', D - 5, D + 40) }), [], 'sun'],
+    ['a buoy at a point in space', ship('x', 'Buoy', { type: 'other', motion: { kind: 'fixed', x: 2.2, y: -0.7, z: 0.05 } }), [], 'sun'],
+    ['something set aside', ship('x', 'Lost', { motion: place('colocated', 'nothing-there', { label: 'Docked' }) }), [], 'sun'],
+  ];
+  for (const [what, x, others, follows] of cases) {
+    fresh();
+    for (const o of others) upsertObject(o);
+    upsertObject(x);
+    history.clear();
+    if (C.hostWorldId) assert.equal(C.hostWorldId('x', D, store.get().ctx) ?? 'sun', follows, what);
+    if (what === 'something set aside') continue; // (it cannot be followed at all: the camera never goes to it)
+    store.set({ selection: 'x', focus: 'x', jd: D });
+    const quiet0 = store.get().focusQuiet;
+    deleteObject('x');
+    assert.equal(store.get().focus, follows, `${what}: after the delete the camera follows ${follows}`);
+    assert.ok(store.get().focusQuiet > quiet0, `${what}: and it is told not to move`);
+    history.undo();
+    assert.equal(store.get().focus, 'x', `${what}: an undo follows it again`);
+    history.redo();
+    assert.equal(store.get().focus, follows);
+    history.undo();
+  }
+  // a ship parked where something deleted was: the world that thing was at
+  fresh();
+  upsertObject(ship('st', 'Gateway Station', { type: 'station', motion: orbit('mars', 20000) }));
+  upsertObject(ship('x', 'Corsair', { motion: trip('earth', 'st', D - 40, D - 10) }));
+  deleteObject('st');
+  assert.equal(C.hostWorldId('x', D, store.get().ctx), 'mars');
+});
+
+test('A2 (N4): an overview or a pan by hand counts as choosing something else: undo then leaves the view alone', () => {
+  // Help says the thing is followed again "unless you have chosen something else since". Choosing "Inner system", or
+  // panning away by hand, leaves the followed object as the delete left it, so it used not to count.
+  for (const chooses of [false, true]) {
+    fresh();
+    upsertObject(ship('a', 'Kestrel'));
+    history.clear();
+    store.set({ selection: 'a', focus: 'a' });
+    deleteObject('a');
+    assert.equal(store.get().focus, 'earth');
+    // (what the view does on "Inner system", on Re-centre and at the end of a pan by hand: src/scene/renderer.js)
+    if (chooses) store.set({ viewChoice: store.get().viewChoice + 1 });
+    history.undo();
+    assert.equal(store.get().objects.length, 1);
+    assert.equal(store.get().focus, chooses ? 'earth' : 'a', chooses ? 'he has chosen where to look: the view is left alone' : 'followed again');
+    assert.equal(store.get().selection, 'a', 'selected again either way: he has not selected anything else');
+  }
 });

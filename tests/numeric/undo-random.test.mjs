@@ -34,7 +34,7 @@ const { initEphemeris, hasBody } = await import('../../src/sim/ephemeris.js');
 const C = await import('../../src/sim/custom.js');
 const { planCourse, planCutEngines } = await import('../../src/sim/commands.js');
 const { store, history, upsertObject, patchObject, deleteObject, upsertEvent, deleteEvent, setMotions, setHidden } = await import('../../src/sim/store.js');
-const { applyScenario, exampleScenario, validateScenario, saveNow, STORAGE_KEY } = await import('../../src/sim/scenario.js');
+const { applyScenario, exampleScenario, validateScenario, serializeScenario, saveNow, STORAGE_KEY } = await import('../../src/sim/scenario.js');
 const { civilToJd, parseDateToJd, formatJd } = await import('../../src/astro/time.js');
 const TR = await import('../../src/sim/trajectory.js');
 
@@ -128,8 +128,8 @@ function assertSound(when) {
       if (ref == null) continue;
       assert.ok(hasBody(ref) || s.ctx.byId.has(ref), `${when}: ${o.name} refers to ${ref}, which is not in the story`);
     }
-    // (a kept place that carries a name is referred to by that name only from inside itself: the name must be there)
-    for (const ref of C.keptRefsOf(o.motion)) assert.ok(s.ctx.kept.has(ref), `${when}: ${o.name} refers to the kept place ${ref}, which nothing in the story holds`);
+    // (the course of a deleted thing is kept under a name: every name in use must stand for a course, and be saved with the story)
+    for (const ref of C.keptRefsOf(o.motion)) assert.ok(C.keptDef(ref) && serializeScenario().kept?.[ref], `${when}: ${o.name} refers to the kept place ${ref}, which nothing in the story holds`);
   }
   C.checkTrips(s.ctx);
   assert.deepEqual([...s.ctx.problems.values()].map((p) => p.why), [], `${when}: nothing is set aside`);

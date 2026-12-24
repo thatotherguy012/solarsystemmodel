@@ -12,6 +12,11 @@
 //   node --test tests/numeric/set-aside.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { installPretendBrowser } from '../lib/pretend-browser.mjs';
 
 installPretendBrowser();
@@ -23,7 +28,21 @@ const C = await import('../../src/sim/custom.js');
 const TR = await import('../../src/sim/trajectory.js');
 const LB = await import('../../src/astro/lambert.js');
 const S = await import('../../src/sim/store.js');
-const { planCourse } = await import('../../src/sim/commands.js');
+const { planCourse, finalCourse: checkedCourse } = await import('../../src/sim/commands.js');
+/** The story as it is saved, read in a fresh process (nothing remembered from this one): tests/lib/reopen-job.mjs. */
+function reopened(doc, dates) {
+  const dir = mkdtempSync(join(tmpdir(), 'ssm-reopen-'));
+  try {
+    const file = join(dir, 'story.json');
+    writeFileSync(file, JSON.stringify({ doc, dates }));
+    const run = spawnSync(process.execPath, [fileURLToPath(new URL('../lib/reopen-job.mjs', import.meta.url)), file], { encoding: 'utf8', maxBuffer: 1 << 28 });
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout.trim().split('\n').pop());
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+// (finalCourse checks a course as it will be saved. A build that has none saved the course as planned: run against
+// such a build, the tests below then fail on what that build did, not on a missing name.)
+const finalCourse = checkedCourse ?? ((obj, plan) => ({ ok: true, motion: plan.apply(true) }));
 const { store, history } = await import('../../src/sim/store.js');
 const { applyScenario, validateScenario, serializeScenario, loadStored, saveNow, STORAGE_KEY } = await import('../../src/sim/scenario.js');
 const { migrateScenario } = await import('../../src/sim/migrate.js');
@@ -521,4 +540,156 @@ test('a place remembered for a date is dropped when the answer of a trip arrives
   const fresh = C.positionOf('r', t, C.createContext([runner]));
   assert.deepEqual(after, fresh, 'the place is the one a fresh look gives');
   assert.ok(Math.hypot(...after.map((x, k) => x - before[k])) * 149597870.7 > 1000, 'and not the one remembered from before the answer');
+});
+
+// ---------------------------------------------------------------------------------------------- the final review
+
+test('A1: ships that intercept one another in a ring, of any size, are refused in a moment', () => {
+  // Four ships, each sent with T after the next, the last after the first: the refusal was right but took 20
+  // seconds, and a story holding such a ring took 27 seconds to open (the reviewed build; the one before it
+  // answered in 0.035 s). An answer that rests on a provisional one was kept nowhere, so the same legs were worked
+  // out again at every trial of every solver above them.
+  const places = ['earth', 'mars', 'venus', 'ceres', 'jupiter'];
+  const D0 = 2519914.5;
+  const leg = (mode) => ({ profile: 'thrust', mode, accelG: 0.3 });
+  const ring = (n, mode) => Array.from({ length: n }, (_, k) => ship(`r${k}`, `Ring ${k}`, { kind: 'route', profile: 'thrust', accelG: 0.3, stops: [
+    { ref: places[k % 5], arriveJd: null, departJd: D0 + k * 0.5 }, { ref: `r${(k + 1) % n}`, arriveJd: D0 + 6 + k, departJd: null, leg: leg(mode) }] }));
+  const everyone = (n) => Array.from({ length: n }, (_, i) => ship(`r${i}`, `Pack ${i}`, { kind: 'route', profile: 'thrust', accelG: 0.3, stops: [
+    { ref: places[i % 5], arriveJd: null, departJd: D0 + i },
+    ...Array.from({ length: n - 1 }, (_, k) => { const t = D0 + 20 + i * 3 + k * 40; return { ref: `r${(i + 1 + k) % n}`, arriveJd: t, departJd: k < n - 2 ? t : null, leg: leg('intercept') }; })] }));
+  const stories = [['ring of intercepts 4', ring(4, 'intercept')]];
+  for (let n = 2; n <= 12; n++) { if (n !== 4) stories.push([`ring of intercepts ${n}`, ring(n, 'intercept')]); stories.push([`ring of ${n}`, ring(n, 'rendezvous')]); }
+  for (const n of [3, 5, 7]) stories.push([`everyone chases everyone, ${n} ships`, everyone(n)]);
+  for (const [what, objects] of stories) {
+    const t0 = performance.now();
+    const ctx = C.createContext(objects);
+    const ms = workOut(ctx, D0 + 6) + (performance.now() - t0);
+    within(ms, 500, what);
+    assert.equal(ctx.problems.size, objects.length, `${what}: every one of them is set aside`);
+    assert.match([...ctx.problems.values()][0].why, /so each waits for the other|so they go round in a circle/);
+  }
+  // made with the commands, as the reviewer did: three courses are sound, the fourth closes the ring and is refused
+  const T87 = civilToJd(2187, 3, 14);
+  let four = ['earth', 'mars', 'venus', 'ceres'].map((p, k) => ship(`s${k}`, ['Ardent', 'Bulldog', 'Corsair', 'Drake'][k], { kind: 'colocated', parent: p, label: 'Docked' }));
+  for (let k = 0; k < 3; k++) {
+    const plan = planCourse(four[k], { ref: `s${k + 1}` }, { mode: 'intercept' }, T87, C.createContext(four));
+    assert.equal(plan.ok, true, plan.reason);
+    const course = finalCourse(four[k], plan, four);
+    assert.equal(course.ok, true, course.reason);
+    four = four.map((o) => (o.id === `s${k}` ? { ...o, motion: course.motion } : o));
+  }
+  const t1 = performance.now();
+  const last = planCourse(four[3], { ref: 's0' }, { mode: 'intercept' }, T87, C.createContext(four));
+  const verdict = last.ok ? finalCourse(four[3], last, four) : last;
+  within(performance.now() - t1, 500, 'the refusal of the course that closes the ring');
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.reason, /go round in a circle|waits for the other/);
+});
+
+test('A6: a chase is checked as it is saved: accepted, it is flown; neither ship is set aside afterwards', () => {
+  // The reviewer's cases. Alder (0.05 g) at Earth, Birch (1 g) at the Moon: Alder flies past Birch; a quarter of an
+  // hour after it has passed, Birch gives chase. The course was accepted and both ships were set aside the next
+  // moment: the check judged Alder's arrival by its gravity-free solution, which at 0.05 g comes many minutes after
+  // the one that is saved and flown, so that Alder seemed still under way when Birch set out after it. Ten more
+  // cases (Earth and Mars) were refused outright for the same reason.
+  for (const [year, a, b, gA, gB, wait, mode] of [[2026, 'earth', 'moon', 0.05, 1, 0.01, 'intercept'], [2026, 'mars', 'phobos', 0.05, 1, 0.05, 'intercept'],
+    [2026, 'earth', 'mars', 0.05, 1, 0.01, 'rendezvous'], [2026, 'earth', 'mars', 0.05, 1, 0.05, 'intercept'], [2187, 'mars', 'earth', 0.05, 1, 0.01, 'intercept'], [2187, 'jupiter', 'europa', 0.05, 1, 0.2, 'rendezvous']]) {
+    const jd = civilToJd(year, 3, 14);
+    let alder = ship('A', 'Alder', { kind: 'colocated', parent: a, label: 'Docked' }, { drive: { kind: 'torch', accelG: gA } });
+    let birch = ship('B', 'Birch', { kind: 'colocated', parent: b, label: 'Docked' }, { drive: { kind: 'torch', accelG: gB } });
+    const past = planCourse(alder, { ref: 'B' }, { mode: 'intercept' }, jd, C.createContext([alder, birch]));
+    assert.equal(past.ok, true, past.reason);
+    alder = { ...alder, motion: finalCourse(alder, past, [alder, birch]).motion };
+    const arrive = alder.motion.stops.at(-1).arriveJd;
+    const what = `${a} to ${b}, ${year}, chase ${wait} d after the pass (${mode})`;
+    const chase = planCourse(birch, { ref: 'A' }, { mode }, arrive + wait, C.createContext([alder, birch]));
+    assert.equal(chase.ok, true, `${what}: ${chase.reason}`);
+    const course = finalCourse(birch, chase, [alder, birch]);
+    assert.equal(course.ok, true, `${what}: ${course.reason}`);
+    birch = { ...birch, motion: course.motion };
+    // the story as saved, read again: nothing is set aside, at once and after every trip has been worked out in full
+    const saved = JSON.parse(JSON.stringify([alder, birch]));
+    const ctx = C.createContext(saved);
+    C.checkTrips(ctx);
+    assert.deepEqual([...ctx.problems.values()].map((p) => p.why), [], `${what}: at once`);
+    for (let pass = 0; pass < 3; pass++) for (const o of saved) { const L = C.legData(o, 0, ctx); if (L.thrustParams) TR.computeTrajectoryNow('thrust', L.thrustParams); }
+    C.checkTrips(ctx);
+    assert.deepEqual([...ctx.problems.values()].map((p) => p.why), [], `${what}: after the trips are worked out`);
+    // and it is flown: Alder arrives when the story says, and Birch, once arrived, is with or past Alder, not at the Sun
+    assert.ok(Math.abs(C.legArrival(C.legData(saved[0], 0, ctx)) - arrive) < 1e-6, `${what}: Alder arrives when the story says`);
+    const end = saved[1].motion.stops.at(-1).arriveJd;
+    const gap = Math.hypot(...C.positionOf('B', end, ctx).map((x, k) => x - C.positionOf('A', end, ctx)[k])) * 149597870.7;
+    assert.ok(gap < 20000, `${what}: Birch reaches Alder (${gap.toFixed(0)} km apart at its arrival)`);
+    assert.ok(Math.hypot(...C.positionOf('A', end, ctx)) > 0.3);
+  }
+  // And the story must stay sound when it is opened again: in a fresh process, where no trip has been worked out
+  // yet (the browser after a reload). There the trip of the ship that was passed is worked out under gravity anew,
+  // with the chase now in the story; that search began again from nothing and settled on another "solution", 27
+  // hours later, at which the chaser is under way: both ships were set aside, although the check above had passed
+  // in the visit that made the story.
+  const made = [];
+  for (const [year, a, b, wait] of [[2026, 'earth', 'moon', 0.01], [2026, 'mars', 'phobos', 0.05]]) {
+    const jd = civilToJd(year, 3, 14);
+    let alder = ship('A', 'Alder', { kind: 'colocated', parent: a, label: 'Docked' }, { drive: { kind: 'torch', accelG: 0.05 } });
+    let birch = ship('B', 'Birch', { kind: 'colocated', parent: b, label: 'Docked' }, { drive: { kind: 'torch', accelG: 1 } });
+    alder = { ...alder, motion: finalCourse(alder, planCourse(alder, { ref: 'B' }, { mode: 'intercept' }, jd, C.createContext([alder, birch])), [alder, birch]).motion };
+    const passes = alder.motion.stops.at(-1).arriveJd;
+    birch = { ...birch, motion: finalCourse(birch, planCourse(birch, { ref: 'A' }, { mode: 'intercept' }, passes + wait, C.createContext([alder, birch])), [alder, birch]).motion };
+    made.push({ name: `made here: ${a} to ${b}, chase ${wait} d after the pass`, objects: [alder, birch] });
+  }
+  // (and six stories as the reviewed build saved them, which that build then set aside)
+  const savedThen = JSON.parse(readFileSync(new URL('../fixtures/chases-ec4434a.json', import.meta.url), 'utf8')).stories
+    .map((s) => ({ name: `saved by the reviewed build: ${s.kk}, ${s.y}, chase ${s.w} d after the pass`, objects: s.objects }));
+  for (const { name, objects } of [...made, ...savedThen]) {
+    const [alder, birch] = objects;
+    const passes = alder.motion.stops.at(-1).arriveJd, catches = birch.motion.stops.at(-1).arriveJd;
+    const again = reopened({ version: 1, ephemeris: 3, upgrade: 99, name: 'Chase', objects, events: [], view: null }, [passes, catches]);
+    assert.deepEqual([again.ok, again.errors, again.problems], [true, [], []], `${name}: opened again, nothing is set aside, also after every trip is worked out`);
+    const far = (k) => Math.hypot(...again.at.A[k].map((x, n) => x - again.at.B[k][n])) * 149597870.7;
+    assert.ok(far(0) < 5000, `${name}: Alder passes Birch when the story says (${far(0).toFixed(0)} km apart then)`);
+    assert.ok(far(1) < 20000, `${name}: Birch reaches Alder when the story says (${far(1).toFixed(0)} km apart then)`);
+  }
+  // a course that really closes a circle is refused before anything is saved, with the fault itself
+  const one = ship('A', 'Alpha', trip('earth', 'B', torch(), T + 5, T + 9));
+  const two = ship('B', 'Bravo', { kind: 'colocated', parent: 'mars', label: 'Docked' });
+  const plan = planCourse(two, { ref: 'A' }, { mode: 'rendezvous' }, T, C.createContext([one, two]));
+  const verdict = plan.ok ? finalCourse(two, plan, [one, two]) : plan;
+  assert.equal(verdict.ok, false);
+  assert.match(verdict.reason, /waits for the other/);
+});
+
+test('C3: a figure that cannot be read (an orbit of size 0, a word where a number belongs) sets the object aside, with the reason', () => {
+  // The story's text can be changed by hand. Such an object had no place and was simply missing from the picture:
+  // not drawn, not set aside, nothing said.
+  const good = ship('g', 'Good', orbit('mars', 9000));
+  const cases = [
+    [{ ...orbit('earth', 7000), aKm: 0 }, /size of its orbit/],
+    [{ ...orbit('earth', 7000), aKm: 'seven thousand' }, /size of its orbit/],
+    [{ ...orbit('earth', 7000), e: 1.4 }, /shape of its orbit/],
+    [{ ...orbit('earth', 7000), iDeg: 'steep' }, /an angle of its orbit/],
+    [{ ...orbit('earth', 7000), epochJd: 'yesterday' }, /date its orbit is counted from/],
+    [{ kind: 'fixed', x: 2.2, y: 'left a bit', z: 0 }, /its place in space/],
+    [{ kind: 'colocated', parent: 'mars', label: 'Surface', lat: 'north', lon: 10 }, /its place on the ground/],
+    [{ kind: 'lagrange', primary: 'earth', secondary: 'moon', point: 'L9' }, /its balance point/],
+    [trip('earth', 'mars', torch(), T + 1, 'soon'), /a date of its trip/],
+    [{ ...trip('earth', 'mars', torch(), T + 1, T + 9), accelG: 'fast' }, /acceleration of its drive/],
+  ];
+  for (const [motion, why] of cases) {
+    const bad = ship('b', 'Odd', motion);
+    const rider = ship('r', 'Rider', { kind: 'colocated', parent: 'b', label: 'Docked' });
+    const ctx = C.createContext([bad, rider, good]);
+    const p = C.problemOf('b', ctx);
+    assert.ok(p, `${JSON.stringify(motion).slice(0, 80)}: it is set aside`);
+    assert.match(p.why, /^Odd has a figure that cannot be read \(/);
+    assert.match(p.why, why);
+    assert.match(p.advice, /Edit Odd and enter it again/);
+    assert.match(C.problemOf('r', ctx).why, /depends on Odd, which is set aside/);
+    assert.equal(C.problemOf('g', ctx), null, 'nothing else is touched');
+    assert.doesNotThrow(() => C.positionOf('b', T + 2, ctx));
+  }
+  // every figure the tool itself writes is read: numbers, numbers as text (an older habit), and nothing at all where a figure is optional
+  for (const motion of [orbit('earth', 7000), { ...orbit('earth', 7000), aKm: '7000', e: undefined, iDeg: null }, { kind: 'fixed', x: '2.2', y: -0.7, z: 0 },
+    { kind: 'colocated', parent: 'mars', label: 'Surface', lat: 18.65, lon: 226.2 }, { kind: 'lagrange', primary: 'earth', secondary: 'moon', point: 'L1' }, trip('earth', 'mars', torch(), T + 1, T + 9)]) {
+    assert.equal(C.figureFault(motion), null, JSON.stringify(motion).slice(0, 80));
+  }
 });

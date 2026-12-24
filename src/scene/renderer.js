@@ -25,6 +25,20 @@ const FOV = 50;
 const TRANSITION_S = 0.6;
 const PICK_PX = 14;
 const DRAG_PX = 5;
+/**
+ * The camera distance (AU) a story opens at: the one saved with it, or the usual one for what it follows. A story
+ * saved "following the Sun" from inside the Sun's glare (within two radii of its centre) is opened at the usual
+ * distance: nobody looks at the Sun from there, but an earlier version saved that after the followed thing had been
+ * deleted, and such a story opened on a blank screen.
+ */
+export function openingDistance(s) {
+  const usual = focusDistanceFor(s.focus, s.jd, s.ctx, 0, s.look);
+  const d = s.cameraDistance;
+  if (!(d > 0) || !Number.isFinite(d)) return usual;
+  if (s.focus === 'sun' && d < 2 * (getBody('sun')?.radiusKm ?? 695700) / AU_KM) return usual;
+  return d;
+}
+
 /** Farthest point (AU from the Sun) accepted as a click target on the ecliptic plane. */
 const MAX_POINT_AU = 200;
 
@@ -176,6 +190,16 @@ export function createRenderer(container, opts) {
 
   /** Distance from the camera to the orbit target (the zoom level). */
   const camDistance = () => camera.position.distanceTo(controls.target);
+  /**
+   * The distance that is saved with the story and used when it is opened: from the camera to the followed object
+   * (which is at the origin here). With the view not panned that is the zoom level. Panned, it is not: the story
+   * opens centred on the followed object, the pan is not saved, and the zoom level of a close look at a spot far from
+   * that object would put the camera inside it. (Following the Sun from 9,000 km off a deleted station, the story
+   * opened on a blank screen: the camera was inside the Sun's glare.)
+   */
+  const savedDistance = () => { const d = camera.position.length(); return d > 0 && Number.isFinite(d) ? d : camDistance(); };
+  /** He has chosen where to look, without choosing another object to follow (src/sim/store.js, viewChoice). */
+  const choseView = () => store.set({ viewChoice: (store.get().viewChoice ?? 0) + 1 });
 
   /**
    * Start a camera move: to focus `id` (optional), to distance d1 (optional), to direction dir1 (optional). A focus
@@ -195,6 +219,11 @@ export function createRenderer(container, opts) {
     const dir0 = camera.position.clone().sub(controls.target).normalize();
     const toId = id ?? displayedFocus;
     const resetPan = recentre || toId !== displayedFocus;
+    // Re-centring a panned view on the object it follows: the camera keeps its distance from that object, and so
+    // turns to it from where it is. (Keeping the zoom level instead brought a close look at a far spot, 9,000 km
+    // from where a deleted station had been, to 9,000 km from the centre of the Sun: a blank screen.) With a small
+    // pan the two are the same to within a few per cent.
+    if (recentre && distance == null && toId === displayedFocus && controls.target.lengthSq() > 0) distance = savedDistance();
     transition = {
       fromPos: lastF.slice(), toId, t0: performance.now(), d0, d1: distance ?? d0,
       dir0, dir1: dir ? dir.clone().normalize() : dir0.clone(), dur: animate ? TRANSITION_S : 0,
@@ -220,6 +249,8 @@ export function createRenderer(container, opts) {
     transition = null;
     displayedFocus = s.focus;
     lastF = to.slice();
+    // (what is saved now: followed from this far. See savedDistance.)
+    queueMicrotask(() => store.set({ cameraDistance: savedDistance() }));
   }
 
   const tmpV = new THREE.Vector3();
@@ -284,17 +315,18 @@ export function createRenderer(container, opts) {
     switch (name) {
       case 'top': moveCamera({ dir: new THREE.Vector3(0, -1e-4, 1) }); break;
       case 'oblique': moveCamera({ dir: dirFor(35, cur) }); break;
-      case 'inner': moveCamera({ id: 'sun', distance: 3.5, dir: dirFor(35, cur), recentre: true }); break;
-      case 'belt': moveCamera({ id: 'sun', distance: 13, dir: new THREE.Vector3(0, -1e-4, 1), recentre: true }); break;
-      case 'outer': moveCamera({ id: 'sun', distance: 45, dir: dirFor(35, cur), recentre: true }); break;
-      case 'kuiper': moveCamera({ id: 'sun', distance: 110, dir: dirFor(35, cur), recentre: true }); break;
+      case 'inner': moveCamera({ id: 'sun', distance: 3.5, dir: dirFor(35, cur), recentre: true }); choseView(); break;
+      case 'belt': moveCamera({ id: 'sun', distance: 13, dir: new THREE.Vector3(0, -1e-4, 1), recentre: true }); choseView(); break;
+      case 'outer': moveCamera({ id: 'sun', distance: 45, dir: dirFor(35, cur), recentre: true }); choseView(); break;
+      case 'kuiper': moveCamera({ id: 'sun', distance: 110, dir: dirFor(35, cur), recentre: true }); choseView(); break;
       case 'frame': {
         // (a selected object that is set aside has no place to go to: the followed one is framed instead)
         const id = s.selection && placeOf(s.selection, s.jd, s.ctx) != null ? s.selection : s.focus;
         moveCamera({ id, distance: focusDistanceFor(id, s.jd, s.ctx, 0, s.look), dir: arrivalDir(id, s), recentre: true });
+        choseView();
         break;
       }
-      case 'recentre': moveCamera({ recentre: true }); break;
+      case 'recentre': moveCamera({ recentre: true }); choseView(); break;
       default: break;
     }
   }
@@ -406,7 +438,15 @@ export function createRenderer(container, opts) {
     } else showTip(null);
   });
   container.addEventListener('pointerleave', () => { setHover(null); showTip(null); lastMove = null; opts.onHover?.(null, null); });
-  controls.addEventListener('end', () => store.set({ cameraDistance: camDistance() }));
+  // (a pan by hand is a choice of where to look: turning and zooming about the same spot are not)
+  let targetAtStart = null;
+  controls.addEventListener('start', () => { targetAtStart = controls.target.clone(); });
+  controls.addEventListener('end', () => {
+    const pannedNow = targetAtStart != null && targetAtStart.distanceTo(controls.target) > 1e-6 * camDistance();
+    targetAtStart = null;
+    store.set({ cameraDistance: savedDistance() });
+    if (pannedNow) choseView();
+  });
 
   /**
    * Heliocentric point on the ecliptic plane (z = 0) under the pointer, or null when the ray misses it (looking
@@ -608,7 +648,10 @@ export function createRenderer(container, opts) {
     // followed world, it turns about a point in space and the limit has nothing to keep it out of: the camera stays
     // where it was after the thing it followed was deleted, 9,000 km from that spot, and is not pushed out to the
     // Sun's radius from it.)
-    controls.minDistance = fb && controls.target.length() > 4 * outside ? 2e-7 : outside;
+    // (And when the view has been moved a little away, to a spot on or near the world, as it is after a base that
+    // was followed is deleted: the camera is not pushed out from where it stands; it only cannot come closer.)
+    const off = controls.target.length();
+    controls.minDistance = fb && off > 4 * outside ? 2e-7 : off > 0 ? Math.min(outside, Math.max(camDistance(), 2e-7)) : outside;
     const near = fb && fbR * 0.1 < 1e-7 ? Math.max(fbR * 0.1, 1e-11) : 1e-7;
     if (!there.active && camera.near !== near) { camera.near = near; camera.updateProjectionMatrix(); }
     // drag inertia and wheel zoom are applied here; true while the camera is still moving
@@ -661,7 +704,7 @@ export function createRenderer(container, opts) {
       const dir = transition.dir0.clone().lerp(transition.dir1, e).normalize();
       controls.target.copy(transition.T0).lerp(transition.T1, e);
       camera.position.copy(controls.target).add(dir.multiplyScalar(d));
-      if (u >= 1) { transition = null; store.set({ cameraDistance: d }); }
+      if (u >= 1) { transition = null; store.set({ cameraDistance: savedDistance() }); }
     } else {
       // (something followed that has no place just now, set aside or gone, is not at the centre of the Sun: the
       // view stays where it was)
@@ -854,7 +897,7 @@ export function createRenderer(container, opts) {
 
   // initial sync & start
   custom.sync(store.get().objects, store.get().ctx);
-  const initDist = store.get().cameraDistance ?? focusDistanceFor(displayedFocus, store.get().jd, store.get().ctx, 0, store.get().look);
+  const initDist = openingDistance(store.get());
   camera.position.setLength(initDist);
   requestAnimationFrame(frame);
 
@@ -862,7 +905,7 @@ export function createRenderer(container, opts) {
     setView,
     moveCamera,
     /** Bring the pan offset back to the focused object. */
-    recentre() { moveCamera({ recentre: true }); },
+    recentre() { moveCamera({ recentre: true }); choseView(); },
     /** Subscribe to per-frame camera info ({distance, focus, jd, panned, F}). */
     onFrame(fn) { infoListeners.add(fn); return () => infoListeners.delete(fn); },
     /** Re-sync custom-object visuals (e.g. after a bulk import). */

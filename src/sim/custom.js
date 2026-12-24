@@ -190,13 +190,61 @@ function markCircle(ctx, ids, how) {
 }
 
 /**
+ * A figure of a motion that cannot be read, in words ("the size of its orbit"), or null when all can. A story's text
+ * can be changed by hand, and a file can be damaged: an orbit of size 0, or a word where a number belongs, gave no
+ * place at all, and nothing said why the object was missing from the picture. (A number written as text, "7000", is
+ * read as that number, as it always was.)
+ */
+export function figureFault(m) {
+  if (!m) return null;
+  const num = (v) => (typeof v === 'number' ? Number.isFinite(v) : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)));
+  const opt = (v) => v == null || num(v);
+  if (m.kind === 'orbit') {
+    if (!(num(m.aKm) && Number(m.aKm) > 0)) return 'the size of its orbit';
+    if (!opt(m.e) || (m.e != null && !(Number(m.e) >= 0 && Number(m.e) < 1))) return 'the shape of its orbit';
+    if (![m.iDeg, m.omDeg, m.wDeg, m.m0Deg].every(opt)) return 'an angle of its orbit';
+    if (!opt(m.epochJd)) return 'the date its orbit is counted from';
+    return null;
+  }
+  if (m.kind === 'colocated') return [m.lat, m.lon, m.altM].every(opt) ? null : 'its place on the ground';
+  if (m.kind === 'lagrange') return m.point == null || /^L[1-5]$/.test(m.point) ? null : 'its balance point';
+  if (m.kind === 'fixed') return [m.x, m.y, m.z].every(num) ? null : 'its place in space';
+  if (m.kind === 'route') {
+    if (!Array.isArray(m.stops)) return 'the stops of its trip';
+    if (m.accelG != null && !(num(m.accelG) && Number(m.accelG) > 0)) return 'the acceleration of its drive';
+    for (const s of m.stops) for (const x of [s, s?.aborted]) {
+      if (x === undefined || (x === null && s !== null)) continue;
+      if (!x || typeof x !== 'object') return 'a stop of its trip';
+      if (!opt(x.arriveJd) || !opt(x.departJd)) return 'a date of its trip';
+      if (!opt(x.parkAltKm)) return 'a height of its trip';
+      if (x.leg?.accelG != null && !(num(x.leg.accelG) && Number(x.leg.accelG) > 0)) return 'the acceleration of its drive';
+      if (isWaypoint(x)) { if (![x.x, x.y, x.z].every(num) || ![x.vx, x.vy, x.vz].every(opt)) return 'a point of its trip'; continue; }
+      if (isHold(x)) { const inner = x.motion ? figureFault(x.motion) : null; if (inner) return inner; continue; }
+      if (!x.ref && ![x.x, x.y, x.z].every(num)) return 'a point of its trip';
+    }
+  }
+  return null;
+}
+
+/**
  * Has this motion, or a place kept inside it, no place at all: placed at nothing (no parent and no kept motion in its
  * stead)? That is what is left of a reference to a deleted object that could not be worked out itself.
  */
-export function motionLost(m) {
+export function motionLost(m, seen = null) {
   if (!m) return false;
-  if (m.kind === 'orbit' || m.kind === 'colocated') return m.parent ? false : m.parentMotion ? motionLost(m.parentMotion) : true;
-  if (m.kind === 'route') return (m.stops || []).some((s) => (isHold(s) && s.motion && motionLost(s.motion)) || (isHold(s?.aborted) && s.aborted.motion && motionLost(s.aborted.motion)));
+  // (a kept motion by its name: lost when nothing declares the name, or when what it declares is lost. Kept motions
+  // may refer to one another in a ring, as the objects did: each is looked into once.)
+  const named = (name) => {
+    const g = keptDefs.get(name);
+    if (!g) return true;
+    seen ??= new Set();
+    if (seen.has(name)) return false;
+    seen.add(name);
+    return motionLost(g.motion, seen);
+  };
+  if (m.kind === 'orbit' || m.kind === 'colocated') return m.parent ? false : m.parentMotion ? motionLost(m.parentMotion, seen) : m.parentKeptId ? named(m.parentKeptId) : true;
+  const lostStop = (x) => isHold(x) && (x.motion ? motionLost(x.motion, seen) : x.keptId ? named(x.keptId) : false);
+  if (m.kind === 'route') return (m.stops || []).some((s) => lostStop(s) || lostStop(s?.aborted));
   return false;
 }
 
@@ -215,13 +263,16 @@ function findProblems(ctx) {
     }
     const placed = m.kind === 'orbit' || m.kind === 'colocated';
     const lostStop = m.kind === 'route' && motionLost(m);
-    if (m.kind === 'lagrange') {
+    const fault = figureFault(m);
+    if (fault) {
+      setProblem(ctx, o.id, { kind: 'figures', why: `${o.name} has a figure that cannot be read (${fault})`, advice: `Edit ${o.name} and enter it again.` });
+    } else if (m.kind === 'lagrange') {
       if (!(hasBody(m.primary) && hasBody(m.secondary))) setProblem(ctx, o.id, { kind: 'missing', why: `${o.name} is at a balance point between two worlds, and one of the two is not a world of this tool`, advice: `Edit ${o.name} and choose where it is.` });
     } else if (own.includes(o.id)) {
       setProblem(ctx, o.id, placed
         ? { kind: 'self', why: `${o.name} is placed at itself`, advice: `Edit ${o.name} and choose where it is.` }
         : { kind: 'self', why: `a stop of ${o.name}'s trip is ${o.name} itself`, advice: `Edit ${o.name} and choose another stop.` });
-    } else if (refs.some((r) => !hasBody(r) && !custom(r)) || keptRefsOf(m).some((r) => !ctx.kept.has(r)) || (placed && motionLost(m)) || lostStop) {
+    } else if (refs.some((r) => !hasBody(r) && !custom(r)) || keptRefsOf(m).some((r) => !ctx.kept.has(r) && !keptDefs.has(r)) || (placed && motionLost(m)) || lostStop) {
       setProblem(ctx, o.id, placed
         ? { kind: 'missing', why: `${o.name} was placed at something that is no longer in this story`, advice: `Edit ${o.name} and choose where it is.` }
         : { kind: 'missing', why: `a stop of ${o.name}'s trip is something that is no longer in this story`, advice: `Edit ${o.name} and choose another stop.` });
@@ -364,15 +415,45 @@ export const isHold = (s) => s?.kind === 'hold';
 
 // ------------------------------------------------------------------ stand-ins for deleted objects
 //
-// When an object is deleted, whatever referred to it keeps a copy of its whole motion in its place:
-//   a stop     { ref: null, kind: 'hold', was: 'Gateway Station', motion: { ...its motion, a route included... } }
-//   a parent   { kind: 'orbit', parent: null, parentWas: 'Gateway Station', parentMotion: { ... }, aKm, ... }
-// Such a copy is worked out as an object of its own, the STAND-IN, through the very code that worked the deleted
-// object out (customPosition, routeState, legData), so that "where Gateway Station was" is, at every date and to the
-// last bit, where Gateway Station would be. Copies with the same contents share one stand-in.
+// When an object is deleted, its whole motion is kept, ONCE, under a name, and whatever referred to the object says
+// that name in its place:
+//   a stop     { ref: null, kind: 'hold', was: 'Gateway Station', keptId: 'gone:1x2y3z' }
+//   a parent   { kind: 'orbit', parent: null, parentWas: 'Gateway Station', parentKeptId: 'gone:1x2y3z', aKm, ... }
+// The motion kept under a name is worked out as an object of its own, the STAND-IN, through the very code that worked
+// the deleted object out (customPosition, routeState, legData), so that "where Gateway Station was" is, at every date
+// and to the last bit, where Gateway Station would be.
+//
+// What a name stands for never changes: when a kept motion has to say something else (the next object is deleted, and
+// it referred to that one), it is written again under another name, and whatever used the old name is given the new
+// one (src/sim/dependants.js). So one register (keptDefs) serves every version of every story of a visit: the one on
+// screen, the ones undo goes back to, a file being read. A story is saved with the kept motions its objects use, in a
+// table of its own beside the objects (keptTable there), and they are put back into the register when it is read.
+//
+// (Before this, each stop carried a copy of the motion itself: { ..., was, motion: { ... } }, and a parent
+// `parentMotion`. Ships that called at one another several times then held copies inside copies, three times as much
+// at every delete, until the story could not be saved. Those forms are still read, and are worked out as they were;
+// a story that holds them is rewritten into names when it is opened: slimMotion in src/sim/dependants.js.)
 
 const standInByMotion = new WeakMap();
 const standInById = new Map();
+/** The kept motions of this visit, by name: name -> stand-in. Nothing is ever changed or taken out. */
+const keptDefs = new Map();
+/** The stand-in kept under a name, or null. */
+export const keptDef = (name) => keptDefs.get(name) ?? null;
+/**
+ * Keep a motion under a name, for good. (A name that is taken keeps what it has: by the way names are made, that is
+ * the same motion.) Returns the stand-in: { id: name, name: 'where X was', was, motion, standIn: true }.
+ */
+export function defineKept(name, was, motion) {
+  let g = keptDefs.get(name);
+  if (!g) {
+    g = { id: name, name: was ? `where ${was} was` : 'the place of a deleted object', was: was ?? null, motion, standIn: true };
+    keptDefs.set(name, g);
+  }
+  return g;
+}
+/** A name for a kept motion, made from a text that says all it depends on. */
+export const keptName = (text) => `${KEPT_PREFIX}${textHash(text)}`;
 function textHash(s) {
   let a = 0x811c9dc5, b = 0x1b873593;
   for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b ^ (b >>> 15), 0x85ebca6b) + c) | 0; }
@@ -391,22 +472,14 @@ function keptDraft(raw, routeProfile) {
 }
 
 /** Ids of stand-ins begin with this; no object of a story has such an id. */
-const KEPT_PREFIX = 'gone:';
+const KEPT_PREFIX = 'gone:'; // (a function declaration above uses it: it is only called after this line has run)
 /** Is this the id of a kept place (a stand-in), not of an object of the story? */
 export const isKeptId = (id) => typeof id === 'string' && id.startsWith(KEPT_PREFIX);
 /**
- * The name under which a deleted object's motion is kept when that motion involves the object itself (`keptId`).
- *
- * A shuttle leaves its mother ship, and the mother ship later flies to the shuttle. Delete the shuttle: the mother
- * ship's last stop keeps the shuttle's course, and that course starts "from the mother ship". The mother ship's own
- * course now involves the mother ship. Delete her too, and the copy of her course kept for whatever travels to her
- * would still say "from the mother ship", who is gone. So such a copy is given a name, and inside it "the mother
- * ship" is written as that name: the kept place refers to itself, as the ship's course referred to the ship.
- */
-export const keptIdFor = (id, motion) => `${KEPT_PREFIX}${textHash(`${id}|${JSON.stringify(motion)}`)}`;
-/**
- * The stand-in for a kept motion: { id, name, motion, standIn: true }. `keptId`: the name the kept place carries in
- * the story (see keptIdFor); without one, the id is made from what the motion says.
+ * The stand-in for a motion written out in the story itself (the older form, and a few small ones: the place a ship
+ * started from, once that was beside something deleted): { id, name, motion, standIn: true }. `keptId`: the name
+ * that copy carries in an older story, whose own course referred to itself by it; without one, the id is made from
+ * what the motion says.
  */
 export function standInOf(motion, was = null, keptId = null) {
   let g = standInByMotion.get(motion);
@@ -424,12 +497,19 @@ export function standInOf(motion, was = null, keptId = null) {
   standInByMotion.set(motion, g);
   return g;
 }
-/** Is this stop the kept place of a deleted object? */
-export const isKeptPlace = (s) => isHold(s) && s.was != null && !!s.motion;
-const stopStandIn = (s) => (isKeptPlace(s) ? standInOf(s.motion, s.was, s.keptId ?? null) : null);
-const parentStandIn = (m) => (m && !m.parent && m.parentMotion ? standInOf(m.parentMotion, m.parentWas, m.parentKeptId ?? null) : null);
+/** Is this stop the kept place of a deleted object (by name, or in the older form with the motion written out)? */
+export const isKeptPlace = (s) => isHold(s) && s.was != null && (!!s.motion || !!s.keptId);
+/** The stand-in a kept place stands at, or null (no kept place, or a name that nothing in this visit declares). */
+export const stopStandIn = (s) => (!isKeptPlace(s) ? null : s.motion ? standInOf(s.motion, s.was, s.keptId ?? null) : keptDefs.get(s.keptId) ?? null);
+/** The stand-in a motion is placed at, when that is the place of a deleted object; or null. */
+export const parentStandIn = (m) => (!m || m.parent ? null : m.parentMotion ? standInOf(m.parentMotion, m.parentWas, m.parentKeptId ?? null)
+  : m.parentKeptId ? keptDefs.get(m.parentKeptId) ?? null : null);
+/** Has this kept place (a stop) no place at all: nothing declares its name, or what is kept cannot be placed? */
+export const keptPlaceLost = (s) => isKeptPlace(s) && motionLost({ kind: 'route', stops: [{ ...s, aborted: undefined }] });
+/** Is this motion placed at the kept place of a deleted object (whether or not that place can be worked out)? */
+export const hasKeptParent = (m) => !!m && !m.parent && (!!m.parentMotion || !!m.parentKeptId);
 /** One of the user's objects, or the stand-in of a deleted one, by id. */
-export const objectOf = (id, ctx) => ctx.byId.get(id) ?? ctx.kept?.get(id) ?? standInById.get(id) ?? null;
+export const objectOf = (id, ctx) => ctx.byId.get(id) ?? ctx.kept?.get(id) ?? standInById.get(id) ?? keptDefs.get(id) ?? null;
 /** Every named kept place inside a motion, at any depth: visit(keptId, stand-in). */
 function namedKept(m, visit, depth = 0) {
   if (!m || depth > 40) return;
@@ -443,20 +523,26 @@ function namedKept(m, visit, depth = 0) {
     namedKept(x.motion, visit, depth + 1);
   }
 }
-/** The ids of every stand-in kept anywhere inside a motion. */
+/** The ids of every stand-in a motion uses, at any depth (also those the kept motions use in their turn). */
 function standInIdsOf(m) {
-  const out = [];
+  const out = [], seen = new Set();
+  const into = (g) => { out.push(g.id); if (!seen.has(g)) { seen.add(g); walk(g.motion); } }; // (kept motions may refer to one another in a ring)
   const walk = (mm) => {
     if (!mm) return;
     const p = parentStandIn(mm);
-    if (p) { out.push(p.id); walk(p.motion); }
-    if (mm.kind === 'route') for (const s of mm.stops || []) for (const x of [s, s?.aborted]) { if (isHold(x) && x.motion) { const g = stopStandIn(x); if (g) out.push(g.id); walk(x.motion); } }
+    if (p) into(p);
+    if (mm.kind === 'route') for (const s of mm.stops || []) for (const x of [s, s?.aborted]) {
+      if (!isHold(x)) continue;
+      const g = stopStandIn(x);
+      if (g) into(g);
+      else if (x.motion) walk(x.motion);
+    }
   };
   walk(m);
   return out;
 }
 /** Has this placed motion something to be placed at (an object, a world, or a kept motion)? */
-const hasParent = (m, ctx) => (m.parent ? idExists(m.parent, ctx) : !!m.parentMotion);
+const hasParent = (m, ctx) => (m.parent ? idExists(m.parent, ctx) : !!parentStandIn(m));
 /** Where the thing a motion is placed at is, or null. */
 export function parentPosition(m, jd, ctx, depth = 0) {
   if (m.parent) return positionOf(m.parent, jd, ctx, depth);
@@ -470,6 +556,14 @@ function parentVelocity(m, jd, ctx, depth) {
 }
 /** The name of what a motion is placed at: a world, an object, or "where Gateway Station was". */
 export const parentName = (m, ctx) => (m.parent ? nameOf(m.parent, ctx) : m.parentWas ? `where ${m.parentWas} was` : nameOf(m.parent, ctx));
+/**
+ * "at Mars", but "where Gateway Station was": the place of a deleted thing is named by a clause, and takes no "at".
+ * One wording for it everywhere: "Parked where Gateway Station was", "arrives where Gateway Station was", "keeping its
+ * distance from where Gateway Station was". (It read "Parked at where", "arrives at where", "Holding formation with where".)
+ */
+export const atPlace = (name) => (/^where /.test(name) ? name : `at ${name}`);
+/** Is this motion placed at the place of a deleted thing (its name is then "where X was")? */
+export const atKeptPlace = (m) => !!m && !m.parent && m.parentWas != null;
 const isZero = (v) => !v || (v[0] === 0 && v[1] === 0 && v[2] === 0);
 
 /**
@@ -587,8 +681,9 @@ export function stopFrameBody(ref, ctx, depth = 0) {
 /** The same for a motion at depth `depth` (a kept parent counts as one more object in the chain, as it did when it existed). */
 function motionFrameBody(m, ctx, depth) {
   if (m?.kind !== 'orbit' && m?.kind !== 'colocated') return null;
-  if (m.parent || !m.parentMotion) return stopFrameBody(m.parent, ctx, depth + 1);
-  return depth + 1 > MAX_DEPTH ? null : motionFrameBody(m.parentMotion, ctx, depth + 1);
+  const g = parentStandIn(m);
+  if (!g) return stopFrameBody(m.parent, ctx, depth + 1);
+  return depth + 1 > MAX_DEPTH ? null : motionFrameBody(g.motion, ctx, depth + 1);
 }
 
 /** stopFrameBody for a whole stop (hold stops in orbit about / co-located with a body use that body). */
@@ -668,7 +763,7 @@ function stopDynamic(stop, ctx) {
   if (!stop) return false;
   if (stop.ref) return !hasBody(stop.ref);
   if (isKeptPlace(stop)) return true; // (as the deleted object was: one of the user's objects)
-  if (isHold(stop)) return (stop.motion?.parent && !hasBody(stop.motion.parent)) || !!stop.motion?.parentMotion || false;
+  if (isHold(stop)) return (stop.motion?.parent && !hasBody(stop.motion.parent)) || hasKeptParent(stop.motion) || false;
   return false;
 }
 
@@ -696,10 +791,13 @@ export function thrustSetup(dep, t0, B, spec, endpointIds, ctx) {
   // the ship flew its rougher solution without gravity: for a moment it was not where it had been.)
   let tgtKey;
   if (B.ref && hasBody(B.ref)) tgtKey = B.ref;
-  else if (B.ref || (isHold(B) && B.motion)) tgtKey = `obj@${stateKey(targetFn(kin.arriveJd).r, [0, 0, 0])}@${stateKey(targetFn(t0).r, [0, 0, 0])}`;
+  else if (B.ref || isKeptPlace(B) || (isHold(B) && B.motion)) tgtKey = `obj@${stateKey(targetFn(kin.arriveJd).r, [0, 0, 0])}@${stateKey(targetFn(t0).r, [0, 0, 0])}`;
   else tgtKey = `pt:${stateKey(targetFn(t0).r, targetFn(t0).v)}`;
   const key = [t0.toFixed(7), stateKey(dep.r, dep.v), spec.mode, a.toPrecision(12), tgtKey, endpointIds.join('+')].join('|');
-  return { a, kin, targetFn, params: { key, P0: dep.r, V0: dep.v, t0, a, mode: spec.mode, targetFn, Tkin: kin.T, endpointIds } };
+  // (`kin`: the job refines this very solution under gravity. It was found here, where a ship that is asked about
+  // while its own trip is in hand answers as if it had not left; looked for again by the job, later and without
+  // that, it could be another solution altogether: see planManeuver.)
+  return { a, kin, targetFn, params: { key, P0: dep.r, V0: dep.v, t0, a, mode: spec.mode, targetFn, Tkin: kin.T, endpointIds, kin } };
 }
 
 /**
@@ -762,10 +860,31 @@ export function legData(obj, i, ctx, depth = 0) {
   for (let k = stack.length - 1; k >= 0; k--) if (stack[k].leg && stack[k].key === ck) { at = k; break; }
   if (at >= 0) {
     const f = stack[at];
-    if (f.checking && !ctx.provisional) { f.circle ??= stack.slice(at).map((x) => x.id); rests(ctx, stack, at + 1); } else rests(ctx, stack, at);
+    if (f.checking && !ctx.provisional) {
+      f.circle ??= stack.slice(at).map((x) => x.id);
+      // The verdict is in: this is a circle, and it will be marked when the leg that is being checked is done.
+      // Nothing worked out above it from here on can change that, so it is cut short (see ctx.verdict below).
+      ctx.verdict ??= f;
+      rests(ctx, stack, at + 1, f);
+    } else rests(ctx, stack, at, f);
     return provisionalLeg(obj, i, f, ctx);
   }
-  const frame = { leg: true, key: ck, id: obj.id, resting: false, checking: false, circle: null, before: (jd) => stopStateOf(A, jd, ctx, depth, obj.id) };
+  // A circle has been found beneath (ctx.verdict), and the work above it is only being wound up: every further
+  // question gets the same empty answer at once. (Going on working legs out there, among ships that all chase one
+  // another, took minutes.)
+  if (ctx.verdict) return nowhereLeg(obj, i);
+  // ---- An answer that rests on a provisional one is kept for as long as the work it belongs to is in hand.
+  //
+  // Such an answer goes into no lasting cache (it is only good for the trial that asked). But the trial asks again
+  // and again: the solver of Ardent's leg asks where Bulldog is at dozens of dates, each of which needs Bulldog's
+  // leg, which asks where Corsair is at dozens of dates... Worked out afresh each time, four ships intercepting one
+  // another in a ring took 20 seconds to be refused, and a story holding such a ring 27 seconds to open. The answer
+  // is the same every time while the same legs are in hand beneath it and the provisional answers it rested on are
+  // the same ones, so it is remembered for exactly that long (restMemo, emptied when the work in hand is done).
+  const mk = `${ck}|${ctx.provisional | 0}|${legsInHand(stack)}`;
+  const kept = ctx.restMemo?.get(mk);
+  if (kept && kept.key === key && stillRests(ctx, stack, kept.hits)) return kept.data;
+  const frame = { leg: true, n: ++frameCount, key: ck, id: obj.id, resting: false, checking: false, circle: null, hits: null, before: (jd) => stopStateOf(A, jd, ctx, depth, obj.id) };
   stack.push(frame);
   let data;
   try {
@@ -778,9 +897,27 @@ export function legData(obj, i, ctx, depth = 0) {
     }
   } finally {
     stack.pop();
+    if (ctx.verdict === frame) ctx.verdict = null;
+    if (!stack.length) { ctx.restMemo = null; ctx.verdict = null; }
   }
   if (isSetAside(obj.id, ctx)) return setAsideLeg(obj, i); // found to be in a circle, or to depend on one, meanwhile
-  if (frame.resting) { data.tentative = true; ctx.tentative = (ctx.tentative ?? 0) + 1; return data; } // good for the trial that asked; kept nowhere
+  if (frame.resting) {
+    data.tentative = true;
+    ctx.tentative = (ctx.tentative ?? 0) + 1;
+    if (stack.length && frame.hits?.size) {
+      // This leg could only be worked out by asking about work that is still in hand beneath it (Hound's chase, asked
+      // for by the solver of Fox's leg, needs to know where Fox will be). For that work it is as if this leg had not
+      // begun: the ship where it is before it leaves. That is the same answer at every trial, it does not depend on
+      // the half-finished work that asked, and it is what is true whenever the story is sound (Fox has passed before
+      // Hound sets out). The work that asked is then checked on its finished solution (touchLeg). Handing over this
+      // leg as worked out against a provisional Fox instead made Fox's own leg come out as another trip, and a
+      // chase that had just been accepted was set aside. Kept in no lasting cache; remembered for this work only.
+      const asIf = provisionalLeg(obj, i, frame, ctx);
+      (ctx.restMemo ??= new Map()).set(mk, { key, data: asIf, hits: frame.hits });
+      return asIf;
+    }
+    return data;
+  }
   // background work is asked for only now that the leg is known to be sound
   if (data.driftParams) data.driftKey = requestTrajectory('drift', data.driftParams, data.trajGroup).key;
   if (data.thrustParams) data.thrustKey = requestTrajectory('thrust', data.thrustParams, data.trajGroup).key;
@@ -794,20 +931,66 @@ export function legData(obj, i, ctx, depth = 0) {
 export function stopSetAside(s, ctx) {
   if (!s) return false;
   if (s.ref) return isSetAside(s.ref, ctx);
-  if (!isHold(s) || !s.motion) return false;
-  if (motionLost(s.motion)) return true;
+  if (!isHold(s) || !(s.motion || s.keptId)) return false;
+  const own = { kind: 'route', stops: [{ ...s, aborted: undefined }] }; // (the stop by itself, as a motion)
+  if (motionLost(own)) return true;
   const g = stopStandIn(s);
   if (g && isSetAside(g.id, ctx)) return true;
-  return referencedIds({ motion: s.motion }).some((id) => id != null && !hasBody(id) && (isSetAside(id, ctx) || !ctx.byId.has(id)));
+  return referencedIds({ motion: own }).some((id) => id != null && !hasBody(id) && (isSetAside(id, ctx) || !ctx.byId.has(id)));
 }
 
 /** How deep provisional answers may rest on one another (see provisionalLeg). */
 const PROVISIONAL_DEPTH = 3;
 
-/** Mark the work in hand, from index `from` up, as resting on a provisional answer (see legData). */
-function rests(ctx, stack, from) {
-  for (let k = from; k < stack.length; k++) stack[k].resting = true;
+/** A leg that answers "nowhere" at once: what is handed out while the work above a found circle is wound up. */
+function nowhereLeg(obj, i) {
+  const leg = setAsideLeg(obj, i);
+  leg.setAside = false;
+  leg.tentative = true;
+  leg.provisionalState = () => ({ r: NOWHERE(), v: [0, 0, 0] });
+  return leg;
+}
+
+/** Each piece of work in hand has a number of its own (see legData, restMemo). */
+let frameCount = 0;
+
+/**
+ * Mark the work in hand, from index `from` up, as resting on a provisional answer (see legData). `hit`: the piece
+ * of work that was asked for again and gave that answer; what lies above it notes that it rested on it, and whether
+ * it was being checked at the time (a leg asked for again while it is being checked is a circle, not a trial).
+ */
+function rests(ctx, stack, from, hit = null) {
+  let above = false;
+  for (let k = 0; k < stack.length; k++) {
+    const f = stack[k];
+    if (k >= from) f.resting = true;
+    if (hit && above) (f.hits ??= new Map()).set(hit.n, hit.leg ? !!hit.checking : null);
+    if (f === hit) above = true;
+  }
   ctx.tentative = (ctx.tentative ?? 0) + 1;
+}
+
+/** The legs in hand, by their numbers: part of the name a resting answer is remembered under. */
+function legsInHand(stack) {
+  let s = '';
+  for (const f of stack) if (f.leg) s += `${f.n},`;
+  return s;
+}
+
+/**
+ * Is everything a remembered answer rested on still in hand, and in the same state (being checked or not)? If so,
+ * the work in hand now rests on it too, exactly as it did when the answer was worked out.
+ */
+function stillRests(ctx, stack, hits) {
+  for (const [n, checking] of hits) {
+    const f = stack.find((x) => x.n === n);
+    if (!f || (f.leg && !!f.checking !== checking)) return false;
+  }
+  for (const [n, checking] of hits) {
+    const at = stack.findIndex((x) => x.n === n);
+    rests(ctx, stack, checking === true ? at + 1 : at, stack[at]);
+  }
+  return true;
 }
 
 /** The provisional answer for a leg that is still being worked out: the ship as if it had not left on it (see legData). */
@@ -825,6 +1008,16 @@ function provisionalLeg(obj, i, frame, ctx) {
   return leg;
 }
 
+/** The worked-out answer of a torch leg's refinement under gravity, if it is there (it is asked for nowhere here). */
+const refinedNow = (data) => (data.thrustParams ? peekTrajectory(trajectoryKey('thrust', data.thrustParams)) : null);
+/** The date at which a torch leg's arrival is judged (see touchLeg), or null. */
+function arrivalToJudge(data) {
+  const res = refinedNow(data);
+  if (res?.ok && res.sol && Number.isFinite(res.sol.arriveJd)) return res.sol.arriveJd;
+  if (Number.isFinite(data.t1)) return data.t1;
+  return data.thrust?.kin?.ok ? data.thrust.kin.arriveJd : null;
+}
+
 /**
  * Ask once more for exactly what a leg's solution rests on, and nothing else: where it starts, and where its end is
  * at the date it arrives. (No trial dates: those are the solver's own business.) Called by legData for a leg that
@@ -836,7 +1029,13 @@ function touchLeg(obj, i, data, ctx, depth) {
   const B = Bcut.aborted ?? Bcut;
   if (data.profile === 'drift') { arrivalStateOf(obj, i, ctx, depth); stopPosition(Bcut, data.tEnd, ctx, depth, obj.id); return; }
   stopStateOf(A, data.t0, ctx, depth, obj.id);
-  if (data.thrust?.kin?.ok && data.targetFn) data.targetFn(data.thrust.kin.arriveJd);
+  // Where its end is when it arrives. "When it arrives" is the date of the solution that is flown: the one worked out
+  // under gravity, if that is there; until it is, the arrival date the story itself holds, which is that solution's
+  // date in any story the tool saved. Not the date of the gravity-free solution: that can be many minutes later,
+  // and a ship that had flown past another then seemed to arrive after the other had set out to chase it, so that a
+  // chase just accepted, or a story just opened, had both ships set aside.
+  const when = data.profile === 'thrust' && data.targetFn ? arrivalToJudge(data) : null;
+  if (when != null) data.targetFn(when);
   else stopPosition(B, data.t1, ctx, depth, obj.id);
   if (data.profile === 'ballistic') { stopFrameVelocity(A, data.t0, ctx, depth); stopFrameVelocity(B, data.t1, ctx, depth); }
 }
@@ -1149,6 +1348,36 @@ export function routeState(obj, jd, ctx, depth = 0) {
   return stopStateOf(m.stops[ph.stop], jd, ctx, depth, obj.id);
 }
 
+/**
+ * The world one of the user's objects is at or round at a date: the world of a base, of a station in orbit, of a ship
+ * parked or docked there (followed through other objects, and through the courses kept for deleted ones). Null for
+ * something under way, at a point in space, or with no place. Used when the thing the camera follows is deleted: the
+ * camera then follows this world (src/sim/store.js).
+ * @returns {string|null} a body id
+ */
+export function hostWorldId(id, jd, ctx, depth = 0) {
+  if (id == null || depth > 2 * MAX_DEPTH) return null;
+  if (hasBody(id)) return id === 'sun' ? null : id;
+  const o = objectOf(id, ctx);
+  if (!o || isSetAside(o.id, ctx)) return null;
+  const of = (m) => {
+    if (!m) return null;
+    if (m.kind === 'orbit' || m.kind === 'colocated') return hostWorldId(m.parent ?? parentStandIn(m)?.id ?? null, jd, ctx, depth + 1);
+    if (m.kind === 'lagrange') return hostWorldId(m.point === 'L1' || m.point === 'L2' ? m.secondary : m.primary, jd, ctx, depth + 1);
+    return null;
+  };
+  const m = o.motion || {};
+  if (m.kind !== 'route') return of(m);
+  const ph = routePhase(m, jd);
+  if (ph.kind === 'transit' || ph.stop == null) return null;
+  if (ph.kind === 'arrived' && terminalDrift(o, ctx)) return null;
+  const s = m.stops[ph.stop];
+  if (s?.ref) return hostWorldId(s.ref, jd, ctx, depth + 1);
+  if (!isHold(s)) return null;
+  const g = stopStandIn(s);
+  return g ? hostWorldId(g.id, jd, ctx, depth + 1) : of(s.motion);
+}
+
 /** The body / object a route ship is parked at (for the label offset), or null while moving or drifting. */
 export function routeAnchor(obj, jd, ctx) {
   const m = obj.motion;
@@ -1157,7 +1386,8 @@ export function routeAnchor(obj, jd, ctx) {
   if (ph.kind === 'arrived' && terminalDrift(obj, ctx)) return null; // (flying on, or not worked out yet)
   const s = m.stops[ph.stop];
   if (s?.ref) return s.ref;
-  if (isHold(s) && s.motion?.kind === 'colocated') return s.motion.parent;
+  const own = isHold(s) ? stopStandIn(s)?.motion ?? s.motion : null; // (its starting place, or the kept course of something deleted)
+  if (own?.kind === 'colocated') return own.parent;
   return null;
 }
 
@@ -1207,15 +1437,16 @@ export function customPosition(obj, jd, ctx, depth = 0) {
   // on, are set aside. With a trip being worked out in between it is a trial of that trip's solver, and gets a
   // provisional answer: see legData.
   const stack = (ctx.work ??= []);
+  if (ctx.verdict) return NOWHERE(); // (a circle has been found beneath: the work above it is only being wound up)
   const key = `${obj.id}@${jd}`;
   let at = -1;
   for (let k = stack.length - 1; k >= 0; k--) if (!stack[k].leg && stack[k].key === key) { at = k; break; }
   if (at >= 0) {
     let trip = null;
     for (let k = at + 1; k < stack.length && !trip; k++) if (stack[k].leg) trip = stack[k];
-    if (ctx.provisional) { rests(ctx, stack, at); return NOWHERE(); }
+    if (ctx.provisional) { rests(ctx, stack, at, stack[at]); return NOWHERE(); }
     if (!trip) { markCircle(ctx, stack.slice(at).map((f) => f.id), 'trips'); return NOWHERE(); }
-    rests(ctx, stack, at);
+    rests(ctx, stack, at, stack[at]);
     if ((ctx.provisional ?? 0) >= PROVISIONAL_DEPTH) return NOWHERE();
     ctx.provisional = (ctx.provisional ?? 0) + 1;
     try { return trip.before(jd).r; } finally { ctx.provisional--; }
@@ -1224,13 +1455,14 @@ export function customPosition(obj, jd, ctx, depth = 0) {
     if (setProblem(ctx, obj.id, { kind: 'chain', why: `${obj.name} hangs on a chain of more than ${CHAIN_LIMIT} things, each placed at the next`, advice: `Edit ${obj.name} and place it at a world.` })) { spreadProblems(ctx); ctx.posCache.clear(); }
     return NOWHERE();
   }
-  const frame = { leg: false, key, id: obj.id, resting: false };
+  const frame = { leg: false, n: ++frameCount, key, id: obj.id, resting: false, hits: null };
   stack.push(frame);
   let r;
   try {
     r = computePosition(obj, jd, ctx, depth);
   } finally {
     stack.pop();
+    if (!stack.length) ctx.restMemo = null;
   }
   if (isSetAside(obj.id, ctx)) return NOWHERE();
   if (frame.resting) return r; // rests on a provisional answer: for the trial that asked, and kept nowhere
@@ -1425,7 +1657,7 @@ export function resolveRoute(draft, ctx, parseDateToJd) {
     const label = `Stop ${i + 1}`;
     // (a kept place handed over as it is stored, by code that does not know it as a stop like any other: the same
     // stop as a draft, so that its arrival is solved again and never kept beside a trip that no longer fits it)
-    if (d.raw && isKeptPlace(d.raw) && !motionLost(d.raw.motion)) d = keptDraft(d.raw, draft.profile);
+    if (d.raw && isKeptPlace(d.raw) && !keptPlaceLost(d.raw)) d = keptDraft(d.raw, draft.profile);
     if (d.raw) {
       // course-change waypoint or start hold, recorded by a command: kept as is
       const stop = structuredClone(d.raw);
@@ -1438,7 +1670,7 @@ export function resolveRoute(draft, ctx, parseDateToJd) {
       continue;
     }
     // (a kept place, "where Gateway Station was", is a stop like any other: its arrival is solved against it again)
-    const stop = d.kept ? { ref: null, kind: 'hold', motion: d.kept.motion, was: d.kept.was, ...(d.kept.keptId ? { keptId: d.kept.keptId } : {}), arriveJd: null, departJd: null } : { ref: d.ref || null, arriveJd: null, departJd: null };
+    const stop = d.kept ? { ref: null, kind: 'hold', ...(d.kept.motion ? { motion: d.kept.motion } : {}), was: d.kept.was, ...(d.kept.keptId ? { keptId: d.kept.keptId } : {}), arriveJd: null, departJd: null } : { ref: d.ref || null, arriveJd: null, departJd: null };
     const legDef = i > 0 ? normalizeLegDef(d.leg) : null;
     if (legDef) stop.leg = legDef;
     const profile = legDef?.profile ?? draft.profile;
@@ -1548,8 +1780,8 @@ const PROFILE_LABEL = { thrust: 'torch', ballistic: 'ballistic', brachistochrone
 export function motionSummary(obj, ctx) {
   const m = obj.motion || {};
   switch (m.kind) {
-    case 'orbit': return `Orbit about ${parentName(m, ctx)}`;
-    case 'colocated': return `${m.label ? m.label + ' — ' : ''}at ${parentName(m, ctx)}`;
+    case 'orbit': return atKeptPlace(m) ? `A fixed distance from ${parentName(m, ctx)}` : `Orbit about ${parentName(m, ctx)}`;
+    case 'colocated': return `${m.label ? m.label + ' — ' : ''}${atPlace(parentName(m, ctx))}`;
     case 'lagrange': return `${nameOf(m.primary, ctx)}–${nameOf(m.secondary, ctx)} ${m.point}`;
     case 'fixed': return 'Fixed heliocentric point';
     case 'route': {
@@ -1584,18 +1816,30 @@ export function directRefs(m) {
   return [];
 }
 
-/** Everything a motion refers to by id, at any depth: worlds, objects of the story, named kept places. */
-function allRefs(m) {
+/**
+ * Everything a motion refers to by id, at any depth: worlds, objects of the story, the names of kept motions, and
+ * what those kept motions refer to in their turn. (`seen`: the names already looked into. Kept motions may refer to
+ * one another in a ring, as the objects did.)
+ */
+function allRefs(m, seen = null) {
   if (!m) return [];
-  if (m.kind === 'orbit' || m.kind === 'colocated') return m.parent || !m.parentMotion ? [m.parent] : allRefs(m.parentMotion);
+  const named = (name) => {
+    seen ??= new Set();
+    if (seen.has(name)) return [];
+    seen.add(name);
+    const g = keptDefs.get(name);
+    return g ? [name, ...allRefs(g.motion, seen)] : [name];
+  };
+  if (m.kind === 'orbit' || m.kind === 'colocated') return m.parent ? [m.parent] : m.parentMotion ? allRefs(m.parentMotion, seen) : m.parentKeptId ? named(m.parentKeptId) : [m.parent];
   if (m.kind === 'lagrange') return [m.primary, m.secondary];
   if (m.kind === 'route') {
     const out = [];
-    for (const s of m.stops) {
-      if (s.ref) out.push(s.ref);
-      if (s.aborted?.ref) out.push(s.aborted.ref);
-      if (isHold(s) && s.motion) out.push(...allRefs(s.motion));
-      if (isHold(s.aborted) && s.aborted.motion) out.push(...allRefs(s.aborted.motion));
+    for (const s of m.stops) for (const x of [s, s?.aborted]) {
+      if (!x) continue;
+      if (x.ref) out.push(x.ref);
+      if (!isHold(x)) continue;
+      if (x.motion) out.push(...allRefs(x.motion, seen));
+      else if (x.keptId) out.push(...named(x.keptId));
     }
     return out;
   }
@@ -1610,7 +1854,7 @@ export function referencedIds(obj) {
   return allRefs(obj.motion || {}).filter((id) => !isKeptId(id));
 }
 
-/** The named kept places a motion refers to (see keptIdFor). */
+/** The names of the kept motions a motion uses, at any depth (also those the kept motions use in their turn). */
 export function keptRefsOf(m) {
   return allRefs(m || {}).filter(isKeptId);
 }
