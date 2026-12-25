@@ -23,7 +23,13 @@ export function initTopbar(app) {
 
   // ---- scenario name (it opens the scenario menu; "Rename…" there puts a box in its place)
   const nameBtn = $('scenario-name');
-  const renderName = () => { nameBtn.textContent = store.get().scenarioName || 'Untitled scenario'; };
+  // (the button cuts a long name short: all of it is in its tooltip and at the head of its menu)
+  const renderName = () => {
+    const name = store.get().scenarioName || 'Untitled scenario';
+    nameBtn.textContent = name;
+    nameBtn.title = `${name}\nClick to rename, save, open, import, export or start a scenario`;
+    $('scenario-menu-head').textContent = name;
+  };
   renderName();
   const rename = () => {
     if (!nameBtn.isConnected) return; // (the box is there already)
@@ -31,6 +37,7 @@ export function initTopbar(app) {
     input.className = 'scenario-name-input';
     input.value = store.get().scenarioName;
     input.maxLength = 80;
+    input.style.width = `${Math.max(24, input.value.length + 3)}ch`; // (as wide as the name, as far as the row allows)
     nameBtn.replaceWith(input);
     input.focus();
     input.select();
@@ -56,7 +63,8 @@ export function initTopbar(app) {
   search.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') {
       const id = app.sidebar.firstMatch();
-      if (id) app.pick(id);
+      // (he is there: the keyboard goes back to the app, so that G, T, I, O, C and Space work at once)
+      if (id) { app.pick(id); search.blur(); }
     } else if (ev.key === 'Escape') {
       search.value = '';
       store.set({ search: '' });
@@ -238,6 +246,7 @@ export function initTopbar(app) {
     lastPill = key;
     lastObjs = s.objects;
     pillName.textContent = nameOf(s.focus, s.ctx);
+    pill.title = `The camera follows ${pillName.textContent} through time`;
     sunBtn.hidden = s.focus === 'sun' && !panned;
     sunBtn.textContent = s.focus === 'sun' ? 'Re-centre on the Sun' : 'Follow Sun';
     reBtn.hidden = !panned || s.focus === 'sun';

@@ -99,11 +99,9 @@ test('selection and timeline are linked: a selected ship lights up its lane, a c
   await lane(app, 'Far Horizon').locator('.tl-name').click();
   expect(await state(app, 'selection')).toBe(far);
   await expect(app.locator('.tl-row.hi .tl-name')).toHaveText(['Far Horizon']);
-  // slim as well
+  // the slim strip lights it up as well
   await app.locator('.tl-more').click();
   await expect(app.locator('.tl-line.sel')).toHaveCount(1);
-  await app.locator(`.tl-line[data-trip^="${hermes}"]`).click({ position: { x: 90, y: 2 } });
-  expect(await state(app, 'selection')).toBe(hermes);
   await app.keyboard.press('Escape');
   await expect(app.locator('.tl-line.sel')).toHaveCount(0);
 });
@@ -164,13 +162,17 @@ test('measuring a gap: a drag along the dates reads the time between two points 
   await app.mouse.down();
   await app.mouse.move((a + b) / 2, s.y + s.height - 5, { steps: 4 });
   await app.mouse.move(b - 3, s.y + s.height - 5, { steps: 4 });
-  await expect(app.locator('.tl-tip')).toContainText('Hermes departs');
-  await expect(app.locator('.tl-tip')).toContainText('Opposition watch');
+  await expect(app.locator('.tl-next')).toContainText('Hermes departs');
+  await expect(app.locator('.tl-next')).toContainText('Opposition watch');
   await app.mouse.up();
   await expect(app.locator('.tl-strip .tl-gap b')).toHaveText(`${Math.round(ev[3].jd - ev[2].jd)} d`);
+  // 14: finished, it stays readable above the timeline, and is not a box that waits for the mouse to move
+  await expect(app.locator('.tl-tip')).toBeHidden();
+  await expect(app.locator('.tl-next')).toHaveText(/^370 d from Hermes departs to Opposition watch/);
   expect(await state(app, 'jd'), 'measuring does not move the clock').toBe(jd);
   await app.keyboard.press('Escape');
   await expect(app.locator('.tl-strip .tl-gap')).toBeHidden();
+  await expect(app.locator('.tl-next')).toContainText('Next: Ardent');
   // with "Measure a gap" pressed, any drag measures, also one that starts among the lanes
   await openTimeline(app);
   await app.locator('[data-a="measure"]').click();

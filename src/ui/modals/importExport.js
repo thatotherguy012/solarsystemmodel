@@ -19,24 +19,24 @@ export function doExport(app) {
 
 /** Start a new empty scenario (after a confirmation). Returns true when done. */
 export async function newScenario(app) {
-  if (!(await confirmModal('New scenario', `Clear all custom objects and events and start an empty scenario? The present one is kept among the earlier copies first (Scenario ▾, Go back to an earlier copy…).${app.storyFile?.fileSentence() ?? ''}`, 'Clear'))) return false;
+  if (!(await confirmModal('New scenario', `Clear all custom objects and events and start an empty scenario? The present one is kept among the earlier copies first (click the scenario's name at the top, then Go back to an earlier copy…).${app.storyFile?.fileSentence() ?? ''}`, 'Clear'))) return false;
   // the present story is kept as a copy (checked), and the story file is let go: a different story never goes into it
   if (app.storyFile && !(await app.storyFile.beforeReplacing('Before a new empty scenario was started'))) return false;
   applyScenario(emptyScenario(), 'replace');
   saveNow();
   app.afterScenarioLoad();
-  app.toast(`Started a new empty scenario.${app.storyFile ? ' The one before is among the earlier copies (Scenario ▾).' : ''}`, 'success', 7000);
+  app.toast(`Started a new empty scenario.${app.storyFile ? " The one before is among the earlier copies (click the scenario's name at the top)." : ''}`, 'success', 7000);
   return true;
 }
 
 /** Replace the current scenario with the example (after a confirmation). Returns true when done. */
 export async function loadExample(app) {
-  if (!(await confirmModal('Load example', `Replace the current scenario with the example scenario (dated relative to today)? The present one is kept among the earlier copies first (Scenario ▾, Go back to an earlier copy…).${app.storyFile?.fileSentence() ?? ''}`, 'Load example'))) return false;
+  if (!(await confirmModal('Load example', `Replace the current scenario with the example scenario (dated relative to today)? The present one is kept among the earlier copies first (click the scenario's name at the top, then Go back to an earlier copy…).${app.storyFile?.fileSentence() ?? ''}`, 'Load example'))) return false;
   if (app.storyFile && !(await app.storyFile.beforeReplacing('Before the example scenario was loaded'))) return false;
   applyScenario(exampleScenario(), 'replace');
   saveNow();
   app.afterScenarioLoad();
-  app.toast(`Loaded the example scenario.${app.storyFile ? ' The one before is among the earlier copies (Scenario ▾).' : ''}`, 'success', 7000);
+  app.toast(`Loaded the example scenario.${app.storyFile ? " The one before is among the earlier copies (click the scenario's name at the top)." : ''}`, 'success', 7000);
   return true;
 }
 
@@ -51,7 +51,7 @@ export function openImport(app) {
       <button class="btn" data-a="new">New empty scenario…</button>
       <button class="btn" data-a="example">Load example scenario…</button>
     </div>
-    <p class="muted small">Your work is autosaved in this browser. ${app.storyFile?.supported() ? 'To keep it in a file of your own as well, use Scenario ▾, Save to a file…' : `${app.storyFile?.off ? 'Use' : 'This browser cannot write to a file of yours: use'} Scenario ▾, Download a copy, to keep ${app.storyFile?.off ? 'a file of your own as well' : 'one'}.`}</p>
+    <p class="muted small">Your work is autosaved in this browser. ${app.storyFile?.supported() ? "To keep it in a file of your own as well, click the scenario's name at the top, then Save to a file…" : `${app.storyFile?.off ? 'To keep a file of your own as well,' : 'This browser cannot write to a file of yours. To keep one,'} click the scenario's name at the top, then Download a copy.`}</p>
   </div>`);
   const foot = h(`<div class="btn-row"><span class="spacer"></span><button class="btn" data-a="close">Close</button>
     <button class="btn" data-a="merge" disabled>Merge into current</button><button class="btn primary" data-a="replace" disabled>Replace current</button></div>`);
@@ -97,13 +97,13 @@ export function openImport(app) {
   });
   foot.querySelector('[data-a=replace]').addEventListener('click', async () => {
     if (!parsed) return;
-    if (!(await confirmModal('Replace scenario', `Replace “${store.get().scenarioName}” with “${parsed.name}”? The present one is kept among the earlier copies first (Scenario ▾, Go back to an earlier copy…).${app.storyFile?.fileSentence() ?? ''}`, 'Replace'))) return;
+    if (!(await confirmModal('Replace scenario', `Replace “${store.get().scenarioName}” with “${parsed.name}”? The present one is kept among the earlier copies first (click the scenario's name at the top, then Go back to an earlier copy…).${app.storyFile?.fileSentence() ?? ''}`, 'Replace'))) return;
     if (app.storyFile && !(await app.storyFile.beforeReplacing(`“${store.get().scenarioName}”, before “${parsed.name}” was imported in its place`))) return;
     applyScenario(parsed, 'replace');
     saveNow();
     app.afterScenarioLoad();
     modal.close();
-    app.toast(`Loaded ${parsed.name}.${app.storyFile ? ' The one before is among the earlier copies (Scenario ▾).' : ''}`, 'success', 7000);
+    app.toast(`Loaded ${parsed.name}.${app.storyFile ? " The one before is among the earlier copies (click the scenario's name at the top)." : ''}`, 'success', 7000);
     showMoonNotice(app, moonReport);
   });
   body.querySelector('[data-a=new]').addEventListener('click', async () => { if (await newScenario(app)) modal.close(); });

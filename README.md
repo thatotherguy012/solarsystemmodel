@@ -29,18 +29,18 @@ when it was last saved.
 - **Inside the browser** (always). That copy belongs to this browser and this browser profile on this computer. Open
   the app with another browser and it is not there; a private/incognito window forgets it when closed; clearing the
   browser's data deletes it.
-- **In a story file** (Microsoft Edge and Google Chrome). **Scenario ▾ → Save to a file…** asks where; from then on
+- **In a story file** (Microsoft Edge and Google Chrome). **The scenario's name at the top → Save to a file…** asks where; from then on
   every change to the story is also written to that file. Each time you open the app the label reads **Keep saving
   to …**: click it, and when the browser asks “Allow this site to edit …?” choose **Allow** (in Edge the highlighted
   button is the other one). Edge asks this on every visit to a page opened from disk.
 - **The file is never overwritten on a guess.** If it does not hold exactly the version your story grew out of, the
   app asks which to use and keeps the other as a copy first.
 - **To move to another computer**, wait for "saved", copy the story file across and choose
-  **Scenario ▾ → Open a story file…** there.
+  **the scenario's name at the top → Open a story file…** there.
 - **Earlier copies**: the story as you left it on each of the 14 most recent days it changed, and the 20 most recent
-  copies made before a story was replaced, under **Scenario ▾ → Go back to an earlier copy…**.
-- **Firefox** cannot write to a file of yours: the story is in the browser only. Use **Scenario ▾ → Download a copy**
-  to keep a file, and **Scenario ▾ → Import** to load one.
+  copies made before a story was replaced, under **the scenario's name at the top → Go back to an earlier copy…**.
+- **Firefox** cannot write to a file of yours: the story is in the browser only. Use **the scenario's name at the top → Download a copy**
+  to keep a file, and **the scenario's name at the top → Import** to load one.
 
 More under [Saving](#saving).
 
@@ -57,7 +57,7 @@ After changing the code, regenerate the file with `npm run build:standalone`.
 
 Both run from disk with no server and no internet, and everything except the pictures is identical. In Chrome and
 Edge the two share your saved scenario, the remembered story file and the earlier copies; a browser that keeps a
-separate store for every file opened from disk (Firefox may) will not, and there **Scenario ▾ → Download a copy** and
+separate store for every file opened from disk (Firefox may) will not, and there **the scenario's name at the top → Download a copy** and
 **Import** carry a scenario across. To build the full edition once (needs Node.js, about 5.3 GB of downloads
 and 7 GB of free disk; the downloads are kept in `map-sources/` so a second run is quick):
 
@@ -186,7 +186,7 @@ The picture fills the window. Everything else lies over it, and opening or closi
 
 - **The row on top**, from the left: **Objects** opens and closes the object list; the magnifying glass opens it with the
   search box ready; the **scenario's name** opens its menu (rename, earlier copies, import, download a copy, a new or the
-  example scenario; the rest of this text calls that menu **Scenario ▾**); **Scenic / Chart**; **Layers**, what is drawn;
+  example scenario); **Scenic / Chart**; **Layers**, what is drawn;
   **View**, where the camera stands, and the rarely used layers; then what the camera follows. On the right: undo and
   redo, **Add**, **Tools** and Help.
 - **The object list** is a sheet on the left, with the search box on top of it. Each of your objects says where it is
@@ -229,7 +229,7 @@ the list closed.
 - **Marker size** (in the Layers list, in the Chart look) sets the minimum on-screen radius of bodies (0 = true scale). Each body's minimum is scaled by
   (R / R<sub>Earth</sub>)<sup>0.3</sup>, clamped to 0.45–3×, so markers keep their size order at every zoom.
 - **O** opens and closes the object list; **I** puts the inspector away and brings it back.
-- The search box filters the object list; **Enter** focuses the first match.
+- The search box filters the object list; **Enter** goes to the first match, and the keys then work on it.
 
 ### The Scenic look
 
@@ -299,31 +299,34 @@ inspector; or select any solid world, press **View from the surface…** and cli
 date is shown once and is itself the box to type in: click it, type a UTC date (`2187-03-14`, `2187-03-14 06:42`,
 negative years for BCE) and press Enter, or use the little calendar beside it (years 1–9999). **More** brings out the
 **step** (1 h · 1 d · 7 d · 30 d · 1 yr), the **speed** of time (real time to 10 years per second), **Reverse** and **Now**, and in
-Full mode the Julian day. A warning appears outside the years the planets' positions are known for.
+Full mode the Julian day. While time runs, and whenever the speed is not one day a second, a small line under the date says
+how fast; it also says when time runs backwards and when a step is not one day. A warning appears outside the years the planets' positions are known for.
 
 **The timeline** stands beside the clock:
 
 - **Trips** are thin lines in the colours of their ships, story **events** carry their names. Events too close together for
-  that are a number; a click on it opens the list. With many ships under way the lines become one band, brighter where
-  more of them are moving. The **line above** says what is under way and what comes next ("Next arrival: Ardent at Mars
+  that are a number; a click on it opens the list. With more than six ships that have trips the lines become one grey band,
+  brighter where more of them are under way, and only a selected ship has a line of its own. The **line above** says what is under way and what comes next ("Next arrival: Ardent at Mars
   in 18 days"); a click on it selects that ship.
 - **More** opens a **lane for every ship**: each trip a bar from departure to arrival, labelled when there is room ("Earth →
   Mars"), with small marks on it (see [Automatic milestones](#automatic-milestones)). A flyby or a change of course on the
   way does not end the bar. A dashed line is a ship drifting with its engines off.
-- **Click** the timeline to set the clock there, an event or a mark to go to it, a bar or a ship's name to select the ship.
-  The lane of the selected ship is lit.
+- **Click** the timeline to set the clock there, an event or a mark to go to it (if time is running, it stops there). In the
+  opened lanes a click on a bar or a ship's name selects the ship, and the lane of the selected ship is lit.
 - **‹** and **›** (**Shift + ,** and **Shift + .**) go to the previous and the next event, departure or arrival. A small number
   under an arrow says how many events lie outside the part shown.
 - **Measure a gap**: drag along the dates and read the time between the two points ("6 d 4 h"). The ends settle on
   events, departures, arrivals and the clock close by. The button **Measure a gap** under More makes the next drag
-  a measurement wherever it starts; a click or **Esc** clears it. Hovering an event or a trip says how far it is from the
+  a measurement wherever it starts. The result stands above the timeline until a click somewhere or **Esc**. Hovering an event or a trip says how far it is from the
   clock.
 - **Drag the blue handle** to move the clock (the 3D view, the inspector and the distances follow live, and playback
   pauses); **drag anywhere else** to move through time; the **mouse wheel** zooms about the pointer, from 1 day to 500
   years (with **Ctrl** over the lanes when there are so many that they scroll). Under More are the spans 1 d, 1 wk, 1 mo,
-  1 yr, 10 yr and 100 yr, and **Whole scenario**.
-- While playing, the timeline follows the clock (unless you are moving it). The span is saved with the scenario; whether
-  More is open is remembered in this browser.
+  1 yr, 10 yr and 100 yr, each from a little before the clock on; **Near the clock**, the view a scenario opens with; and
+  **Whole scenario**, which shows everything, however many centuries, and says how long that is.
+- Whenever the clock jumps (a typed date, **N**, a step, an event, a button in a dialog) the timeline goes with it; while
+  playing, it follows the clock unless you are moving it. A scenario always opens near its clock; whether More is open is
+  remembered in this browser.
 
 ### Commanding ships
 
@@ -499,7 +502,8 @@ time from the selection to the Sun, all planets, the Moon, sibling moons and eve
 ### Events
 
 **＋ Event** (under **More** on the timeline) adds a story event at the current time; **Events…** there (or **Tools ▾ → Story
-events**) manages them (date, title, notes, colour). They appear by name on the timeline; click one to go there.
+events**) manages them (date, title, notes, colour). They appear by name on the timeline; click one to go there. An event you add and leave without
+typing anything is taken away again.
 
 ### Story tools
 
@@ -599,7 +603,7 @@ arrows in the top row, to the left of **Add**, do the same; each says in its too
   page empties it (the story itself is saved, as always). And putting another story in the place of this one is not
   undone by Ctrl+Z: **New empty scenario**, **Load the example scenario**, an **Import** that replaces, **Open a
   story file…**, **Go back to an earlier copy…**, and loading the newer story from another tab. Each of those keeps
-  the story you had among the earlier copies instead: **Scenario ▾ → Go back to an earlier copy…** brings it back.
+  the story you had among the earlier copies instead: **the scenario's name at the top → Go back to an earlier copy…** brings it back.
   (With a story file in use they also change which file is written, which is why they are not steps of undo.)
 
 ### Deleting
@@ -655,7 +659,7 @@ Every change is saved within a few seconds, in two places.
 
 **In the browser.** `localStorage`, key `ssm.scenario.v1`. This is as it always was.
 
-**In a story file, once you have chosen one.** **Scenario ▾ → Save to a file…** asks where to put
+**In a story file, once you have chosen one.** **The scenario's name at the top → Save to a file…** asks where to put
 `<name>.solarsystem.json`. After that every change to the story is also written to the file, and the label beside the
 scenario's name shows the file's name and the time of the last save. The file is the same scenario document as an
 export (format version 1, below), so any copy of the app can open or import it. While only the clock or the camera
@@ -686,12 +690,12 @@ moves, the file is rewritten at most once a minute.
 - **Files that are not plain continuations.** A file with parts the app cannot read is named as such before it is
   opened, kept as it is among the copies, and not written to until you say so. A file from before the positions were
   corrected has its original text kept and offered as a download before it is rewritten with the new dates.
-- **Another computer.** Wait for "saved", copy the file across and choose **Scenario ▾ → Open a story file…** there.
+- **Another computer.** Wait for "saved", copy the file across and choose **the scenario's name at the top → Open a story file…** there.
   A change made in the last second before the app is closed is in the browser and reaches the file on the next visit
   to this computer: a browser does not let a page finish writing a file while it is closing.
 - **Earlier copies.** One for each of the 14 most recent days on which the story changed (the story as it was left
   that day; a dated copy is only ever replaced by a later version of the same story), plus a copy whenever a story is
-  about to be replaced, of which the 20 most recently kept stay. **Scenario ▾ → Go back to an earlier copy…** lists
+  about to be replaced, of which the 20 most recently kept stay. **The scenario's name at the top → Go back to an earlier copy…** lists
   them by date, opens one (the present story is kept as a copy first) or downloads it. They are kept in the browser
   (IndexedDB, database `ssm-story`). Click the label, then **Keep the earlier copies in its folder too…**, and they are
   also written as ordinary files in a sub-folder beside the story file, “<name> - earlier copies”. For that the browser
@@ -710,9 +714,9 @@ moves, the file is rewritten at most once a minute.
   older copy of the app in another tab does not follow this and can still overwrite the browser's copy; the story
   file is then not touched without a question.
 - **Firefox** has no way for a page to write to a file of yours. There the label says "In this browser only";
-  **Scenario ▾ → Download a copy** gives a file, and the earlier copies and the messages work as above.
+  **the scenario's name at the top → Download a copy** gives a file, and the earlier copies and the messages work as above.
 
-**Scenario ▾ → Download a copy** (the old Export) downloads `<name>.solarsystem.json`; **Scenario ▾ → Import**
+**The scenario's name at the top → Download a copy** (the old Export) downloads `<name>.solarsystem.json`; **the scenario's name at the top → Import**
 previews a file and merges it into, or replaces, the current scenario. The same menu starts a new empty scenario or
 reloads the example. Rename the scenario with **Rename…**, the first item of that menu.
 
@@ -794,8 +798,8 @@ does not know the table: it sets such objects aside, and loses the table if it s
 non-zero velocity, or with an intercept leg, drifts afterwards. The stop data fully determines every solution; nothing
 else is stored. `view.toggles` also has `belt`, `kirkwood` and `beltMean`.
 
-`hiddenIds` lists bodies and objects hidden with the eye toggles; `timelineSpan` is the visible span of the
-timeline in days (`null` = chosen when the scenario is opened: what lies together round the clock). `sidebarCollapsed` and `inspectorCollapsed` say whether the object list and the
+`hiddenIds` lists bodies and objects hidden with the eye toggles; `timelineSpan` is the span the
+timeline last showed, in days, for older copies of the tool (this one always opens near the clock). `sidebarCollapsed` and `inspectorCollapsed` say whether the object list and the
 inspector are put away; `sheets` (optional) says that they were set while the two were sheets over the picture: without it
 the scenario opens with the list closed and the inspector there when something is selected. Route stops may carry `"parkAltKm": 400` (parking-orbit altitude for
 the burns at that stop) and `"flyby": true` (an intermediate stop passed without stopping: `arriveJd` equals

@@ -125,6 +125,13 @@ test('previous and next stop at events, departures and arrivals; those at the sa
   assert.equal(stepMoment(list, 9, -1), null);
 });
 
+test("an event of the user's that says what a milestone says is said once, in the user's words", () => {
+  const ms = [{ kind: 'arrive', jd: 14, title: 'Ardent arrives at Mars', objName: 'Ardent' }, { kind: 'depart', jd: 20, title: 'Hermes departs Earth', objName: 'Hermes' }];
+  assert.deepEqual(moments([{ jd: 14, title: 'Ardent arrives Mars' }, { jd: 20, title: 'War is declared' }], ms).map((x) => x.titles), [['Ardent arrives Mars'], ['War is declared', 'Hermes departs Earth']]);
+  // the same words on another day are another moment
+  assert.equal(moments([{ jd: 15, title: 'Ardent arrives Mars' }], ms).length, 3);
+});
+
 test('gaps and distances from the clock in words', () => {
   const said = [[0, 'under a minute'], [25 / 1440, '25 min'], [2 / 24, '2 h'], [2.5 / 24, '2 h 30 min'], [6 + 4 / 24, '6 d 4 h'], [1, '1 d'], [62.4, '62 d'], [-6 - 4 / 24, '6 d 4 h'], [900, '2.5 years']];
   for (const [days, text] of said) assert.equal(gapText(days), text);
@@ -168,6 +175,8 @@ test('dates on the strip: about one label for every 64 pixels, whatever the span
     assert.ok(t.length >= 1 && t.length <= 13, `${span} days: ${t.length} labels`);
     assert.ok(t.every((k) => k.jd >= T - 1e-6 && k.jd <= T + span + 1e-6));
   }
+  // a whole scenario of many centuries has as few
+  for (const years of [690, 2500, 6000]) { const t = axisTicks(T - years * 365.25, T, 760); assert.ok(t.length >= 3 && t.length <= 13, `${years} years: ${t.length} labels`); }
   assert.ok(axisTicks(T, T + 46, 760).some((k) => k.label === '6 Jan'));
   assert.ok(axisTicks(T, T + 46, 760).some((k) => k.label === '2027' && k.major));
 });

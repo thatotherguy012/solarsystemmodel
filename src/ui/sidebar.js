@@ -31,6 +31,9 @@ export function initSidebar(app) {
   try { ui = { ...ui, ...JSON.parse(localStorage.getItem(UI_KEY) || '{}') }; } catch { /* ignore */ }
   const saveUi = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } };
 
+  const none = document.getElementById('search-none');
+  none.querySelector('button').addEventListener('click', () => store.set({ search: '' }));
+
   const bodies = allBodies();
   /** row elements by id for highlight / filter */
   let rows = new Map();
@@ -197,7 +200,7 @@ export function initSidebar(app) {
       body.hidden = searching ? false : !!ui.collapsed[sec.dataset.group];
       for (const ch of sec.querySelectorAll('.children')) ch.hidden = searching ? false : !ui.expanded[ch.parentElement.dataset.wrap];
     }
-    if (!searching) { for (const sec of host.querySelectorAll('.group')) sec.hidden = false; return; }
+    if (!searching) { for (const sec of host.querySelectorAll('.group')) sec.hidden = false; none.hidden = true; return; }
     // bottom-up: a wrap is visible if it matches or any descendant does
     const wraps = [...host.querySelectorAll('.row-wrap')].reverse();
     for (const w of wraps) {
@@ -208,6 +211,9 @@ export function initSidebar(app) {
     for (const sec of host.querySelectorAll('.group')) {
       sec.hidden = ![...sec.querySelectorAll('.row-wrap')].some((w) => !w.hidden);
     }
+    // an empty list says why, and has the way out beside it
+    none.hidden = [...host.querySelectorAll('.group')].some((sec) => !sec.hidden);
+    none.querySelector('span').textContent = `Nothing matches “${store.get().search.trim()}”.`;
   }
 
   /** What changes with the date: whether each of the user's objects exists yet, and where it is. */
@@ -223,6 +229,7 @@ export function initSidebar(app) {
     }
   }
 
+  host.addEventListener('mousedown', (ev) => { if (ev.shiftKey) ev.preventDefault(); }); // (Shift + click adds to the selection; the browser would mark text)
   host.addEventListener('click', async (ev) => {
     const t = ev.target;
     const eye = t.closest('[data-eye]');

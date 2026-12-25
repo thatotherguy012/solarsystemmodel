@@ -129,7 +129,7 @@ onTrajectoryUpdate(() => {
   store.get().ctx.posCache.clear();
   app.view.refreshPaths();
 });
-initPanels(app);
+app.panels = initPanels(app);
 app.sidebar = initSidebar(app);
 initTopbar(app);
 // Undo and redo: Ctrl+Z, Ctrl+Y, the pair of buttons in the top bar, and the Undo on the line after a change
@@ -217,4 +217,4 @@ if (upgraded) showMoonNotice(app, upgraded); else showUnseenUpgrade(app);
 // aside, not lost: say which, and why, now and whenever another one becomes so.
 app.setAside = initSetAsideNotice(app);
 
-if (firstRun) toast('Loaded the example scenario. Click any object to inspect it; press Help for controls.', 'info', 6000);
+if (firstRun) toast('Loaded the example scenario. Click any object to inspect it; the question mark at the top right is Help.', 'info', 6000);

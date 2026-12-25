@@ -2539,3 +2539,87 @@ software renderer did not get through it in their 90 seconds (they took 72 and 8
   file's modules too, which another session owns.
 - The pictures in the README of the route form, the launch windows and the light-lag view still show the old layout round them.
 - Not run: the click-through tests in Edge and Firefox. Not done: a check by hand in a visible window.
+
+## The review of the layout and the timeline: its list, worked through (2026-12-24)
+
+One hostile reviewer looked at `53e03a1`, one round: no blocker, nothing lost, 19 rough edges (four of them major) and two
+changes of behaviour to decide. All are done in this one pass; there is no second review. Every number below is the
+number in that list; the tests carry it in their names (`tests/e2e/layout-fixes.spec.js`).
+
+| | What was wrong | What he sees now |
+|---|---|---|
+| 1 | After a wheel or a drag, a typed date or N left the timeline on the wrong years | The clock is in sight after every jump, whatever was done before. A drag still going on holds the timeline; the clock is shown when it ends |
+| 2 | "Whole scenario" was a trap with a distant prologue: the span buttons hid what was coming, a reload opened on centuries, and 500 years was the limit | A span button shows a little before the clock and what is coming. "Near the clock" goes back to the opening view. A scenario always opens near its clock. "Whole scenario" shows everything and says how long it is |
+| 3 | With the timeline closed, speed and direction could not be seen and their keys gave no sign | A small line under the date: "1 week/s, backwards · step 7 d". It is there while time runs and whenever something is not as usual, and takes no height. `[`, `]` and Reverse give a short sign |
+| 4 | At 1200 pixels and less the object list lay over the ship's commands | From 960 pixels up the commands stand between the open sheets, without the ship's name and the key letters where it is tight, in two rows where it is tighter still |
+| 5 | After find, type, Enter the keys did nothing | They work at once |
+| 6 | A count under the clock's handle did not open | It opens |
+| 7, 8, 9 | The Events window, Help and a tooltip described something else than the tool | They describe it: the marks on the trips, the Julian day under More, the grey band with more than six moving ships |
+| 10 | A long scenario name could not be read | In full in the tooltip, at the head of the menu and in the rename box |
+| 11 | In "View from here" a click on a ship of the timeline did nothing | A line says to leave the view first |
+| 12 | "Scenario ▾" named a button that is not there | "the scenario's name at the top", in every message but those of `storyFileUi.js`, which another session owns (12 lines) |
+| 13 | A forgotten search left an empty list | "Nothing matches “…”." with a button that shows everything again |
+| 14 | The boxes on hover lay over the commands, and a measurement went when the mouse moved | One line between the commands and the timeline. A measurement stays there until Esc or a click elsewhere |
+| 15 | "＋ Event" and then Esc left "Event 5" behind | Nothing is left, in the scenario or in the undo history |
+| 16 | A click with Shift marked text all over the window | It marks none |
+| 17 | "Ardent arrives Mars, Ardent arrives at Mars" | Said once, in his words |
+| 18 | "press Help" for a button that shows a question mark | "the question mark at the top right is Help" |
+| 19 | In Firefox the little calendar could not be seen | It is there, and a click on it opens the calendar |
+
+**Decided:** on the closed strip a click always sets the clock, also on the line of a trip; in the opened lanes a click on a bar
+selects the ship. A click on an event while time runs stops time, and Help says so.
+
+### Choices made on the way
+
+- **The clock stands a fifth of the way in**, not in the middle, wherever the timeline is placed for him: a writer looks ahead. When
+  time runs backwards it stands a fifth from the other end.
+- **`timelineSpan` is written and no longer read.** The scenario format is unchanged; an older copy of the tool opens the file as before.
+- **An event he typed something into is kept when he leaves with Esc**, even if the date he typed cannot be read (it then stays at the clock's date, and a line says so); only one never touched goes. Cancel takes a new
+  one back in either case.
+- **In narrow windows words are shortened** ("Near", "Whole", "Measure"; the tooltips have them in full). At 1060 pixels and less the light
+  edition, which has a label about the file in its top row, does not show the name of the object that is followed; it is in the tooltip.
+
+### Two faults of this pass itself, found by its own runs and put right
+
+- Keeping the commands clear of the sheets first changed sizes inside a `ResizeObserver`. The browser reports that as an error of the page
+  each time the timeline opens or closes; nothing was to be seen, but `53e03a1` had no such errors. The place is now worked out just before the next
+  picture is drawn (`arrangeSoon` in `panels.js`), and a test holds it.
+- A new event whose title was typed, but whose date could not be read, went with Esc. It is kept now.
+
+### Checked
+
+Copied from the runs, all on the final code, one after the other, while other work of the owner's kept the processor full:
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0 |
+| `npm run test:numeric` | 441 pass, 0 fail, 1 min 54 s |
+| Click-through, from disk (`file`) | 172 passed, **1 failed**, 12.4 min; see below |
+| Click-through, full edition with test maps (`full`) | 9 passed, 3.4 min |
+| Click-through, from the source files (`dev`) | 172 passed, 1 skipped there on purpose, 14.1 min |
+| `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %, headless) | 12 passed, 1 skipped on purpose (the story file), 1.9 min, a full edition built with `--no-story-file` outside the project; 56 frames a second close to Earth |
+
+- **The one that failed** is a story-file test, "B3 damaged browser text, then Carry on with the example". It passed in the `dev` run. Repeated
+  16 times it passed 16 times, here and on `53e03a1`; with six browsers at once it failed once in 30. In the recording of
+  that failure the story the test plants at its very start is back after the reload; the test plants it only when it finds the browser's storage
+  empty. 130 more runs with a counter in a temporary copy of the test (six and nine browsers at once): the message came every time, and in 3 of them
+  Chrome had lost the counter, which it keeps in its session storage, over the reload. So the likely cause is the browser losing
+  storage under load, not the tool; the failure itself was not caught with the counter in. The story-file code is the same as in `53e03a1`.
+- **An earlier full round** of this pass had two other failures. One was the new test for number 6, which asked for a place in two steps while
+  the timeline was drawn afresh; the test is put right. The other was a time limit in `undo-final.spec.js` (6.8 s, allowed 6): side by side under the same load both
+  builds pass it, 21 and 20 seconds for the whole test, and it passed in both groups of the final round.
+- **Speed with 150 ships**, old and new in turns: the same. 60 frames a second in both, later 56 in both when the processor was fuller; selecting
+  a ship 4 to 6 ms of work, a date step 1 ms.
+
+- **The tests against the reviewed build:** `layout-fixes.spec.js` has 20 tests. 19 pass here and fail on `53e03a1` (its light edition, run with
+  `SSM_FILE`), each at the line that states the fault; the twentieth holds the first fault of this pass named above and fails on the build that had it. Number 17 has a unit test. Number 19 was looked at in Playwright's Firefox, once; it has no test.
+- **Looked at in Edge**, headless, a full edition without the story file: 1100 x 600 and 960 x 600 with the list, a ship and the opened
+  timeline together; every button can be clicked, no page errors.
+- **The share of the window left for the picture** is what it was, or up to half a point more, in all four windows of the table above and in both looks.
+
+**Size:** light edition 2,814,730 bytes (limit 3 MB).
+
+### Known, and not done
+
+- `storyFileUi.js` still says "Scenario ▾" in twelve lines.
+- The click-through tests were not run in Edge or Firefox. No check by hand in a visible window.

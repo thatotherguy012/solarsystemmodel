@@ -189,13 +189,16 @@ export function nextUp(trips, events, jd) {
 
 /**
  * The moments that "previous" and "next" stop at: story events, departures and arrivals, by date; those at the same
- * minute are one stop.
+ * minute are one stop. An event of the user's that says what a milestone says ("Ardent arrives Mars" beside "Ardent
+ * arrives at Mars") is said once, in the user's words.
  * @param {{jd:number, title:string}[]} events
  * @param {import('./milestones.js').Milestone[]} milestones
  * @returns {{jd:number, titles:string[]}[]}
  */
 export function moments(events, milestones) {
-  const all = [...events.map((e) => ({ jd: e.jd, title: e.title })), ...milestones.filter((m) => m.kind === 'depart' || m.kind === 'arrive').map((m) => ({ jd: m.jd, title: m.title }))]
+  const verb = { depart: /\b(depart|leav|left|sail|launch|set(s|ting)? (off|out))/i, arrive: /\b(arriv|reach|land|dock)/i };
+  const says = (e, m) => Math.abs(e.jd - m.jd) < SAME && m.objName && e.title.toLowerCase().includes(m.objName.toLowerCase()) && verb[m.kind].test(e.title);
+  const all = [...events.map((e) => ({ jd: e.jd, title: e.title })), ...milestones.filter((m) => (m.kind === 'depart' || m.kind === 'arrive') && !events.some((e) => says(e, m))).map((m) => ({ jd: m.jd, title: m.title }))]
     .sort((x, y) => x.jd - y.jd);
   const out = [];
   for (const x of all) {

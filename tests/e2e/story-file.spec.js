@@ -838,7 +838,7 @@ test('m3 where the browser has no file functions: it says the story is in this b
   // the Import dialog does not point at a menu item that is not there
   await (await menuItem(page, 'import')).click();
   const imp = dialog(page, 'Import scenario');
-  await expect(imp).toContainText('This browser cannot write to a file of yours: use Scenario ▾, Download a copy');
+  await expect(imp).toContainText('This browser cannot write to a file of yours. To keep one, click the scenario\'s name at the top, then Download a copy.');
   await expect(imp).not.toContainText('Save to a file');
   await imp.locator('[data-a="close"]').click();
   // the copies still work, and their dialog does not speak of a story file

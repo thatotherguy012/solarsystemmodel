@@ -4,6 +4,7 @@ import { jdToCivil, civilToJd } from '../astro/time.js';
 
 export const YEAR = 365.25;
 export const MIN_SPAN = 1;
+/** the widest the wheel goes; "Whole scenario" goes as far as the scenario does */
 export const MAX_SPAN = 500 * YEAR;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const UNIT_DAYS = { h: 1 / 24, d: 1, m: 30.44, y: YEAR };
@@ -12,9 +13,10 @@ const STEPS = [
   ['d', 1], ['d', 2], ['d', 5], ['d', 10],
   ['m', 1], ['m', 2], ['m', 3], ['m', 6],
   ['y', 1], ['y', 2], ['y', 5], ['y', 10], ['y', 20], ['y', 25], ['y', 50], ['y', 100],
+  ['y', 200], ['y', 500], ['y', 1000], ['y', 2000], ['y', 5000],
 ];
 
-export const clampSpan = (x) => Math.min(MAX_SPAN, Math.max(MIN_SPAN, x));
+export const clampSpan = (x, max = MAX_SPAN) => Math.min(max, Math.max(MIN_SPAN, x));
 const pad2 = (n) => String(n).padStart(2, '0');
 
 /**

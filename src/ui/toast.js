@@ -45,3 +45,15 @@ export function toast(message, kind = 'info', ms = 3200, action = null) {
   const offerAction = (on) => { if (!button || button.hidden === !on) return; button.hidden = !on; el.classList.toggle('has-action', !!on); };
   return { close, dropAction, offerAction };
 }
+
+let signUp = null;
+/**
+ * One short line about what a key or a button has just done ("Speed: 1 week/s", where the clock has gone). There is only
+ * ever one: a new one takes the place of the last, so that a key pressed five times does not leave five lines.
+ * @param {string} message
+ * @param {number} [ms]
+ */
+export function sign(message, ms = 3200) {
+  signUp?.close();
+  signUp = toast(message, 'info', ms);
+}

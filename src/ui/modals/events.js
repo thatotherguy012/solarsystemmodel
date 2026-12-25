@@ -1,6 +1,6 @@
 // Story events editor: list sorted by date with add/edit/delete and "Jump". §8.
 import { formatJd, parseDateToJd } from '../../astro/time.js';
-import { store, history, upsertEvent, deleteEvent, newId } from '../../sim/store.js';
+import { store, history, upsertEvent, deleteEvent, dropNewEvent, newId } from '../../sim/store.js';
 import { openModal, h } from '../modal.js';
 import { esc } from '../format.js';
 import { appendMilestonesSection } from '../milestonesSection.js';
@@ -29,7 +29,7 @@ export function openEvents(app, opts = {}) {
   let made = opts.made ? opts.editId ?? null : null;
   if (made) note(history.undoId());
   const here = (kind) => mine.has(kind === 'redo' ? history.redoId() : history.undoId());
-  const modal = openModal({ title: 'Story events', body, footer: foot, wide: true, allowUndo: (kind) => editing == null && here(kind), onClose: () => { unsub(); document.removeEventListener('keydown', onKey); } });
+  const modal = openModal({ title: 'Story events', body, footer: foot, wide: true, allowUndo: (kind) => editing == null && here(kind), onClose: () => { settleMade(); unsub(); document.removeEventListener('keydown', onKey); } });
   const list = body.querySelector('[data-f=list]');
   // The keys are listened for on the whole page while this list is open, not only inside it: after a click on a bin
   // or on Save the button that was clicked is gone, the keyboard is on the page itself, and a Ctrl+Z from there was
@@ -52,6 +52,26 @@ export function openEvents(app, opts = {}) {
     app.toast(kind === 'undo' ? 'Nothing more to undo in this list. Close it to undo other changes.' : 'Nothing to redo in this list.', 'info', 5000);
   }
   document.addEventListener('keydown', onKey);
+
+  /** What the boxes of the row being edited hold. A date that cannot be read leaves the event where it is (`lost`). */
+  function typed(e) {
+    const box = (k) => list.querySelector(`tr.editing [data-e=${k}]`)?.value;
+    if (box('title') === undefined) return { now: e, lost: false };
+    const jd = box('date') === formatJd(e.jd).replace(' UTC', '') ? e.jd : parseDateToJd(box('date'));
+    const lost = !Number.isFinite(jd);
+    return { now: { ...e, jd: lost ? e.jd : jd, title: box('title').trim() || 'Event', notes: box('notes'), color: box('color') }, lost };
+  }
+  /**
+   * He leaves an event that was just made without saving it (Esc, the ✕, Done, another row). Nothing typed: it was
+   * never meant, so it goes, and nothing is left of it. Something typed: that is kept, as if he had saved it.
+   */
+  function settleMade() {
+    const e = made && store.get().events.find((x) => x.id === made);
+    const { now, lost } = e ? typed(e) : {};
+    made = null;
+    if (!e) return;
+    if (lost || ['jd', 'title', 'notes', 'color'].some((k) => now[k] !== e[k])) { note(upsertEvent(now, { making: true })); app.toast(lost ? `Event “${now.title}” saved at ${formatJd(now.jd)}: the date typed could not be read.` : `Event “${now.title}” saved`, lost ? 'info' : 'success'); } else dropNewEvent(e.id);
+  }
 
   function render() {
     const evs = store.get().events;
@@ -83,8 +103,8 @@ export function openEvents(app, opts = {}) {
     const e = store.get().events.find((x) => x.id === tr.dataset.id);
     if (!e) return;
     if (a === 'jump') { store.set({ jd: e.jd }); app.toast(`Jumped to “${e.title}”`); }
-    else if (a === 'edit') { editing = e.id; render(); }
-    else if (a === 'cancel') { editing = null; made = null; render(); }
+    else if (a === 'edit') { settleMade(); editing = e.id; render(); }
+    else if (a === 'cancel') { editing = null; const id = made; made = null; if (id === e.id) dropNewEvent(id); render(); } // (an event just made is not kept)
     else if (a === 'del') { app.undoToast(`Deleted the event “${e.title}”`, note(deleteEvent(e.id)), { undone: `The event “${e.title}” is back` }); }
     else if (a === 'save') {
       const jd = parseDateToJd(tr.querySelector('[data-e=date]').value);
@@ -102,6 +122,7 @@ export function openEvents(app, opts = {}) {
   });
 
   foot.querySelector('[data-a=add]').addEventListener('click', () => {
+    settleMade();
     const s = store.get();
     const e = { id: newId(), jd: s.jd, title: `Event ${s.events.length + 1}`, notes: '', color: COLORS[s.events.length % COLORS.length] };
     editing = e.id;

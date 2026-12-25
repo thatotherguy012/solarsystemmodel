@@ -7,6 +7,10 @@
 // Whether they are open is kept in the store (saved with the scenario's view). The height of the clock and timeline
 // at the bottom is handed to the styles as --clock, so that the sheets, the command bar and the short messages end
 // above it, however many lanes it shows.
+//
+// keepClear(el): something that stands over the picture (the bar with the ship's commands, the banners) is centred in the
+// window as long as it fits there between the open sheets; else it moves over just as far as it must, closes up, and
+// takes a second line if need be. It is never under a sheet.
 import { store } from '../sim/store.js';
 import { modalOpen } from './modal.js';
 
@@ -76,8 +80,44 @@ export function initPanels(app) {
     root.classList.toggle('tall-clock', h > 0.3 * window.innerHeight);
   };
   window.addEventListener('resize', fit);
+
+  // ---- what stands over the picture, between the sheets
+  const inspector = $('inspector');
+  /** the free stretch between the sheets that are open: { left, right }, px */
+  function freeSpan() {
+    const s = store.get(), W = window.innerWidth;
+    if (s.globePick || s.beThere) return { left: 12, right: W - 12 }; // (the sheets are out of sight then)
+    const l = sidebar.getBoundingClientRect(), r = inspector.getBoundingClientRect();
+    return { left: l.width ? l.right + 8 : 12, right: r.width ? r.left - 8 : W - 12 };
+  }
+  const clear = new Set();
+  function arrange() {
+    const { left, right } = freeSpan(), room = right - left;
+    for (const el of clear) {
+      el.classList.remove('tight', 'tighter');
+      el.style.maxWidth = '';
+      el.style.left = '0px';
+      if (el.offsetWidth > room) el.classList.add('tight');
+      if (el.offsetWidth > room) el.classList.add('tighter');
+      el.style.maxWidth = `${room}px`;
+      const w = el.offsetWidth;
+      if (!w) continue; // (not shown)
+      el.style.left = `${Math.round(Math.min(Math.max((window.innerWidth - w) / 2, left), right - w))}px`;
+      if (el.id === 'command-bar') root.style.setProperty('--cmd', `${el.offsetHeight}px`); // (the short messages stand above it)
+    }
+  }
+  // Done just before the next picture is drawn, once: after every change that opens, closes or widens a sheet, and when a
+  // bar has become wider or narrower. (Not inside the ResizeObserver: a change of size made there is reported as an error.)
+  let due = 0;
+  const arrangeSoon = () => { due ||= requestAnimationFrame(() => { due = 0; arrange(); }); };
+  const watch = new ResizeObserver(arrangeSoon);
+  window.addEventListener('resize', arrangeSoon);
+  const MOVES = ['sidebarCollapsed', 'inspectorCollapsed', 'selection', 'multiSelection', 'detail', 'command', 'measure', 'globePick', 'beThere', 'objects'];
+  store.subscribe((_s, changed) => { if (changed.some((k) => MOVES.includes(k))) arrangeSoon(); });
+  function keepClear(el) { clear.add(el); watch.observe(el); arrange(); }
+  for (const id of ['measure-banner', 'globe-pick-banner']) keepClear($(id));
   new ResizeObserver(fit).observe(bottom);
   fit();
 
-  return { toggle, find };
+  return { toggle, find, keepClear, freeSpan };
 }

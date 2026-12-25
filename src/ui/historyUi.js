@@ -26,7 +26,7 @@ export function initHistoryUi(app) {
 
   // Replacing the whole story (a new one, the example, an import, a story file, an earlier copy) is not a step: the
   // story before is kept among the earlier copies instead. Until the next change, Undo says where it is.
-  const EARLIER = 'The story from before is among the earlier copies: Scenario ▾, Go back to an earlier copy…';
+  const EARLIER = "The story from before is among the earlier copies: click the scenario's name at the top, then Go back to an earlier copy…";
   let clearsSeen = history.clearCount();
   let justReplaced = false;
 

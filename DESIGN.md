@@ -540,7 +540,7 @@ expand chevron (chevron in the panel header on the edge next to the view; keys `
 animates and the canvas follows through its ResizeObserver. State in the store (`sidebarCollapsed`,
 `inspectorCollapsed`) and the scenario view; scenarios without these fields keep the current layout.
 
-**C. Interactive timeline** (`src/ui/timeline.js`). A window `[start, start + span]` (span persisted as
+**C. Interactive timeline** (`src/ui/timeline.js`; replaced since, see "The picture fills the window"). A window `[start, start + span]` (span persisted as
 `view.timelineSpan`, 1 day … 500 years). Drag the cursor (handle + 12 px hit zone) to scrub: `jd` is set on every
 pointermove and playback pauses. A click without movement sets the time; a drag on the background pans; the wheel
 zooms about the pointer (horizontal trackpad scroll pans). Presets 1 d / 1 wk / 1 mo / 1 yr / 10 yr / 100 yr
@@ -884,6 +884,9 @@ the style variable `--clock`, above which the sheets, the command bar (`.command
 With many lanes open the short lines move under the top row (`.tall-clock`), since their place would be the middle of the
 picture, where the selected thing is.
 
+- `app.panels.keepClear(el)` (`src/ui/panels.js`) keeps a bar in the free width between the open sheets: in the middle of the window
+  where that is clear, else between the sheets, then tighter (without the ship's name and the key letters), then in two rows. The command bar and
+  the banners use it; anything new that lies at the bottom of the picture should too.
 - The object list and the inspector are open or closed by `sidebarCollapsed` and `inspectorCollapsed` as before. In a
   saved view the optional `"sheets": true` says that they were set in this layout; without it the list opens closed
   (`applyScenario`). The scenario format stays version 1.
@@ -899,9 +902,26 @@ picture, where the selected thing is.
   `moments`, `stepMoment`. `getTrips()` in `src/sim/milestones.js` keeps the trips that belong to the current milestones.
 - `src/ui/timelineLayout.js` (no DOM): dates on the axis, gaps in words, where the names of events go.
 - `src/ui/timeline.js`: everything drawn and clicked. Only the lanes in sight are in the page.
+- **Which years it shows.** `nearClock()` is the opening view: what lies near the clock. A scenario always opens with it, and the
+  "Near the clock" button returns to it. `view.timelineSpan` is still written, for older copies of the tool, and no longer read. The
+  span buttons keep the clock a fifth of the way in (`BEHIND`), so that what is coming is in sight. "Whole scenario" has no limit
+  of length.
+- **Following the clock** (`followTime`). A change of the clock that is not a tick of running time is a jump, and a jump is shown
+  at once. Only a drag still going on holds the window, and then the jump is shown when it ends. Moving the
+  timeline by hand holds back the paging of running time only.
+- **Clicks.** On the closed strip a click sets the clock, except on an event, a count or an arrow. In the opened lanes a click on a bar or a
+  ship's name selects the ship. A count under the clock's handle is found by its place (`under`), so it opens too. In "View from here"
+  a click on a ship says to leave the view first.
+- **What is said, and where.** The words on hover are one line in the place of "Next: …" (`.tl-tip`), so they cannot cover the
+  ship's commands. A finished measurement stands there too, until Esc or a click elsewhere. The speed, the step and "backwards" are a small line under the
+  date (`.tb-state` in `timebar.js`), empty while time stands still at one day a second. `sign()` in `toast.js` gives one short line
+  that replaces the one before it: speed, direction, the length of the whole scenario.
 - **Groups.** Today `grouping` is null: one group without a name, which has no line of its own and cannot be folded, so
   the timeline is one plain lane for each ship. `app.timeline.setGrouping(fn)` takes a function that returns
   `[{ id, name, color, ids, groups: [ … ] }]` (a faction with its single ships in `ids` and its fleets in `groups`). A folded
   group is one line with its trips joined, how many are under way, and its impacts; the other marks show on lanes only.
   What no group names goes into an unnamed group at the end.
 - "Marks" keeps the setting of the old "Auto milestones" button (`ssm.ui.autoMilestones`).
+- An event made with "＋ Event" belongs to the scenario only once something was typed in it: `dropNewEvent` in `store.js` takes it back
+  without a trace in the undo history.
+- One wording sends a person to the scenario's menu: "the scenario's name at the top". (`storyFileUi.js` still says "Scenario ▾".)

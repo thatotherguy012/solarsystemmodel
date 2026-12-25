@@ -16,8 +16,8 @@ export function appendMilestonesSection(parent, app) {
   const el = h(`<details class="ms-section" open>
     <summary><span class="section-title">Derived milestones</span> <span class="muted small" data-f="count"></span></summary>
     <p class="muted small">Computed from the objects' routes (departures, flips, flybys, close approaches inside 2 SOI radii, impacts,
-      arrivals). They update when a route changes, are shown as hollow ticks under the story events on the timeline, and are
-      not saved with the scenario.</p>
+      arrivals). They update when a route changes, are shown on the timeline as the ends of
+      the trips and the small marks on them, and are not saved with the scenario.</p>
     <div data-f="list"></div></details>`);
   const listEl = el.querySelector('[data-f=list]');
   const countEl = el.querySelector('[data-f=count]');

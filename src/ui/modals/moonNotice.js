@@ -4,7 +4,7 @@
 // scenario as it was is kept. The lists themselves are worded in src/ui/upgradeList.js.
 //
 // The message counts as seen when it has been closed, not when it has been shown: until then it comes back with the
-// page. Afterwards it can be looked up again: Scenario ▾, "What the last upgrade changed…".
+// page. Afterwards it can be looked up again: "What the last upgrade changed…" in the scenario's menu.
 import { openModal, h } from '../modal.js';
 import { esc } from '../format.js';
 import {
@@ -91,7 +91,7 @@ export function showMoonNotice(app, report, { recall = null } = {}) {
     const worlds = both ? BOTH : SMALL;
     app.toast(shown
       ? `This scenario was last saved by an older copy of the tool. Its ${worlds} have been put back in their true places. Nothing in your trips changed.`
-      : `The ${worlds} now sit where NASA JPL says they are. None of your saved trips was affected. Your scenario as it was is kept: Scenario ▾, Download the copy from before the positions were corrected.`, 'info', 10000);
+      : `The ${worlds} now sit where NASA JPL says they are. None of your saved trips was affected. Your scenario as it was is kept: click the scenario's name at the top, then Download the copy from before the positions were corrected.`, 'info', 10000);
     markPositionNoticeShown(from);
     return;
   }
@@ -107,11 +107,11 @@ export function showMoonNotice(app, report, { recall = null } = {}) {
   const justNow = fromStorage && !unsafe && from >= 3 && list.restored.length ? readBeforeStops() : null;
   // (the story file's code also puts the text among the earlier copies when the correction changed something in it)
   const alsoCopy = typeof indexedDB !== 'undefined' && from < 3 && (report.changes?.length || report.moved?.length)
-    ? `. It is also among the earlier copies (Scenario ▾, Go back to an earlier copy…), where the newest ${KEEP_BEFORE} of its kind stay` : '';
+    ? `. It is also among the earlier copies (click the scenario's name at the top, then Go back to an earlier copy…), where the newest ${KEEP_BEFORE} of its kind stay` : '';
   const where = report.original || !original ? ''
-    : from >= 3 ? `This browser keeps it under <b>Scenario ▾</b>.${justNow != null ? ' <b>…and as it was just before</b> gives you the story with the shortened stops, exactly as it was before they were put right; that copy is kept until the next time.' : ''}`
-      : first == null ? 'This browser keeps the old copy for good, under <b>Scenario ▾</b>: the app never deletes or replaces it.'
-        : `This browser keeps the old copy under <b>Scenario ▾</b> until the next time an older story has to be corrected here; then a newer one takes its place${alsoCopy}. The copy from before the very first correction is kept for good: the app never deletes or replaces that one.`;
+    : from >= 3 ? `This browser keeps it: click <b>the scenario's name at the top</b>.${justNow != null ? ' <b>…and as it was just before</b> gives you the story with the shortened stops, exactly as it was before they were put right; that copy is kept until the next time.' : ''}`
+      : first == null ? "This browser keeps the old copy for good (click <b>the scenario's name at the top</b>): the app never deletes or replaces it."
+        : `This browser keeps the old copy (click <b>the scenario's name at the top</b>) until the next time an older story has to be corrected here; then a newer one takes its place${alsoCopy}. The copy from before the very first correction is kept for good: the app never deletes or replaces that one.`;
   const record = list.datesMoved || list.moved.length
     ? ` ${original ? 'It is only a record of the old dates' : 'The old dates are not kept in this version'}: trips are always worked out with the corrected positions, so opening or importing an old copy gives the new dates again. <b>Save this list</b> puts the old and the new dates side by side in a text file.`
     : '';
@@ -165,7 +165,7 @@ export function showUnseenUpgrade(app) {
   const last = lastUpgrade();
   if (last && !last.seen) showMoonNotice(app, last.report);
 }
-/** Scenario ▾, "What the last upgrade changed…" */
+/** "What the last upgrade changed…" in the scenario's menu */
 export function showLastUpgrade(app) {
   const last = lastUpgrade();
   if (last) showMoonNotice(app, last.report, { recall: { name: last.name, at: last.at } });

@@ -461,6 +461,16 @@ export function upsertEvent(ev, { making = false } = {}) {
   return history.step(label, () => store.set({ events: list }), making ? { merge: `event-made:${ev.id}`, relabel: true } : {});
 }
 
+/**
+ * Take back an event that has just been made and was never saved with anything in it: as if it had not been made, so
+ * nothing is left of it in the history either (it is the other half of the same step; see `making` above).
+ */
+export function dropNewEvent(id) {
+  const all = store.get().events;
+  const e = all.find((x) => x.id === id);
+  if (e) history.step(`delete event “${e.title}”`, () => store.set({ events: all.filter((x) => x.id !== id) }), { merge: `event-made:${id}` });
+}
+
 export function deleteEvent(id) {
   const all = store.get().events;
   const e = all.find((x) => x.id === id);

@@ -4,31 +4,38 @@
 // under them, and the dates. Opened with "More": one lane per ship above the strip, each trip a bar from departure to
 // arrival with its small marks (flip, flyby, close approach, course change, impact), and the row of controls. Above
 // it, one line says what is under way and what comes next.
-//  - click: set the clock there; click an event, a mark or a count: go to it, or see the list; click a bar or a name
-//    in front of a lane: select that ship
+//  - click: set the clock there; click an event, a mark or a count: go to it (time stops), or see the list. In the
+//    opened lanes, click a bar or a name in front of one: select that ship. (On the slim strip the trips are too thin
+//    to aim at: a click there always sets the clock.)
 //  - drag the blue handle: scrub · drag along the dates, or anywhere after "Measure a gap": read the time between two
 //    points (it settles on events, departures, arrivals and the clock close by) · drag elsewhere: move through time
 //  - wheel: closer or further about the pointer (1 day … 500 years); over lanes that scroll, with Ctrl
 //  - ‹ and › (Shift + , and Shift + .): previous and next event, departure or arrival
-//  - while playing, the window follows the clock unless the strip is being used
+//  - whenever the clock jumps (a typed date, N, a button, a dialog) the timeline shows it at once; while playing, the
+//    window follows the clock unless the strip is being used
+//  - a scenario opens near the clock (what lies together round it: datesNear); "Near the clock" goes back there,
+//    "Whole scenario" shows everything, the span buttons a stretch from a little before the clock on
 // The lanes come from a tree of groups that can fold (src/sim/trips.js). There is no grouping yet, so there is one
 // unnamed group with everything and no line for it; setGrouping() is where factions and fleets will come in.
-// Only the lanes in sight are in the page, so their number does not matter. The visible span is persisted in the
-// scenario view (store.timelineSpan).
+// Only the lanes in sight are in the page, so their number does not matter. The visible span is still written into the
+// scenario's view (store.timelineSpan) for older copies of the tool; this one does not read it.
 import '../styles-timeline.css';
 import { store, history, upsertEvent, newId, selectedIds } from '../sim/store.js';
 import { setPlaying } from '../sim/clock.js';
 import { formatJd } from '../astro/time.js';
 import { getMilestones, getTrips, onMilestonesChange, startMilestones, MILESTONE_KINDS } from '../sim/milestones.js';
 import { laneTree, laneRows, tripsIn, mergeTrips, tripDensity, nextUp, moments, stepMoment } from '../sim/trips.js';
-import { YEAR, clampSpan, axisTicks, spanLabel, gapText, fromClock, soonText, layoutEvents, datesNear, inkOn } from './timelineLayout.js';
+import { YEAR, MAX_SPAN, clampSpan, axisTicks, spanLabel, gapText, fromClock, soonText, layoutEvents, datesNear, inkOn } from './timelineLayout.js';
 import { esc } from './format.js';
+import { sign } from './toast.js';
 
 const PRESETS = [['1 d', 1], ['1 wk', 7], ['1 mo', 30.4375], ['1 yr', YEAR], ['10 yr', 10 * YEAR], ['100 yr', 100 * YEAR]];
 const DRAG_PX = 4;          // pointer travel that turns a click into a drag
 const CURSOR_HIT_PX = 6;    // grab tolerance around the clock's line
 const SNAP_PX = 6;          // a measured gap settles on an event, a departure or an arrival this close
-const IDLE_MS = 1500;       // auto-follow resumes this long after the last pan / zoom
+const IDLE_MS = 1500;       // while playing, the window follows the clock again this long after the last pan / zoom
+const TICK_S = 0.26;        // the most real time one tick of the running clock covers (src/sim/clock.js); more is a jump
+const BEHIND = 0.2;         // where the clock is put in a new window: a fifth of it is past, the rest is to come
 const NEXT_MS = 250;        // least time between two refreshes of the line above, while time runs
 const ROW_PX = 21;          // height of a lane
 const LANES_PX = 180;       // the most the lanes take before they scroll (src/styles-timeline.css)
@@ -55,12 +62,13 @@ export function initTimeline(app) {
     <div class="tl-next" data-f="next"></div>
     <div class="tl-top">
       <div class="tl-presets" role="group" aria-label="Timeline span">
-        ${PRESETS.map(([l, d]) => `<button class="btn" data-span="${d}" title="Show ${l} around the clock">${l}</button>`).join('')}
-        <button class="btn" data-a="fit" title="Show everything: every event, every trip and the clock">Whole scenario</button>
+        ${PRESETS.map(([l, d]) => `<button class="btn" data-span="${d}" title="Show ${l}: a little before the clock, and what is coming">${l}</button>`).join('')}
+        <button class="btn" data-a="near" title="Back to the view a scenario opens with: what lies near the clock">Near<span class="wide-word"> the clock</span></button>
+        <button class="btn" data-a="fit" title="Show everything, from the first event or trip to the last">Whole<span class="wide-word"> scenario</span></button>
       </div>
       <button class="btn" data-a="add" title="Add a story event at the current time">＋ Event</button>
       <button class="btn" data-a="list" title="Open the list of story events">Events…</button>
-      <button class="btn" data-a="measure" aria-pressed="false" title="Then drag between two points on the timeline to read the time between them. Dragging along the dates does the same at any time.">Measure a gap</button>
+      <button class="btn" data-a="measure" aria-pressed="false" title="Then drag between two points on the timeline to read the time between them. Dragging along the dates does the same at any time.">Measure<span class="wide-word"> a gap</span></button>
       <button class="btn" data-a="marks" title="Show or hide the small marks on the trips: flips, flybys, close approaches and course changes, worked out from the routes. Impacts always show.">Marks</button>
     </div>
     <div class="tl-lanes-wrap">
@@ -94,6 +102,8 @@ export function initTimeline(app) {
   let drag = null;            // { id, x0, start0, mode: 'press'|'scrub'|'pan'|'gap', target }
   let lastInteract = -Infinity;
   let gap = null;             // the measured gap: { a, b, na, nb } (dates, and the names of what they settled on)
+  let lastJd = store.get().jd; // the clock as it was when the window last followed it
+  let owed = false;           // the clock jumped while something was being dragged: shown when that is over
   let measuring = false;      // "Measure a gap" is pressed: the next drag measures, wherever it starts
   let grouping = null;
   const openGroups = new Set();
@@ -113,16 +123,17 @@ export function initTimeline(app) {
   /** The stretch that holds every event, every trip and the clock; `all` false: what lies together round the clock. */
   function fitWindow(s, all = true) {
     const dates = s.events.map((e) => e.jd);
-    for (const t of getTrips()) { dates.push(t.a); if (Number.isFinite(t.b)) dates.push(t.b); }
+    for (const t of getTrips()) if (s.ctx.byId.has(t.objId)) { dates.push(t.a); if (Number.isFinite(t.b)) dates.push(t.b); }
     const at = all ? [s.jd, ...dates] : datesNear(s.jd, dates);
-    if (at.length < 2) return { span: YEAR, start: s.jd - YEAR / 2 };
+    if (at.length < 2) return { span: YEAR, start: s.jd - BEHIND * YEAR, lo: s.jd, hi: s.jd };
     const lo = at.reduce((x, y) => Math.min(x, y)), hi = at.reduce((x, y) => Math.max(x, y));
-    const sp = clampSpan(Math.max(20, (hi - lo) * 1.06));
-    return { span: sp, start: (lo + hi) / 2 - sp / 2 };
+    const sp = clampSpan(Math.max(20, (hi - lo) * 1.06), Infinity);
+    return { span: sp, start: (lo + hi) / 2 - sp / 2, lo, hi };
   }
-  function initWindow(s = store.get()) {
-    if (Number.isFinite(s.timelineSpan) && s.timelineSpan > 0) { span = clampSpan(s.timelineSpan); start = s.jd - span / 2; } else ({ span, start } = fitWindow(s, false));
-  }
+  /** The opening view: what lies near the clock, whatever was last looked at. */
+  function nearClock() { ({ span, start } = fitWindow(store.get(), false)); }
+  /** Put the clock into the window, with what is coming in view (or, when time runs backwards, what is gone). */
+  function showClock() { const s = store.get(); start = s.jd - (s.rate >= 0 ? BEHIND : 1 - BEHIND) * span; }
   const xToJd = (clientX) => { const r = strip.getBoundingClientRect(); return start + ((clientX - r.left) / Math.max(1, r.width)) * span; };
   const pct = (jd) => ((jd - start) / span) * 100;
   const px = (jd) => ((jd - start) / span) * width;
@@ -249,6 +260,7 @@ export function initTimeline(app) {
     f('gapText').textContent = gapText(to - from);
   }
 
+  const setNext = (html) => { if (nextEl.dataset.html !== html) { nextEl.innerHTML = html; nextEl.dataset.html = html; } };
   let nextAt = 0, nextTimer = null;
   function renderNext(now = true) {
     if (!now) {
@@ -257,7 +269,13 @@ export function initTimeline(app) {
     }
     clearTimeout(nextTimer); nextTimer = null;
     nextAt = performance.now();
-    const s = store.get(), up = nextUp(getTrips(), s.events, s.jd);
+    const s = store.get();
+    if (gap) { // a measurement, being made or finished, is said here until it is cleared
+      const end = (jd, name) => esc(name ?? formatJd(jd));
+      setNext(`<span class="tl-gap-line"><b>${gapText(gap.b - gap.a)}</b> from ${end(gap.a, gap.na)} to ${end(gap.b, gap.nb)}</span>${drag ? '' : '<button data-a="gap-off" title="Clear the measurement (Esc)" aria-label="Clear the measurement">✕</button>'}`);
+      return;
+    }
+    const up = nextUp(getTrips(), s.events, s.jd);
     const nameOf = (t) => s.ctx.byId.get(t.objId)?.name ?? '';
     const parts = [];
     if (up.underWay.length > 1) parts.push(`<span>Under way: ${plural(up.underWay.length, 'ship')}</span>`);
@@ -268,8 +286,7 @@ export function initTimeline(app) {
     }
     // the next story event, unless it is that same moment under another name
     if (up.event && !(t && Math.abs(up.event.jd - (t === up.arrival ? t.b : t.a)) < 1 / 24)) parts.push(`<button data-ev="${esc(up.event.id)}" title="Go to that date">${esc(`Next event: ${up.event.title} ${soonText(up.event.jd, s.jd)}`)}</button>`);
-    const html = parts.join('');
-    if (nextEl.dataset.html !== html) { nextEl.innerHTML = html; nextEl.dataset.html = html; }
+    setNext(parts.join(''));
     if (rows.some((r) => r.kind === 'group')) renderRows(); // (a group says how many are under way just now)
   }
 
@@ -322,22 +339,30 @@ export function initTimeline(app) {
     a('marks').setAttribute('aria-pressed', String(marksOn));
   }
 
-  /** Keep the clock in view when time changes (auto-follow while playing; recentre after jumps). */
+  /**
+   * Keep the clock in view when time changes. A jump of the clock (a typed date, N, a step, an event, a dialog) is shown
+   * at once, whatever was done to the timeline a moment before; only a drag still going on holds it, until it ends.
+   * While time runs, the window follows once the strip has been left alone for a moment.
+   */
   function followTime(s) {
-    if (!interacting()) {
-      const u = (s.jd - start) / span;
-      if (s.playing) {
-        const fwd = s.rate >= 0;
-        if (u < 0 || u > 1 || (fwd && u > 0.95) || (!fwd && u < 0.05)) { start = s.jd - (fwd ? 0.1 : 0.9) * span; renderAll(); return; }
-      } else if (u < 0 || u > 1) { start = s.jd - span / 2; renderAll(); return; }
+    const moved = Math.abs(s.jd - lastJd);
+    lastJd = s.jd;
+    const jumped = moved > 0 && !(s.playing && moved <= (Math.abs(s.rate) * TICK_S) / 86400);
+    const u = (s.jd - start) / span, inside = u >= 0 && u <= 1;
+    if (drag) { if (jumped && drag.mode !== 'scrub') owed = true; } else if (jumped && !inside) { showClock(); renderAll(); return; } else if (s.playing && !interacting()) {
+      const fwd = s.rate >= 0;
+      if (!inside || (fwd && u > 0.95) || (!fwd && u < 0.05)) { start = s.jd - (fwd ? 0.1 : 0.9) * span; renderAll(); return; }
     }
     renderCursor();
   }
 
   // ---------------------------------------------------------------- words on hover
 
+  // One line, in the narrow space between the timeline and the ship's commands, where the line "Next: …" stands (that
+  // makes way meanwhile): a box of several lines lay over the commands, and over the selected ship.
   function showTip(html, clientX) {
     tip.hidden = !html;
+    bar.classList.toggle('tipping', !!html);
     if (!html) return;
     tip.innerHTML = html;
     const r = bar.getBoundingClientRect(), w = tip.offsetWidth || 140;
@@ -347,23 +372,23 @@ export function initTimeline(app) {
   function tipFor(el, clientX) {
     const s = store.get(), jd = s.jd;
     const ev = el.closest('[data-ev]');
-    if (ev) { const e = s.events.find((x) => x.id === ev.dataset.ev); if (e) return `<b>${esc(e.title)}</b><br>${formatJd(e.jd)} ${muted(`· ${fromClock(e.jd, jd)}`)}`; }
+    if (ev) { const e = s.events.find((x) => x.id === ev.dataset.ev); if (e) return `<b>${esc(e.title)}</b> · ${formatJd(e.jd)} ${muted(`· ${fromClock(e.jd, jd)}`)}`; }
     const many = el.closest('[data-evs]');
-    if (many) { const list = eventsIn(many); return `<b>${list.length} events</b><br>${list.slice(0, 5).map((e) => esc(e.title)).join('<br>')}${list.length > 5 ? `<br>${muted(`and ${list.length - 5} more`)}` : ''}<br>${muted('click for the list')}`; }
+    if (many) { const list = eventsIn(many); return `<b>${list.length} events</b>: ${esc(someNames(list.map((e) => e.title), 4))} ${muted('· click for the list')}`; }
     const mark = el.closest('[data-ms]');
-    if (mark) { const m = ms[Number(mark.dataset.ms)]; if (m) return `<b>${esc(m.title)}</b><br>${formatJd(m.jd)} ${muted(`· ${fromClock(m.jd, jd)}`)}<br>${muted(`${esc(MILESTONE_KINDS[m.kind] ?? m.kind)} · ${esc(m.detail)}`)}`; }
+    if (mark) { const m = ms[Number(mark.dataset.ms)]; if (m) return `<b>${esc(m.title)}</b> · ${formatJd(m.jd)} ${muted(`· ${fromClock(m.jd, jd)}`)} · ${muted(`${esc(MILESTONE_KINDS[m.kind] ?? m.kind)} · ${esc(m.detail)}`)}`; }
     const trip = el.closest('[data-trip]');
     if (trip) {
       const t = byTrip.get(trip.dataset.trip), o = t && s.ctx.byId.get(t.objId);
-      if (o && t.kind === 'drift') return `<b>${esc(o.name)}</b>: engines off, drifting<br>since ${shortDate(t.a)} ${muted(`(${fromClock(t.a, jd)})`)}${Number.isFinite(t.b) ? `, until ${shortDate(t.b)} ${muted(`(${fromClock(t.b, jd)})`)}` : ''}`;
-      if (o) return `<b>${esc(o.name)}</b>: ${esc(t.from || 'open space')} to ${esc(t.to || 'open space')}, ${gapText(t.b - t.a)}${t.cut ? ' (not completed)' : ''}<br>leaves ${shortDate(t.a)} ${muted(`(${fromClock(t.a, jd)})`)}, ${t.cut ? 'engines cut' : 'arrives'} ${shortDate(t.b)} ${muted(`(${fromClock(t.b, jd)})`)}${t.marks.filter((m) => m.kind === 'flip').map((m) => `<br>${muted(`flips ${shortDate(m.jd)} (${fromClock(m.jd, jd)})`)}`).join('')}`;
+      if (o && t.kind === 'drift') return `<b>${esc(o.name)}</b>: engines off, drifting since ${shortDate(t.a)} ${muted(`(${fromClock(t.a, jd)})`)}${Number.isFinite(t.b) ? `, until ${shortDate(t.b)} ${muted(`(${fromClock(t.b, jd)})`)}` : ''}`;
+      if (o) return `<b>${esc(o.name)}</b>: ${esc(t.from || 'open space')} to ${esc(t.to || 'open space')}, ${gapText(t.b - t.a)}${t.cut ? ' (not completed)' : ''} · leaves ${shortDate(t.a)} ${muted(`(${fromClock(t.a, jd)})`)}, ${t.cut ? 'engines cut' : 'arrives'} ${shortDate(t.b)} ${muted(`(${fromClock(t.b, jd)})`)}${t.marks.filter((m) => m.kind === 'flip').map((m) => ` ${muted(`· flips ${shortDate(m.jd)} (${fromClock(m.jd, jd)})`)}`).join('')}`;
     }
     const band = el.closest('[data-n]');
     if (band) return `<b>${plural(Number(band.dataset.n), 'ship')} under way</b> ${muted('· “More” shows each of them')}`;
     const block = el.closest('[data-tip]');
     if (block) return esc(block.dataset.tip);
     if (el.closest('.tl-cursor')) return `${formatJd(jd)} ${muted('· drag to move the clock')}`;
-    if (el.closest('.tl-axis')) { const at = xToJd(clientX); return `${formatJd(at)} ${muted(`· ${fromClock(at, jd)}<br>drag along the dates to measure a gap · ${spanLabel(span)} shown`)}`; }
+    if (el.closest('.tl-axis')) { const at = xToJd(clientX); return `${formatJd(at)} ${muted(`· ${fromClock(at, jd)} · drag along the dates to measure a gap · ${spanLabel(span)} shown`)}`; }
     if (el.closest('.tl-strip, .tl-track')) { const at = xToJd(clientX); return `${formatJd(at)} ${muted(`· ${fromClock(at, jd)}`)}`; }
     return '';
   }
@@ -382,7 +407,10 @@ export function initTimeline(app) {
     listEl.style.maxHeight = `${Math.max(120, b.top - 70)}px`;
   }
   const closeList = () => { const was = !listEl.hidden; listEl.hidden = true; return was; };
-  document.addEventListener('pointerdown', (ev) => { if (!listEl.hidden && !listEl.contains(ev.target)) closeList(); }, true);
+  document.addEventListener('pointerdown', (ev) => {
+    if (!listEl.hidden && !listEl.contains(ev.target)) closeList();
+    if (gap && !bar.contains(ev.target)) clearGap(); // (a measurement stays readable until a click elsewhere, or Esc)
+  }, true);
 
   // ---------------------------------------------------------------- what a click does
 
@@ -392,9 +420,15 @@ export function initTimeline(app) {
     go(e.jd);
     say(`${e.title} · ${formatJd(e.jd)}`);
   }
-  let said = null;
-  /** One short line about where the clock has been moved to; a new one takes the place of the last. */
-  const say = (text) => { said?.close(); said = app.toast(text); };
+  /** Where the clock has been moved to, in one short line. */
+  const say = (text) => sign(text);
+  /** Select a ship from the timeline, or say why not just now. */
+  function pickShip(id, ev) {
+    const s = store.get();
+    if (s.beThere) { say('Leave “View from here” first (Esc); then a click here selects the ship.'); return; }
+    if (s.globePick) { say('Finish choosing the place first (Esc cancels).'); return; }
+    app.pick(id, ev);
+  }
 
   /** A click (or Enter) on something of the timeline. Returns false when there was nothing there. */
   function activate(el, ev) {
@@ -402,8 +436,8 @@ export function initTimeline(app) {
     if (d('ev')) { closeList(); goToEvent(d('ev')); return true; }
     if (d('evs')) { openList(el.closest('[data-evs]')); return true; }
     if (d('ms')) { const m = ms[Number(d('ms'))]; if (m) { go(m.jd); say(`${m.title} · ${formatJd(m.jd)}`); } return true; }
-    if (d('trip')) { const t = byTrip.get(d('trip')); if (t) app.pick(t.objId, ev); return true; }
-    if (d('obj')) { app.pick(d('obj'), ev); return true; }
+    if (d('trip')) { const t = byTrip.get(d('trip')); if (!open) return false; if (t) pickShip(t.objId, ev); return true; }
+    if (d('obj')) { pickShip(d('obj'), ev); return true; }
     if (d('fold') != null) { toggleGroup(d('fold')); return true; }
     return false;
   }
@@ -420,11 +454,13 @@ export function initTimeline(app) {
     for (const m of [...steps, { jd: store.get().jd, titles: ['the clock'] }]) if (Math.abs(px(m.jd) - px(jd)) <= SNAP_PX && (!best || Math.abs(m.jd - jd) < Math.abs(best.jd - jd))) best = m;
     return best ? { jd: best.jd, name: best.titles.join(' and ') } : { jd, name: null };
   }
-  function clearGap() { const was = !!gap; gap = null; renderGap(); return was; }
+  function clearGap() { const was = !!gap; gap = null; renderGap(); if (was) renderNext(); return was; }
   function setMeasuring(on) { measuring = on; a('measure').setAttribute('aria-pressed', String(on)); bar.classList.toggle('measuring', on); }
 
   // ---------------------------------------------------------------- pointer
   // A press on the strip or in the lanes becomes a drag after a few pixels; else it is a click on what was under it.
+  /** What the pointer means: under the clock's own line and handle, the event or the count that they stand on. */
+  const under = (ev) => (ev.target.closest('.tl-cursor') && document.elementsFromPoint(ev.clientX, ev.clientY).find((e) => e.closest('.tl-count, .tl-event'))) || ev.target;
   bar.addEventListener('pointerdown', (ev) => {
     const area = ev.target.closest('.tl-strip, .tl-track');
     if (!area || ev.button !== 0 || drag) return;
@@ -433,11 +469,11 @@ export function initTimeline(app) {
     const r = strip.getBoundingClientRect(), u = (store.get().jd - start) / span;
     const onClock = area === strip && (!!ev.target.closest('.tl-cursor') || (u >= 0 && u <= 1 && Math.abs(ev.clientX - r.left - u * r.width) <= CURSOR_HIT_PX && !ev.target.closest('button')));
     const onDates = area === strip && ev.clientY > r.bottom - 14;
-    drag = { id: ev.pointerId, x0: ev.clientX, start0: start, target: ev.target, mode: 'press', then: measuring || onDates ? 'gap' : onClock ? 'scrub' : 'pan' };
+    drag = { id: ev.pointerId, x0: ev.clientX, start0: start, target: under(ev), mode: 'press', then: measuring || onDates ? 'gap' : onClock ? 'scrub' : 'pan' };
     bar.setPointerCapture(ev.pointerId);
   });
   bar.addEventListener('pointermove', (ev) => {
-    if (!drag) { showTip(tipFor(ev.target, ev.clientX), ev.clientX); return; }
+    if (!drag) { showTip(tipFor(under(ev), ev.clientX), ev.clientX); return; }
     if (ev.pointerId !== drag.id) return;
     if (drag.mode === 'press') {
       if (Math.abs(ev.clientX - drag.x0) <= DRAG_PX) return;
@@ -452,9 +488,9 @@ export function initTimeline(app) {
       showTip(formatJd(jd), ev.clientX);
     } else if (drag.mode === 'gap') {
       const p = snap(xToJd(drag.x0)), q = snap(xToJd(ev.clientX));
-      gap = { a: p.jd, b: q.jd };
+      gap = p.jd <= q.jd ? { a: p.jd, b: q.jd, na: p.name, nb: q.name } : { a: q.jd, b: p.jd, na: q.name, nb: p.name };
       renderGap();
-      showTip(`<b>${gapText(q.jd - p.jd)}</b><br>${muted('from')} ${esc(p.name ?? formatJd(p.jd))}<br>${muted('to')} ${esc(q.name ?? formatJd(q.jd))}`, ev.clientX);
+      renderNext();
     } else {
       start = drag.start0 - ((ev.clientX - drag.x0) / Math.max(1, width)) * span;
       lastInteract = performance.now();
@@ -467,7 +503,8 @@ export function initTimeline(app) {
     drag = null;
     bar.classList.remove('is-scrub', 'is-gap', 'is-pan');
     lastInteract = performance.now();
-    if (d.mode === 'gap') setMeasuring(false);
+    if (owed) { owed = false; const u = (store.get().jd - start) / span; if (u < 0 || u > 1) { showClock(); renderAll(); } }
+    if (d.mode === 'gap') { setMeasuring(false); showTip(''); renderNext(); }
     if (cancelled || d.mode !== 'press') return;
     clearGap();
     if (activate(d.target, ev)) return;
@@ -491,13 +528,21 @@ export function initTimeline(app) {
       case 'marks': marksOn = !marksOn; writeFlag(MARKS_KEY, marksOn); applyOpen(); renderRows(); return;
       case 'list': app.openEvents(); return;
       case 'add': addEvent(); return;
-      case 'fit': ({ span, start } = fitWindow(store.get())); persistSpan(); renderAll(); return;
+      case 'gap-off': clearGap(); return;
+      case 'near': nearClock(); persistSpan(); renderAll(); return;
+      case 'fit': {
+        const w = fitWindow(store.get());
+        ({ span, start } = w);
+        persistSpan();
+        renderAll();
+        say(w.hi > w.lo ? `The whole scenario: ${gapText(w.hi - w.lo)}, from ${formatJd(w.lo, { time: false })} to ${formatJd(w.hi, { time: false })}` : 'There is nothing on the timeline yet but the clock.');
+        return;
+      }
       default:
     }
     if (btn.dataset.span) {
-      const s = store.get(), next = clampSpan(Number(btn.dataset.span)), u = (s.jd - start) / span;
-      start = u >= 0 && u <= 1 ? s.jd - u * next : s.jd - next / 2; // zoom about the clock
-      span = next;
+      span = Number(btn.dataset.span);
+      showClock();
       persistSpan();
       renderAll();
       return;
@@ -522,7 +567,7 @@ export function initTimeline(app) {
     if (sideways) start += (dx / Math.max(1, width)) * span;
     else {
       const r = strip.getBoundingClientRect(), u = Math.min(1, Math.max(0, (ev.clientX - r.left) / Math.max(1, r.width))), at = start + u * span;
-      span = clampSpan(span * Math.exp(dy * 0.0015));
+      span = clampSpan(span * Math.exp(dy * 0.0015), Math.max(MAX_SPAN, span)); // (from a longer whole scenario it only comes closer)
       start = at - u * span;
       persistSpan();
     }
@@ -539,7 +584,6 @@ export function initTimeline(app) {
     steps ??= moments(store.get().events, ms);
     const m = stepMoment(steps, store.get().jd, dir);
     if (!m) { say(dir > 0 ? 'Nothing later: no event, departure or arrival after this date.' : 'Nothing earlier: no event, departure or arrival before this date.'); return; }
-    lastInteract = -Infinity; // (the window follows at once, also just after it was moved by hand)
     go(m.jd);
     say(`${someNames(m.titles, 3)} · ${formatJd(m.jd)}`);
   }
@@ -561,34 +605,26 @@ export function initTimeline(app) {
   // ---------------------------------------------------------------- store
   store.subscribe((s, changed) => {
     const has = (...keys) => keys.some((k) => changed.includes(k));
-    if (has('timelineSpan') && s.timelineSpan !== span) {
-      // set from outside (scenario load / import)
-      rebuild();
-      gap = null;
-      initWindow(s);
-      renderAll();
-      renderNext();
-      return;
-    }
     if (has('events')) { steps = null; renderEvents(); renderNext(); }
     if (has('objects')) { rebuild(); renderLines(); renderRows(); renderNext(); } // (names and colours at once; the trips follow when they have been worked out)
     else if (has('selection', 'multiSelection')) { showSelected(); renderLines(); renderRows(); }
+    if (has('playing') && s.playing) lastInteract = -Infinity; // (play is pressed: he wants to see the clock)
     if (has('jd', 'playing')) { followTime(s); renderNext(false); }
   });
-  // Another scenario on screen (the history is cleared then): once its trips have been worked out, show all of it,
-  // unless it was saved with a stretch of its own.
+  // Another scenario on screen (the history is cleared then): it opens near its clock, at once, and once more when its
+  // trips have been worked out.
   let loads = history.clearCount(), refit = false;
-  history.subscribe(() => { if (history.clearCount() !== loads) { loads = history.clearCount(); refit = true; gap = null; } });
+  history.subscribe(() => { if (history.clearCount() !== loads) { loads = history.clearCount(); refit = true; gap = null; rebuild(); nearClock(); renderAll(); renderNext(); } });
   onMilestonesChange(() => {
     rebuild();
-    if (refit && store.get().timelineSpan == null) initWindow();
+    if (refit) nearClock();
     refit = false;
     renderAll();
     renderNext();
   });
 
   rebuild();
-  initWindow();
+  nearClock();
   applyOpen();
   new ResizeObserver(() => { width = strip.clientWidth || width; renderAll(); }).observe(strip);
   width = strip.clientWidth || width;

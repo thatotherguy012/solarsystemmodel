@@ -69,6 +69,7 @@ export function initCommandBar(app) {
   bar.setAttribute('aria-label', 'Ship commands');
   bar.hidden = true;
   viewport.appendChild(bar);
+  app.panels.keepClear(bar); // (never under the object list or the inspector: src/ui/panels.js)
   const pop = document.createElement('div');
   pop.className = 'drive-pop';
   pop.hidden = true;
@@ -102,7 +103,7 @@ export function initCommandBar(app) {
     }
     const o = s.ctx.byId.get(ids[0]);
     const who = ids.length === 1
-      ? `<span class="glyph" style="color:${esc(o.color)}">${TYPE_GLYPHS[o.type] ?? '◆'}</span> ${esc(o.name)}`
+      ? `<span class="glyph" style="color:${esc(o.color)}">${TYPE_GLYPHS[o.type] ?? '◆'}</span><span class="cb-name"> ${esc(o.name)}</span>`
       : `${ids.length} ships`;
     // (a ship that is set aside has no place to leave from: what needs one is greyed, with the reason on hover)
     const no = noCourseReason(ids, s);
@@ -331,7 +332,8 @@ export function initCommandBar(app) {
     pop.hidden = false;
     const br = anchor?.getBoundingClientRect?.(), vr = viewport.getBoundingClientRect();
     if (br) {
-      pop.style.left = `${Math.max(8, Math.min(br.left - vr.left, vr.width - 260))}px`;
+      const free = app.panels.freeSpan();
+      pop.style.left = `${Math.max(free.left, Math.min(br.left, free.right - 252)) - vr.left}px`;
       pop.style.bottom = `${vr.bottom - br.top + 6}px`;
       pop.style.top = '';
     }

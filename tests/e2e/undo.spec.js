@@ -394,9 +394,9 @@ test('timed: a scenario file in which two torch trips end at each other opens wi
   expect(await names(app)).toEqual(['Alpha', 'Bravo', 'Watcher', 'Bystander']);
   // the story was replaced: Undo does not reach back, and says where the story from before is
   await expect(app.locator('#btn-undo')).toBeDisabled();
-  await expect(app.locator('#btn-undo')).toHaveAttribute('title', /Nothing to undo: the story was replaced\. The story from before is among the earlier copies: Scenario ▾, Go back to an earlier copy…/);
+  await expect(app.locator('#btn-undo')).toHaveAttribute('title', /Nothing to undo: the story was replaced\. The story from before is among the earlier copies: click the scenario's name at the top, then Go back to an earlier copy…/);
   await keys(app, 'Control+z');
-  await expect(toast(app, 'Undo does not reach back before the story was replaced. The story from before is among the earlier copies: Scenario ▾, Go back to an earlier copy…')).toBeVisible();
+  await expect(toast(app, "Undo does not reach back before the story was replaced. The story from before is among the earlier copies: click the scenario's name at the top, then Go back to an earlier copy…")).toBeVisible();
   // giving Bravo another destination puts all three right, and that is a step like any other
   await objectRow(app, 'Bravo').click();
   await app.evaluate(() => { const { store } = window.__ssm; store.set({ objects: store.get().objects.map((o) => (o.id === 'b' ? { ...o, motion: { ...o.motion, stops: [o.motion.stops[0], { ...o.motion.stops[1], ref: 'ceres' }] } } : o)) }); });
@@ -440,7 +440,7 @@ test('replacing the story forgets what could be undone; while "View from here" i
   await app.locator('#scenario-menu [data-act="example"]').click();
   await expect(app.locator('dialog.modal')).toContainText('The present one is kept among the earlier copies first');
   await app.locator('dialog.modal [data-a="ok"]').click();
-  await expect(toast(app, 'Loaded the example scenario. The one before is among the earlier copies (Scenario ▾).')).toBeVisible();
+  await expect(toast(app, "Loaded the example scenario. The one before is among the earlier copies (click the scenario's name at the top).")).toBeVisible();
   expect(await sizes(app)).toEqual({ undo: 0, redo: 0 });
   expect(await names(app)).toContain('Hermes');
   await expect(app.locator('#btn-undo')).toBeDisabled();
