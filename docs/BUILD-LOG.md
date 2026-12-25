@@ -2706,3 +2706,68 @@ All on the final code, one group after the other:
 - The line in `src/sim/storyRules.js` (above).
 - With a small story one picture of about 0.7 seconds comes when time is first started; the build before has it too.
 - Not run in Firefox. No check by hand in a visible window.
+
+## The review of factions and fleets: its list, worked through (2026-12-25)
+
+One hostile review of `99a6130`: no blocker; five findings of weight, eight smaller ones, three of looks. Each is held by a test that fails on `99a6130`:
+`tests/numeric/factions-review.test.mjs` (what lies below the page) and `tests/e2e/factions-review.spec.js` (what is seen).
+
+| No. | What it was | What it is now |
+|---|---|---|
+| M1 | "New fleet…" and "Add ships…, from the beginning" took off planned trips without a word | Every dialog that puts a ship in a fleet, or attaches a fleet, names each trip that goes, ship by ship, before; Enter then presses Cancel; the line afterwards says it again |
+| M2 | A ship added "from the beginning" to a fleet formed on a date did not exist before that date | It is in it "from the day it was formed"; before a fleet is formed and after it has ended its ships are ships on their own. A fleet that is given an end lets its ships go that day, and a line names them |
+| M3 | A dated change of faction was erased by an earlier one; "In no faction" and the ✕ erased all of them without a question | A change holds until the next one that is noted, which stays; leaving a faction asks the same two choices; the question says what the days before and after keep |
+| M4 | A ship put in the wrong fleet and taken out at once had changed its faction for good | Taken out at that very moment it is as it was before, its trips too. Otherwise it keeps the fleet's faction, and that is said when it joins, when it leaves and in Help |
+| M5 | Deleting a fleet could move a ship that had left it on the date it set out, by up to 2.5 million km | A ship that leaves a fleet at a world, or arrives at one, leaves or arrives at that world, and its trip is worked out exactly |
+| m6 | In the war 12 of 20 single marks had no name | A name that has no room moves aside, with a thin line to its mark; a fleet is always named; what is left is counted, "+3", and a click lists it |
+| m7 | "Only Mars" was one thing in the list and another on the timeline | What is there and what is on the way there, everywhere |
+| m8 | The delete question counted ships that had left long ago | It speaks of the clock's date, and says of the others when they were in it |
+| m9 | Three numbers for one faction | Each says what it counts (57 ships, 64 things), and what is under way is counted in one way: "2 fleets and 2 ships" |
+| m10 | "Nothing matches" for what the filter hides | "Ares is hidden by the filter (Only Navy)", with a button; what is selected is always drawn |
+| m11 | The shared bar was striped on one lane, in one colour | On both lanes, in both colours, with who travels with whom |
+| m12 | Damaged faction data was dropped without a word | Named when the story is opened, and the text is kept before anything is saved over it |
+| m13 | Factions came back only for the story the browser opens itself | Import offers to put them back, if this browser still has them |
+| c14 to c16 | A notice about factions where there were none, and twice; a sentence that did not read; "Before: …" that was not so | Said in true words, once; rewritten; taken from what the ship was really in |
+
+### Decided on the way
+
+- **M5 is new with fleets and stays there.** The mark is a stay in a fleet, or `atWorld` on a stop; no stop saved before has either, so no older trip changes, and the table of trips
+  is the same to the last figure. A ship that leaves another *ship* parked at a planet is worked out as before.
+- **A fleet's end is written into its ships' courses** (they leave that day), so that an older version shows the same. Its beginning is not: before it, they stand where its course begins.
+- **"As it was before" (M4) comes from the steps that can be undone.** After a reload the faction is still right, but the trips are gone, as was said when the ship was put in. It is not
+  given back when something its old course hung on has been given another course since.
+- **Import offers the factions; "Open a story file…" does not** (its files are not part of this work): it is in the hand-over.
+
+### Found by the longer random runs, and put right
+
+The random test now also gives fleets a beginning and an end, and does a third of its changes on the very date of something else. Among some 600 stories it
+found five more faults: engines cut on the date a fleet sets out; a ship docked at another that is sent away earlier; the old state given back where it no longer
+fitted; a ship back in a fleet that had meanwhile been sent to it; the rest of a trip after its fleet's leading fleet was deleted.
+
+### Checked
+
+On the committed code (`0074b00`), one after the other, while other work of the owner's kept the processor full:
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0 |
+| Unit tests, with the table of trips | 490 pass, 0 fail |
+| The random test, stories 1 to 528 | 0 fail |
+| The reviewer's own random test, 441 stories, 6,105 operations | the jump of M5 is gone; 3 to 38 km in 7 operations, as the review had seen and accepted (run before the last five small fixes) |
+| The reviewer's scripts for M1 to M5 | each shows what was wanted |
+| Click-through, from disk (`file`) | 200 passed, **3 failed**, 15.8 min; see below |
+| Click-through, full edition with test maps (`full`) | 9 passed, 3.4 min |
+| Click-through, from the source files (`dev`) | 202 passed, 1 skipped there on purpose, 16.6 min |
+| `npm run test:real` (Edge, GTX 1080, headless), a full edition built with `--no-story-file` outside the project | 12 passed, 1 skipped on purpose, 2.4 min |
+
+- **The three that failed** (two of "a story upgraded by …", and "B3 damaged browser text") are of the one kind seen before: after a reload the browser hands the page an empty store. Run alone, all pass. It
+  was looked at once more: in brand-new profiles it happens to `b664902` and to this version alike (7 and 6 of 32), also when the profile is kept on disk. In a profile that has been **used before**, in Edge,
+  it did not happen: 30 tries with each version, what had been saved was there after closing and opening, after a reload a second and a half later, and after closing again. So it is a matter of the
+  tests' new profiles, not of the owner's.
+- **What the review had not tried** has tests now: colours in the view, the list and the timeline on each side of a dated change; previous event and the Undo on a line in every state of the filter;
+  "Detach all", "Make a fleet of them…" and "Intercept"; two tabs. All of them run against the light edition too (`file`).
+- **Share of the window** left for the picture is unchanged (the war: 91.4 with nothing open, 77.9 with the list, 76.3 with the timeline, 75.5 with a fleet selected; a small story 91.9, 78.4, 81.2,
+  79.4; with factions in the small story its timeline has more lines, and leaves about 76). **Speed** with the war: select 17 ms, step the date 14, rename 23, open the list 22, open the
+  timeline 15, 60 pictures a second.
+
+**Size:** light edition 2,941,387 bytes (limit 3 MB).
