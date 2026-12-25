@@ -329,6 +329,10 @@ Reverse-play toggle (negates `rate`). While playing, advance `jd += rate × dtRe
 
 ## 8. UI (`index.html`, `src/styles.css`, `src/ui/*.js`)
 
+> **Changed on 2026-12-24** ("The picture fills the window", at the end of this file): the layout below, a grid with
+> panels beside the view, was replaced by a view that fills the window with sheets over it, and the events strip by a
+> timeline of trips. The contents of the inspector, the dialogs and the object list are still as described here.
+
 Layout (CSS grid): top bar; left sidebar (object browser, collapsible); center canvas; right sidebar
 (inspector); bottom bar (time + events timeline). Dark theme (#0b0e14 background, #d7dce5 text,
 accent #5aa9ff), system font, tabular numerals for data. Everything keyboard-accessible where cheap.
@@ -866,3 +870,38 @@ reasons are in `docs/BUILD-LOG.md`, "Hostile review").
 - **Tests.** `npm run test:real` (`playwright.real.config.js`, `tests/real/`) runs against the delivered
   `full-edition/SolarSystem.html` with its real maps, in Edge, on the real graphics card, at 1536 x 730 and 125 %.
   Tests about what is on screen read what is drawn (`view.scene`, pixels), not the state of a control.
+
+## The picture fills the window (2026-12-24)
+
+Why: the owner's complaint that the interface takes the space of the picture (the 3D view had 48 % of his window).
+He chose layout A, "floating sheets", from three mock-ups; the mock-ups and their notes are outside the repository.
+
+**Layout** (`index.html`, `src/styles.css`). `#viewport` covers the window and never changes its size. Over it, each
+positioned on its own: `#topbar` (one row in three groups: `#top-left`, `#top-view`, `.actions`), `#sidebar` (left sheet),
+`#inspector` and `#be-there-panel` (right sheet), `#bottombar`. Every id of the old layout is kept; `#expand-left` is
+now the "Objects" button. `src/ui/panels.js` opens and closes the sheets and writes the height of the bottom sheet into
+the style variable `--clock`, above which the sheets, the command bar (`.command-bar`) and the short lines (`.toasts`) end.
+With many lanes open the short lines move under the top row (`.tall-clock`), since their place would be the middle of the
+picture, where the selected thing is.
+
+- The object list and the inspector are open or closed by `sidebarCollapsed` and `inspectorCollapsed` as before. In a
+  saved view the optional `"sheets": true` says that they were set in this layout; without it the list opens closed
+  (`applyScenario`). The scenario format stays version 1.
+- The inspector shows only while something is selected (`#app.has-sel`). Its commands for ships were a copy of the
+  command bar and are gone from it.
+- The story file's label is added after `#scenario-name` by `src/ui/storyFileUi.js`, as before; the styles show it after the
+  ▾ (`order`) in a slot of fixed width.
+
+**Timeline.**
+
+- `src/sim/trips.js` (no DOM): `computeTrips` makes the bars from the routes and the milestones; `laneTree(objects, trips,
+  grouping)` puts the lanes into a tree of groups; `laneRows(tree, isOpen)` flattens it to the lines to draw; `nextUp`,
+  `moments`, `stepMoment`. `getTrips()` in `src/sim/milestones.js` keeps the trips that belong to the current milestones.
+- `src/ui/timelineLayout.js` (no DOM): dates on the axis, gaps in words, where the names of events go.
+- `src/ui/timeline.js`: everything drawn and clicked. Only the lanes in sight are in the page.
+- **Groups.** Today `grouping` is null: one group without a name, which has no line of its own and cannot be folded, so
+  the timeline is one plain lane for each ship. `app.timeline.setGrouping(fn)` takes a function that returns
+  `[{ id, name, color, ids, groups: [ … ] }]` (a faction with its single ships in `ids` and its fleets in `groups`). A folded
+  group is one line with its trips joined, how many are under way, and its impacts; the other marks show on lanes only.
+  What no group names goes into an unnamed group at the end.
+- "Marks" keeps the setting of the old "Auto milestones" button (`ssm.ui.autoMilestones`).

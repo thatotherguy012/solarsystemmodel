@@ -2460,3 +2460,82 @@ Edge against a light and a full edition built there):
 - **A copy of the tool from before this section does not know the table of kept motions.**
 - Not run: the click-through tests in Edge and Firefox. Not done: a check by hand in a visible window (the owner
   works at this computer; everything here ran headless).
+
+## The picture fills the window, and a timeline of trips (2026-12-24)
+
+The owner: "The UI takes too much of the visual space that should be used for more visual space. Can we make more more
+elegant and less obtrusive?" Measured before: 48 % of his window (1536 x 730 at 125 %) was picture. From three mock-ups
+he chose A, "floating sheets"; the mock-ups and the notes on their behaviour stay outside the repository. What was
+built, and how it hangs together, is in DESIGN.md under the same heading; this is what is worth knowing beside it.
+
+### Decisions
+
+- **The view never changes its size.** The sheets lie over it. (The prototype moved elements about after loading; here
+  `index.html` has them where they belong, and every id of the old page is kept.)
+- **No blur behind the sheets.** The prototype had `backdrop-filter`; it costs time on every frame over a 3D view, and
+  a darker glass reads better over a bright planet.
+- **The scenario's name opens its menu**, with "Rename…" as its first item, as in the picture he chose. A click on the
+  name used to rename. The messages and Help go on calling that menu "Scenario ▾"; Help says so, and the word stands at the
+  head of the open menu.
+- **One note at a time under the top row** on a first visit: the note about the hidden lines first, the general tip after it.
+- **"Following" and "Illustrative" are no longer badges.** The button "Follow" reads "Following" when the camera follows; "About
+  this picture: partly illustrative" is always in sight for a world of which part is invention, with the reasons a click away.
+- **Full detail can be switched without a selection**: "Full technical detail" in the View menu, since the Simple / Full
+  switch now lives on a panel that is only there with a selection.
+- **A scenario saved with the old layout opens with the list closed** and the inspector there. The saved view has a new
+  optional field, `"sheets": true`; the format stays version 1, and an older copy of the tool ignores it.
+- **The timeline draws trips, not departures and arrivals.** A flyby or a new course does not end a bar. Engines cut do; the
+  drift after it is a dashed line.
+- **A flip on a bar shorter than 90 pixels is only drawn**: it sits in the middle, where a click is meant for the bar.
+- **The date row of the strip measures, also right under the clock's line.** At first a drag that began near the clock moved
+  the clock; and "how long from now" is what one measures most.
+- **With many lanes open** the short lines after an action stand under the top row, and the lanes stop at 180 pixels: otherwise
+  the ship's commands and those lines lay over the middle of the picture, where the selected ship is.
+- **Not built, on purpose:** factions, fleets that hold ships, the faction panel, the filter. The lanes are a tree of groups
+  with one unnamed group in it (`laneTree`, `laneRows`, `app.timeline.setGrouping`); a test folds a pretend grouping.
+- **On opening, the timeline shows what lies together round the clock** (`datesNear`), not everything: with a prologue in 1880 and
+  an epilogue in 2330, as in one of the old test stories, every trip was a sliver. "Whole scenario" shows it all; a small
+  number under each arrow says how many events lie outside.
+
+### The share of the window left for the picture
+
+Counted as in the mock-ups (the window less every visible piece of interface), Edge, device scale 1.25; per cent. The two
+looks differ by less than 1.3 points, the lower figure is given. The light edition, which has the story file's label in
+its top row, is about one point lower: 90.9, 79.5, 75.6, 76.6 and 79.5 for the example at 1536 x 730.
+
+| | 1536 x 730, the example | 1536 x 730, 150 ships | 1100 x 600, the example | 1100 x 600, 150 ships |
+|---|---|---|---|---|
+| nothing selected | 91.7 | 91.2 | 86.7 | 85.8 |
+| a planet selected | 80.4 | 79.9 | 67.9 | 67.1 |
+| a ship selected, with its commands | 76.4 | 75.2 | 63.6 | 62.3 |
+| the object list open | 77.5 | 76.9 | 69.1 | 68.1 |
+| the timeline opened | 80.4 | 67.6 | 69.0 | 58.5 |
+
+### Tests (copied from the runs)
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0 |
+| `npm run test:numeric` | 440 pass, 0 fail, 1 min 57 s (426 before; new: `tests/numeric/trips.test.mjs`). One test for `datesNear` was in that run; nothing the unit tests cover changed after it. |
+| Click-through, from disk (`file`) | 153 passed, 12.1 min. Run before the last three small changes: the width the inspector hands to the command bar, "set aside" in a list row at once, and the note under the top row in windows below 960 pixels. |
+| Click-through, from the source files (`dev`) | 152 passed, 1 skipped there on purpose, 11.2 min. Run with the first two of those changes in. |
+| Click-through, full edition with test maps (`full`) | 9 passed, 3.2 min, on the final code |
+| `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %, headless) | 12 passed, 1 skipped on purpose (the story file), 1.4 min, on the final code, a full edition built with `--no-story-file` outside the project; 60 frames a second close to Earth |
+
+New click-through files: `tests/e2e/layout.spec.js` (10 tests) and `tests/e2e/timeline.spec.js` (11). Steps changed in the older files where a
+control moved; no test was dropped. Three things in them ask something else than before, because the old question no longer
+exists: the undo pair is no longer "above the 3D view" but uncovered in the top row; folding the panel of "View from here"
+is measured on the panel, since the view keeps its size; and the set-aside ship's greyed commands are looked for on the
+command bar only. The two map tests at High quality use a 700 x 560 window: the picture now fills the window, and the
+software renderer did not get through it in their 90 seconds (they took 72 and 84 seconds before this work, too).
+
+**Size:** light edition 2,806,803 bytes (limit 3 MB).
+
+### Known, and not done
+
+- With 150 ships the names in the 3D view pile up as before, and most events on the slim strip are counts. Both wait for
+  factions and fleets.
+- Messages go on saying "Scenario ▾"; the button now shows the scenario's own name. Changing the words means changing the story
+  file's modules too, which another session owns.
+- The pictures in the README of the route form, the launch windows and the light-lag view still show the old layout round them.
+- Not run: the click-through tests in Edge and Firefox. Not done: a check by hand in a visible window.

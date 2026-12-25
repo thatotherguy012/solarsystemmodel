@@ -77,12 +77,14 @@ and in the app under **Help → Maps & picture credits**.
   14 near-Earth objects, 4 centaurs and 12 comets.
 - **Two looks, one model**: **Chart** for planning (enlarged markers, orbit lines, grids) and **Scenic** for seeing
   (every world at its true size, turning on its real axis and tilt, lit only by the Sun, with real shadows, eclipses,
-  Saturn's rings, air glow, the Sun's glare and the real stars). The switch is at the top left of the view.
+  Saturn's rings, air glow, the Sun's glare and the real stars). The switch is in the row on top.
 - **Seamless zoom** from the Kuiper belt down to a station in low orbit. The camera centres on the selected
   object and follows it through time; bodies keep a minimum on-screen size scaled to their real size (the Sun is
   always the largest marker, Jupiter about twice Earth, asteroids small dots), adjustable or true scale.
+- **Mostly picture**: the 3D view fills the window. One quiet row on top, the object list and the selected object as
+  sheets that open and close over the picture, and a slim clock and timeline at the bottom that open further on demand.
 - **Declutter**: hide any body (with its moons and orbit) or custom object (with its path) from the object list,
-  besides the category chips; collapse the object list and the inspector to thin strips.
+  besides the layers (orbits, labels, moons, asteroids, comets, your objects, the belt).
 - **Command your ships**: select a ship and press **G** (go to) or **T** (intercept), point at a planet, moon, another ship,
   a station or empty space, and click. The ship leaves *from where it really is, at its current speed*: torch ships fly a
   constant-thrust burn–flip–brake course solved under the Sun's and planets' gravity, coast ships make one burn and
@@ -125,8 +127,9 @@ and in the app under **Help → Maps & picture credits**.
   and editable notes.
 - **Distances table** from the selection to everything that matters, with one-way and round-trip light time,
   plus a persistent **measurement line** between any two objects.
-- **Interactive timeline** with story events: drag the cursor to scrub time (the whole view follows live), click
-  to jump, drag to pan, mouse wheel to zoom from 1 day to 500 years.
+- **A timeline you can read your scenario off**: every trip a bar from departure to arrival, one lane for each ship,
+  events by name, what comes next in a line above it, previous and next event, and the time between any two points by
+  dragging. Click a bar to select the ship; drag the clock and the whole view follows, from 1 day to 500 years.
 
 ![A ballistic Earth → Jupiter (flyby) → Saturn route: N-body leg data, flyby analysis and the flyby ring on the path](docs/screenshots/06-flyby-route-nbody.jpg)
 
@@ -177,33 +180,55 @@ use Chrome by default; `SSM_BROWSER=msedge` or `SSM_BROWSER=firefox` runs them i
 
 ## Using the app
 
+### The window
+
+The picture fills the window. Everything else lies over it, and opening or closing it never moves the picture.
+
+- **The row on top**, from the left: **Objects** opens and closes the object list; the magnifying glass opens it with the
+  search box ready; the **scenario's name** opens its menu (rename, earlier copies, import, download a copy, a new or the
+  example scenario; the rest of this text calls that menu **Scenario ▾**); **Scenic / Chart**; **Layers**, what is drawn;
+  **View**, where the camera stands, and the rarely used layers; then what the camera follows. On the right: undo and
+  redo, **Add**, **Tools** and Help.
+- **The object list** is a sheet on the left, with the search box on top of it. Each of your objects says where it is
+  ("Mars", "→ Ceres" when it is on its way there). On the row under the mouse, and on the selected one, a pencil, a bin
+  and an eye take that place.
+- **The inspector**, the panel of the selected object, is a sheet on the right and is only there while something is
+  selected: its state and the facts first, then what you can do with it, your notes, and the small print folded into
+  one line each ("About this picture", "Details"). The arrow puts it away to a small tab.
+- **A ship's commands** are on a bar over the picture, just above the clock.
+- **The clock and the timeline** are at the bottom. **More** opens the rest above them (see [Time](#time)).
+
+![The window with the timeline opened: a lane for every ship, each trip a bar from departure to arrival, story events by name](docs/screenshots/10-window-and-timeline.jpg)
+
+Whether the list and the inspector are open is saved with the scenario. A scenario saved before this layout opens with
+the list closed.
+
 ### Navigating
 
 - **Drag** to rotate; **right-drag** (or **shift + drag**) to pan; **mouse wheel** to zoom (multiplicative, so it works at
   every scale).
 - **Click** a body, object or its label — or a row in the object list — to select it; the camera then **follows** it
-  through time. The pill above the view says what the camera follows (“Following: Jupiter”) and has **Follow Sun**.
+  through time. The row on top says what the camera follows (“Following: Jupiter”) and has **Follow Sun**.
 - **Esc** or a click on empty space clears the selection; the camera keeps following the same object.
 - Panning moves the view away from the followed object, and the view keeps following it while time runs. **Double-click**
   the object or press **C** to re-centre; following something else resets the pan.
 - **View** menu: top-down, oblique (35°), inner system (3.5 AU), asteroid belt top-down (13 AU), outer system (45 AU),
   Kuiper belt (110 AU), frame selection, re-centre — plus the rarely needed layers: **Ecliptic grid**, **Kirkwood gaps** and
   **Belt at average distance**.
-- Chips above the view toggle **Orbits · Labels · Moons · Asteroids · Comets · Custom · Belt**. Moons and
+- The **Layers** list switches **Orbits · Labels · Moons · Asteroids · Comets · Custom · Belt** on and off. Moons and
   orbiting objects hide automatically when their orbit would be smaller than ~10 px on screen.
-- **Simple / Full** (top right) switches the inspector and the object form between plain-language summaries and the full
+- **Simple / Full** (on the inspector; also **View ▾ → Full technical detail**) switches the inspector and the object form between plain-language summaries and the full
   technical detail. In Simple mode the inspector shows a status line (“Under thrust toward Venus · flip in 5.5 d · arrives
   2026-11-03 (in 8.6 d) · 665 km/s now”), distances from the Sun and Earth, the **signal delay** to Earth, speed, and the
   current trip (ETA, peak speed, delta-v); **Details** opens the technical tabs.
-- A tip strip on first start lists the basic controls; close it with ✕ (it stays closed).
-- The **eye** at the end of each row in the object list hides that body (marker, label and orbit) or custom
+- A tip under the top row on first start lists the basic controls; close it with ✕ (it stays closed).
+- The **eye** at the end of a row in the object list hides that body (marker, label and orbit) or custom
   object (with its route path); hiding a planet hides its moons too. The eyes in each group header show or hide
-  the whole group. A body is visible only if its category chip is on *and* it is not hidden individually. Hidden
+  the whole group. A body is visible only if its layer is on *and* it is not hidden individually. Hidden
   rows are dimmed and still found by the search; the hidden set is saved with the scenario.
-- **Marker size** sets the minimum on-screen radius of bodies (0 = true scale). Each body's minimum is scaled by
+- **Marker size** (in the Layers list, in the Chart look) sets the minimum on-screen radius of bodies (0 = true scale). Each body's minimum is scaled by
   (R / R<sub>Earth</sub>)<sup>0.3</sup>, clamped to 0.45–3×, so markers keep their size order at every zoom.
-- The chevron in the header of the object list or the inspector (or the keys **O** / **I**) collapses it to a thin
-  strip; click the strip to bring it back. The 3D view widens to fill, and the layout is saved with the scenario.
+- **O** opens and closes the object list; **I** puts the inspector away and brings it back.
 - The search box filters the object list; **Enter** focuses the first match.
 
 ### The Scenic look
@@ -215,7 +240,7 @@ ships and routes are identical in both; only the drawing changes.
 - **Scenic** shows what is there. Every world is its true size and turns on its real axis, so the right side faces
   you on any date. The only light is the Sun's. Orbit lines, ships' routes, the grid, the belt cloud, asteroids and
   comets start switched off, so the sky has no lines in it; a note in the view says so, with a **Show the lines**
-  button. The **Orbits** chip brings orbit lines and routes back together, the other chips do the rest, and each
+  button. **Orbits** in the Layers list brings orbit lines and routes back together, the other layers do the rest, and each
   look remembers its own settings. With the lines off, a ship or station you select still shows its own route or
   ring, and a world one of your own objects is at stays in view even when its kind is switched off. A world too far
   away to show a disc is a point of light of the right brightness and colour.
@@ -233,7 +258,7 @@ ships and routes are identical in both; only the drawing changes.
 - **Quality**: **View ▾ → Scenic quality** (Automatic, Low, Medium, High). Automatic picks from your graphics card
   and steps down if the view gets slow. The view is redrawn only when something changes.
 - **Honesty**: where nobody has photographed a surface, or a map has gaps, the app draws a plausible one and marks
-  the world **Illustrative** in the inspector, with the reason. Sizes, positions, rotation, lighting and shadows are
+  the world **partly illustrative** in the inspector ("About this picture"; a click gives the reasons). Sizes, positions, rotation, lighting and shadows are
   always real.
 
 ### View from here
@@ -270,26 +295,39 @@ inspector; or select any solid world, press **View from the surface…** and cli
 
 ### Time
 
-Play/pause, step back/forward (1 h · 1 d · 7 d · 30 d · 1 yr), choose a rate from real time to 10 years per
-second, reverse time, or jump to **Now**. Type any UTC date into the date field (`2187-03-14`,
-`2187-03-14 06:42`, negative years for BCE) and press Enter, or use the picker (years 1–9999). A warning appears
-outside the planetary ephemeris range.
+**The clock** is always in sight at the bottom of the window: step back, play or pause, step forward, and the date. The
+date is shown once and is itself the box to type in: click it, type a UTC date (`2187-03-14`, `2187-03-14 06:42`,
+negative years for BCE) and press Enter, or use the little calendar beside it (years 1–9999). **More** brings out the
+**step** (1 h · 1 d · 7 d · 30 d · 1 yr), the **speed** of time (real time to 10 years per second), **Reverse** and **Now**, and in
+Full mode the Julian day. A warning appears outside the years the planets' positions are known for.
 
-The **timeline** (bottom right) is a zoomable time axis:
+**The timeline** stands beside the clock:
 
-- **Drag the blue cursor** to scrub: the 3D view, the inspector and the distances follow live, and playback pauses.
-- **Click** anywhere on the axis to jump there; **drag the background** to pan the visible window.
-- **Mouse wheel** zooms about the pointer, from 1 day to 500 years; the buttons above the strip jump to a span of
-  1 d, 1 wk, 1 mo, 1 yr, 10 yr or 100 yr, and **Fit events** frames all story events and the current time.
-  Tick labels switch between hours, days, months and years.
-- Story events are coloured ticks: hover for the title, click to jump. Small counters at the ends show events
-  outside the window.
-- While playing, the window scrolls to keep the cursor in view (unless you are panning or zooming it). The span is
-  saved with the scenario.
+- **Trips** are thin lines in the colours of their ships, story **events** carry their names. Events too close together for
+  that are a number; a click on it opens the list. With many ships under way the lines become one band, brighter where
+  more of them are moving. The **line above** says what is under way and what comes next ("Next arrival: Ardent at Mars
+  in 18 days"); a click on it selects that ship.
+- **More** opens a **lane for every ship**: each trip a bar from departure to arrival, labelled when there is room ("Earth →
+  Mars"), with small marks on it (see [Automatic milestones](#automatic-milestones)). A flyby or a change of course on the
+  way does not end the bar. A dashed line is a ship drifting with its engines off.
+- **Click** the timeline to set the clock there, an event or a mark to go to it, a bar or a ship's name to select the ship.
+  The lane of the selected ship is lit.
+- **‹** and **›** (**Shift + ,** and **Shift + .**) go to the previous and the next event, departure or arrival. A small number
+  under an arrow says how many events lie outside the part shown.
+- **Measure a gap**: drag along the dates and read the time between the two points ("6 d 4 h"). The ends settle on
+  events, departures, arrivals and the clock close by. The button **Measure a gap** under More makes the next drag
+  a measurement wherever it starts; a click or **Esc** clears it. Hovering an event or a trip says how far it is from the
+  clock.
+- **Drag the blue handle** to move the clock (the 3D view, the inspector and the distances follow live, and playback
+  pauses); **drag anywhere else** to move through time; the **mouse wheel** zooms about the pointer, from 1 day to 500
+  years (with **Ctrl** over the lanes when there are so many that they scroll). Under More are the spans 1 d, 1 wk, 1 mo,
+  1 yr, 10 yr and 100 yr, and **Whole scenario**.
+- While playing, the timeline follows the clock (unless you are moving it). The span is saved with the scenario; whether
+  More is open is remembered in this browser.
 
 ### Commanding ships
 
-Select a ship, fleet or probe: a command bar appears at the bottom of the 3D view (the same buttons are in the inspector).
+Select a ship, fleet or probe: a bar with its commands appears over the picture, just above the clock.
 
 - **Go to** (**G**) — fly to a destination and arrive matching its speed (rendezvous). **Intercept** (**T**) — reach it
   as fast as possible and fly through at the closing speed.
@@ -460,8 +498,8 @@ time from the selection to the Sun, all planets, the Moon, sibling moons and eve
 
 ### Events
 
-**＋ Event** (above the timeline) adds a story event at the current time; **Events…** (or **Tools ▾ → Story events**) manages them (date, title,
-notes, colour). They appear as ticks on the timeline strip; click a tick to jump there.
+**＋ Event** (under **More** on the timeline) adds a story event at the current time; **Events…** there (or **Tools ▾ → Story
+events**) manages them (date, title, notes, colour). They appear by name on the timeline; click one to go there.
 
 ### Story tools
 
@@ -475,15 +513,13 @@ brachistochrone leg at its midpoint, or of a torch leg at its computed flip time
 radii, **impacts**, **arrivals** (an intercept is marked with its closing speed), **course changes** and **engines off**
 (from the command bar). Ballistic legs use their N-body results (closest approaches, impacts, v∞ and
 burns); straight and constant-thrust legs are sampled along the actual path for approaches to every planet that is
-not an endpoint. Milestones are drawn as hollow ticks in the object's colour below the story-event ticks on the
-timeline (rectangles for departures and arrivals, a diamond for a flip, circles for flybys, approaches and impacts).
-Hover a tick for the details (all milestones under the pointer are listed), click it to jump there. The
-**Auto milestones** button next to the timeline's event buttons hides them (remembered in this browser). The Events dialog
+not an endpoint. On the timeline a departure and an arrival are the two ends of a trip's bar, and the others are small
+marks on it (a dashed line for a flip, a ring for a flyby, a dotted ring for a close approach, a diamond for a new course or
+engines cut, a red dot for an impact). Hover a mark for the details, click it to go there. **Marks**, under **More**, hides
+them, except impacts (remembered in this browser). The Events dialog
 lists them read-only under **Derived milestones**, each with a Jump button. Milestones are recomputed (debounced)
 whenever a route changes or a background N-body result arrives, and they are never saved to the scenario: story
 events stay yours.
-
-![Auto milestones on the timeline: story events above, hollow milestone ticks below, the flip tooltip](docs/screenshots/milestones-timeline.jpg)
 
 #### Situation report
 
@@ -508,7 +544,7 @@ light-time convention: straight-line distance / c).
 
 #### Light-lag view
 
-Turn on **Light-lag view** (chip above the 3D view, next to the visibility chips) and select an observer — a ship, a station, a planet. Every
+Turn on **Light-lag view** (in the **Layers** list; a dot on "Layers" says that it is on) and select an observer — a ship, a station, a planet. Every
 other visible custom object then gets a ghost marker (a broken ring) at its *retarded* position: where it was when
 the light now reaching the observer left it. The delay τ solves τ = |r<sub>obj</sub>(t − τ) − r<sub>obs</sub>(t)| / c
 (four fixed-point passes). A faint line joins each ghost to the object's true position and a label says how old the
@@ -523,14 +559,14 @@ another five minutes later.
 
 ![Light-lag view from Earth: Ardent at its flip (true position, centre) and its ghost, seen 5 min 8 s ago, 236,000 km back along its path](docs/screenshots/light-lag-view.jpg)
 
-Code: `src/sim/milestones.js`, `src/sim/report.js`, `src/sim/lightlag.js` (no DOM); `src/ui/timelineMilestones.js`,
+Code: `src/sim/milestones.js`, `src/sim/report.js`, `src/sim/lightlag.js` (no DOM); `src/ui/timeline.js`,
 `src/ui/milestonesSection.js`, `src/ui/modals/report.js`, `src/scene/lightlag.js` (self-contained THREE objects
 and CSS2D labels); `src/ui/storyTools.js` wires them in; styles in `src/styles-story-tools.css`.
 
 ### Undo and redo
 
 **Ctrl+Z** takes back your last change to the story and **Ctrl+Y** (or **Ctrl+Shift+Z**) puts it back. The two curved
-arrows in the top bar, to the left of **＋ Add**, do the same; each says in its tooltip what it will undo or redo
+arrows in the top row, to the left of **Add**, do the same; each says in its tooltip what it will undo or redo
 ("Undo: delete Olympus Base").
 
 - **What can be undone:** every change to the story. Adding, editing and deleting objects and events; notes; a course
@@ -661,7 +697,7 @@ moves, the file is rewritten at most once a minute.
   also written as ordinary files in a sub-folder beside the story file, “<name> - earlier copies”. For that the browser
   must be given the folder the story file is in; it refuses a whole Documents, Desktop or Downloads folder, so keep
   the story in a folder of its own.
-- **When saving fails.** The label says **NOT saved** and one line under the view's toolbar says why (the browser's
+- **When saving fails.** The label says **NOT saved** and one line under the top row says why (the browser's
   storage is full; the file is open in another program, read-only, gone, or the write has not finished after 20
   seconds; the browser was not allowed to write). The line covers no control and can be put aside; the label keeps
   saying it. "Saved" is shown only when a write has finished.
@@ -678,7 +714,7 @@ moves, the file is rewritten at most once a minute.
 
 **Scenario ▾ → Download a copy** (the old Export) downloads `<name>.solarsystem.json`; **Scenario ▾ → Import**
 previews a file and merges it into, or replaces, the current scenario. The same menu starts a new empty scenario or
-reloads the example. Rename the scenario by clicking its name in the top bar.
+reloads the example. Rename the scenario with **Rename…**, the first item of that menu.
 
 Code: `src/sim/storyRules.js` (the rules, no browser needed), `src/sim/storyFile.js` (the file, the copies),
 `src/sim/fileAccess.js` (the browser's file functions and IndexedDB), `src/ui/storyFileUi.js` and
@@ -690,14 +726,15 @@ Code: `src/sim/storyRules.js` (the rules, no browser needed), `src/sim/storyFile
 |---|---|
 | `Space` | Play / pause |
 | `,` / `.` | Step back / forward |
+| `Shift` + `,` / `Shift` + `.` | Previous / next event, departure or arrival |
 | `[` / `]` | Slower / faster |
 | `N` | Jump to now |
-| `O` / `I` | Collapse / expand the object list / the inspector |
+| `O` / `I` | Open or close the object list / put the inspector away or bring it back |
 | `G` / `T` | Selected ship(s): Go to / Intercept — then click a destination |
 | `C` | Re-centre the view on the followed object |
 | `Ctrl+Z` | Undo the last change to the story |
 | `Ctrl+Y`, `Ctrl+Shift+Z` | Redo what was undone |
-| `Esc` | Close dialogs and menus, cancel targeting or measuring, otherwise clear the selection |
+| `Esc` | Close dialogs and menus, clear a gap measured on the timeline, cancel targeting or measuring, otherwise clear the selection |
 | Right-drag, shift + drag | Pan |
 | Double-click | Re-centre on (or follow) the clicked object |
 | Shift-click | Add a ship to the selection |
@@ -730,7 +767,7 @@ Code: `src/sim/storyRules.js` (the rules, no browser needed), `src/sim/storyFile
   "events": [ { "id": "e1", "jd": 2461334.5, "title": "Kestrel departs", "notes": "", "color": "#ffcc66" } ],
   "view": { "jd": 2461325.5, "focus": "earth", "selection": null, "toggles": { "orbits": true, "labels": true },
             "markerPx": 4, "cameraDistance": 0.0064, "hiddenIds": ["jupiter"],
-            "sidebarCollapsed": false, "inspectorCollapsed": false, "timelineSpan": 365.25 }
+            "sidebarCollapsed": true, "inspectorCollapsed": false, "sheets": true, "timelineSpan": 365.25 }
 }
 ```
 
@@ -758,7 +795,9 @@ non-zero velocity, or with an intercept leg, drifts afterwards. The stop data fu
 else is stored. `view.toggles` also has `belt`, `kirkwood` and `beltMean`.
 
 `hiddenIds` lists bodies and objects hidden with the eye toggles; `timelineSpan` is the visible span of the
-timeline in days (`null` = fit the events). Route stops may carry `"parkAltKm": 400` (parking-orbit altitude for
+timeline in days (`null` = chosen when the scenario is opened: what lies together round the clock). `sidebarCollapsed` and `inspectorCollapsed` say whether the object list and the
+inspector are put away; `sheets` (optional) says that they were set while the two were sheets over the picture: without it
+the scenario opens with the list closed and the inspector there when something is selected. Route stops may carry `"parkAltKm": 400` (parking-orbit altitude for
 the burns at that stop) and `"flyby": true` (an intermediate stop passed without stopping: `arriveJd` equals
 `departJd`).
 
@@ -901,8 +940,9 @@ src/scene/                  three.js renderer, bodies, custom objects, asteroid-
                             starfield, measurement line, light-lag ghosts
 src/scene/scenic/           the Scenic look: surfaces and eclipses (bodyMaterial.js), air (atmosphere.js), Saturn's
                             rings, the Sun and its glare, exposure, the star sky, map loading, quality levels
-src/ui/                     top bar, sidebar, panels, inspector, status lines, command bar, leg info, time bar,
-                            timeline (+ milestones), story tools, porkchop chart, modals (object editor, set course,
+src/ui/                     the row on top (topbar.js), the two sheets (panels.js, sidebar.js, inspector.js), status lines,
+                            command bar, leg info, the clock (timebar.js), the timeline (timeline.js, and its
+                            arithmetic in timelineLayout.js; trips and lanes in src/sim/trips.js), story tools, porkchop chart, modals (object editor, set course,
                             planner + launch windows, events, situation report, import, help), formatting
 ```
 
