@@ -1,0 +1,35 @@
+/* A. The view fills the window; everything floats over it. */
+#app { display: block; position: relative; }
+#viewport { position: absolute; inset: 0; }
+#topbar { position: absolute; inset: 10px 12px auto; z-index: 40; display: flex; gap: 8px; padding: 0; background: none; border: 0; pointer-events: none; height: 36px; }
+#topbar > * { pointer-events: auto; }
+.topgroup { display: flex; align-items: center; gap: 1px; height: 36px; padding: 0 4px; }
+.topgroup .sep { width: 1px; height: 16px; background: var(--hair-2); margin: 0 4px; }
+#topbar .brand, #topbar .actions { display: none; }
+.scenario-name { display: none; }
+.scenario-name-input { width: 180px; height: 28px; }
+.sc-name { max-width: 170px; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+#topbar .icon-only { width: 28px; padding: 0; }
+
+.side-panel { position: absolute; z-index: 20; background: var(--glass); border: 1px solid var(--hair) !important; border-radius: 12px; backdrop-filter: blur(16px) saturate(1.2); }
+#sidebar { left: 12px; top: 54px; bottom: 66px; width: 236px; }
+#inspector, #be-there-panel { right: 12px; top: 54px; width: 296px; max-height: calc(100% - 120px); }
+#be-there-panel { width: 330px; height: calc(100% - 120px); }
+#app.left-collapsed #sidebar { display: none; }
+#app:not(.has-sel) #inspector { display: none; }
+#inspector:has(details.insp-details[open]), #app[data-detail='full'] #inspector { width: 372px; }
+#app.right-collapsed #inspector, #app.bt-collapsed #be-there-panel { width: 32px; height: 118px; border-radius: 10px; }
+#app.be-there #sidebar, #app.be-there #inspector { display: none; }
+
+#bottombar { position: absolute; z-index: 30; left: 50%; transform: translateX(-50%); bottom: 12px; width: min(1040px, calc(100% - 24px)); background: var(--glass); border: 1px solid var(--hair); border-radius: 12px; backdrop-filter: blur(16px) saturate(1.2); }
+.command-bar { bottom: 66px; }
+.toasts { bottom: 116px; }
+.overlay-info { right: 16px; bottom: 14px; }
+#app.time-open .command-bar { bottom: 103px; }
+@media (max-width: 1420px) { .overlay-info { bottom: 64px; } }
+@media (max-width: 1250px) { #topbar { gap: 6px; } #topbar .btn { padding: 0 8px; } .sc-name { max-width: 110px; } .topgroup .follow-pill > span { max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #timebar .date-text { width: 138px; } #sidebar { width: 226px; } #inspector { width: 280px; } }
+#inspector { width: 300px; }
+#app.be-there .topgroup .sep, #app.be-there #topbar .list-btn { display: none; }
+#app.time-open #sidebar { bottom: 103px; }
+#app.time-open #inspector, #app.time-open #be-there-panel { max-height: calc(100% - 157px); }
+@media (max-width: 1250px) { #timebar .date-text { width: 126px; } .topgroup .follow-pill > span { max-width: 150px; } .command-bar { left: 0; right: 292px; max-width: calc(100% - 316px); } }
