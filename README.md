@@ -15,7 +15,7 @@ No installation, no Node.js, no server:
 - **any system:** double-click **`standalone/SolarSystem.html`**.
 
 Either one opens the app in your default browser straight from disk. `standalone/SolarSystem.html` is a single
-self-contained file (about 2.7 MB, much of it the asteroid-belt data and the orbits of the named asteroids and comets) with all code, styles and data inside it, so it works offline and you can copy
+self-contained file (about 2.9 MB, much of it the asteroid-belt data and the orbits of the named asteroids and comets) with all code, styles and data inside it, so it works offline and you can copy
 it anywhere.
 
 You don't need to clone the repository to get it. On the GitHub repository page, either use **Code → Download ZIP**
@@ -90,6 +90,10 @@ and in the app under **Help → Maps & picture credits**.
   constant-thrust burn–flip–brake course solved under the Sun's and planets' gravity, coast ships make one burn and
   follow a ballistic arc. Its earlier path is kept, so scrubbing back in time shows what it did before the order. Cut the
   engines to let a ship drift; command several ships at once with shift-click; undo any order.
+- **Factions and fleets**: give your parties a name and a colour, put ships into fleets from a date on, and attach one
+  fleet to another. The list and the timeline then fold by faction and fleet, names that would lie on top of each other
+  become one ("Navy ×32"), and one filter shows only a faction, a tag or a place. A story of 150 ships reads like one of
+  eight. A scenario without factions looks as it always did.
 - **Undo and redo** for every change to the story (Ctrl+Z, Ctrl+Y, the last 100 changes), and **deleting that breaks
   nothing**: only the thing you delete goes; what was docked at it or travelling to it is named first and carries on
   as it was.
@@ -185,11 +189,12 @@ use Chrome by default; `SSM_BROWSER=msedge` or `SSM_BROWSER=firefox` runs them i
 The picture fills the window. Everything else lies over it, and opening or closing it never moves the picture.
 
 - **The row on top**, from the left: **Objects** opens and closes the object list; the magnifying glass opens it with the
-  search box ready; the **scenario's name** opens its menu (rename, earlier copies, import, download a copy, a new or the
+  search box ready; the funnel shows only a faction, a tag or a place; the **scenario's name** opens its menu (rename, earlier copies, import, download a copy, a new or the
   example scenario); **Scenic / Chart**; **Layers**, what is drawn;
   **View**, where the camera stands, and the rarely used layers; then what the camera follows. On the right: undo and
   redo, **Add**, **Tools** and Help.
-- **The object list** is a sheet on the left, with the search box on top of it. Each of your objects says where it is
+- **The object list** is a sheet on the left, with two tabs, **Objects** and **Factions** (see [Factions and
+  fleets](#factions-and-fleets)), and the search box. Each of your objects says where it is
   ("Mars", "→ Ceres" when it is on its way there). On the row under the mouse, and on the selected one, a pencil, a bin
   and an eye take that place.
 - **The inspector**, the panel of the selected object, is a sheet on the right and is only there while something is
@@ -306,11 +311,13 @@ how fast; it also says when time runs backwards and when a step is not one day. 
 
 - **Trips** are thin lines in the colours of their ships, story **events** carry their names. Events too close together for
   that are a number; a click on it opens the list. With more than six ships that have trips the lines become one grey band,
-  brighter where more of them are under way, and only a selected ship has a line of its own. The **line above** says what is under way and what comes next ("Next arrival: Ardent at Mars
+  brighter where more of them are under way, and only a selected ship has a line of its own. In a story with factions there
+  is one thin line for each faction instead, in its colour. The **line above** says what is under way and what comes next ("Next arrival: Ardent at Mars
   in 18 days"); a click on it selects that ship.
 - **More** opens a **lane for every ship**: each trip a bar from departure to arrival, labelled when there is room ("Earth →
   Mars"), with small marks on it (see [Automatic milestones](#automatic-milestones)). A flyby or a change of course on the
-  way does not end the bar. A dashed line is a ship drifting with its engines off.
+  way does not end the bar. A dashed line is a ship drifting with its engines off. In a story with factions the lanes are
+  folded by faction and fleet (see [Factions and fleets](#factions-and-fleets)).
 - **Click** the timeline to set the clock there, an event or a mark to go to it (if time is running, it stops there). In the
   opened lanes a click on a bar or a ship's name selects the ship, and the lane of the selected ship is lit.
 - **‹** and **›** (**Shift + ,** and **Shift + .**) go to the previous and the next event, departure or arrival. A small number
@@ -363,6 +370,69 @@ Select a ship, fleet or probe: a bar with its commands appears over the picture,
   not said to pass through that world.
 - The inspector's status line follows the ship: “Under thrust toward Mars · flip in 2.1 d · arrives …”, “Under thrust
   toward Hermes (intercept) · … · closing at 1,155 km/s”, “Engines off · drifting at 31 km/s”, “Parked at Earth”.
+
+### Factions and fleets
+
+You need none of this for a story with a handful of ships: as long as there is no faction, the list and the timeline are
+plain. It is for stories with several parties and many ships.
+
+**Factions.** Open the object list and choose the tab **Factions**, then **＋ New faction**. A faction has a name, a colour
+and notes. **＋ Put things in…** lists everything you have, with tick boxes; a faction can also be chosen on the panel of
+the selected object, under its name, and in its **Edit** form. Anything can be in a faction: ships, fleets, stations,
+bases, probes. Each is in one faction at most.
+
+- Everything in a faction takes its colour, in the list, the view and the timeline. The colour you gave a thing yourself is
+  kept, and comes back when it leaves the faction.
+- **A change of party.** A first faction holds for the whole story and nothing is asked. When something goes from one
+  faction to another the tool asks: **From this date on** (the days before keep the old faction and its colour) or **For the
+  whole story**.
+- The panel of a faction says how many ships, fleets and places it has, how many are under way, and what of its is next to
+  leave or arrive. **Show only** shows that faction alone.
+- **Deleting a faction** deletes nothing else. What was in it is in no faction, with its own colour again.
+- A story event can have a faction and a place too (both optional), in the form of the event.
+
+**Fleets that hold ships.** **＋ New fleet…** on the Factions tab asks which ships it is made of. Or select several ships at one place
+(**Shift** + click) and choose **Make a fleet of them…**; or select a ship and **Put in a fleet…**; or select a fleet and
+**Add ships…**.
+
+- Membership has a date: from the date on the clock the ship goes where the fleet goes, and what it did before stays as it
+  was. The dialog also offers **From the beginning**, for ships that have made no trip yet. On that date the two must be at the same place; the list of ships says of
+  each that cannot join why not. Ships and probes can be in a fleet, in one at a time.
+- A ship in a fleet has the faction of its fleet.
+- In the view a fleet and its ships are one mark, with the number of ships. Its panel names the ships, says where it is going
+  and what it is attached to.
+- **Detach…** (or **Detach** on the panel of the ship) takes ships out of the fleet from this date on. Detached while the fleet is parked, a ship stays where it is.
+  Detached under way, it finishes that trip and stays there.
+- **Sending a ship of a fleet somewhere** (Go to, Intercept, Set course…) detaches it without a question. A line says that it
+  has left its fleet, with **Undo**.
+- When the fleet's past is changed, its ships are brought up to date in the same step. A ship that can no longer join on its date, because the fleet is
+  no longer there, stays where it was, and a line says so.
+
+**Fleets that travel together.** Select a fleet at the same place as another and choose **Attach…**. The two then travel as one
+until you detach them; the fleet you chose sets the course, and each stays a fleet of its own with its name, its faction
+and its ships. On the timeline such a trip is a striped bar in both colours. If the leading fleet is deleted, the others
+keep the same trips and are no longer attached; the question says so.
+
+**Many ships.**
+
+- **The list** folds: a line for each faction, under it its fleets and single ships, under a fleet its ships. Click the arrow to open
+  or close one. Searching opens what holds the matches.
+- **The timeline** under **More** folds in the same way: a lane for a faction, in it a lane for each fleet and single ship. A
+  closed lane shows its trips and any impact; flybys, close approaches and changes of course show on opened lanes only. (Impacts always show.)
+- **Names that would lie on top of each other** in the view become one for each faction, "Navy ×32". Click it for the list of what is
+  there: the ships, which of them leaves and when; click a name to select it.
+- **Trips**: with many ships, only the trips now under way are drawn, and the whole path of what is selected.
+- **Only one part of it.** The funnel in the row on top offers your factions, tags and places. The list, the
+  view and the timeline then show only that; for a place, what is there and what is on the way there. As long as it is on, **Only Navy ✕**
+  stands in the row on top and the list is headed "Only Navy"; a click on the ✕ shows everything again. The filter changes only
+  what you see: nothing in the story changes, and it is not saved. The scenario is always saved whole.
+
+**Older versions of the tool.** A story with factions opens in an older version with every ship in its place at every date (tried
+with six of them), because a ship in a fleet is saved as a ship parked at it. But an older version does not know
+factions, and drops them when it saves. So before factions, or ships in fleets, are first saved in a story, the tool keeps a copy of the
+story as it was among the earlier copies and says so. If an older version in the same browser has saved the story since, the
+factions are put back when it is opened here again, and a line says how many. On another computer that cannot be done: use
+this version there too.
 
 ### The asteroid belt
 
@@ -502,7 +572,7 @@ time from the selection to the Sun, all planets, the Moon, sibling moons and eve
 ### Events
 
 **＋ Event** (under **More** on the timeline) adds a story event at the current time; **Events…** there (or **Tools ▾ → Story
-events**) manages them (date, title, notes, colour). They appear by name on the timeline; click one to go there. An event you add and leave without
+events**) manages them (date, title, notes, colour, and if you like a faction and a place). They appear by name on the timeline; click one to go there. An event you add and leave without
 typing anything is taken away again.
 
 ### Story tools
@@ -533,6 +603,7 @@ Sun, Earth, and the bodies the objects are at or travelling between), the distan
 or AU only), the speed unit (km/s, m/s or % of light speed), the look-ahead window (30 days by default) and whether
 the pair table lists all pairs or only pairs with a custom object. The report contains:
 
+- in a story with factions, everything by faction; a fleet once, with the names of its ships on one line (as it was on that date);
 - one block per custom object with a plain-language status — “En route Earth → Mars, arrives 2026-10-28 12:58 UTC
   (in 4.5 d), 508 km/s; accelerating at 0.30 g, flip in 1.3 d”, “In orbit around Earth (altitude 35,793 km,
   period 23.93 h)”, “On the surface of Mars”, “Parked at Ceres”, “…; engines off, drifting (ballistic coast)” —
@@ -573,7 +644,8 @@ and CSS2D labels); `src/ui/storyTools.js` wires them in; styles in `src/styles-s
 arrows in the top row, to the left of **Add**, do the same; each says in its tooltip what it will undo or redo
 ("Undo: delete Olympus Base").
 
-- **What can be undone:** every change to the story. Adding, editing and deleting objects and events; notes; a course
+- **What can be undone:** every change to the story. Adding, editing and deleting objects, events and factions; what is in which
+  faction or fleet; notes; a course
   given with G, T or **Set course…**; cutting engines; a drive; a base's place; the scenario's name; an import that is
   merged in. Making an event and giving it its title is one change. The last 100 changes, one at a time, in order. A
   change that is undone or redone is saved like any other.
@@ -617,6 +689,7 @@ Before it deletes, the tool names everything that depends on the thing and says 
 |---|---|
 | A ship docked at it, a base or habitat placed at it | It takes over the place and motion of the deleted thing, as a thing on its own. A ship docked at a station in orbit round Earth stays on that orbit; a ship riding a ship that has a trip takes over that trip, with the same dates. |
 | A trip that starts from it, stops at it or ends at it | The trip keeps its dates and its path. The stop is then called "where Gateway Station was", and that place goes on moving exactly as the deleted thing would have moved: round its world, or along its own trip if it was a ship. |
+| A fleet with ships in it, or with other fleets attached | The ships and the other fleets make the same trips on the same dates, each on its own. They are in no fleet, or no longer attached. The question names them in one line. |
 | Something that kept a fixed distance from it | It goes on keeping that distance, from the place where the deleted thing would have been. |
 | Anything, when the deleted thing was itself set aside | The deleted thing had no place to hand on, so what depended on it has none either and stays set aside until you edit it. The question says so. |
 
@@ -815,6 +888,16 @@ without these fields are unchanged),
 Route stops may use `"ref": null` with `x, y, z` (AU) for a fixed point. Body ids are lower-case names
 (`earth`, `io`, `ceres`, `hale-bopp`, `tempel-1`; the asteroid 52 Europa is `europa-52`).
 
+**Factions and fleets** use optional fields; the format is still version 1, and a scenario without them is written exactly as before.
+Top level: `"factions": [ { "id": "f1", "name": "Navy", "color": "#4da3ff", "notes": "" } ]`. An object may have `"faction": "f1"`
+and, when it changed on a date, `"factionWas": [ { "until": 2461500.5, "faction": "f2" } ]` (what it was in before that date; `null`
+for none). An event may have `"faction"` and `"place"` (the id of a body or an object). `color` stays the object's own colour.
+A ship in a fleet is a ship parked at the fleet, marked `"joined": true`: from the beginning
+`{ "kind": "colocated", "parent": "<the fleet>", "joined": true }`, or from a date on a route stop
+`{ "ref": "<the fleet>", "joined": true, "arriveJd", "departJd", "leg": { "profile": "linear" } }`. A fleet attached to another is the same. The
+place where it left is a stop with `"left": true`, and `"along": true` in the `leg` after it says that it finished the trip
+the fleet was on.
+
 Three optional top-level fields say which version of a story a document is; the format is still version 1, files
 without them open as before, and older copies of the app ignore them (and leave them out when they save):
 `"ephemeris": 3` (which correction of positions the solved times belong to), `"story": { "id": "k3f9zq81abx2m7", "rev": 42 }`
@@ -939,14 +1022,16 @@ src/sim/                    ephemeris (+ N-body perturbers), custom-object motio
                             waypoints; which objects are set aside), ship commands, trajectory job queue, leg
                             physics (burns, flybys, audits), milestones, situation report, light lag, launch-window
                             grids (porkchop.js), clock, store, undo and redo (history.js), what depends on an
-                            object and the rule for deleting it (dependants.js), scenario persistence
+                            object and the rule for deleting it (dependants.js), scenario persistence, fleets that hold ships by date
+                            (fleets.js), factions (factions.js), what a filter shows (filter.js)
 src/scene/                  three.js renderer, bodies, custom objects, asteroid-belt cloud, command preview, grid,
                             starfield, measurement line, light-lag ghosts
 src/scene/scenic/           the Scenic look: surfaces and eclipses (bodyMaterial.js), air (atmosphere.js), Saturn's
                             rings, the Sun and its glare, exposure, the star sky, map loading, quality levels
 src/ui/                     the row on top (topbar.js), the two sheets (panels.js, sidebar.js, inspector.js), status lines,
                             command bar, leg info, the clock (timebar.js), the timeline (timeline.js, and its
-                            arithmetic in timelineLayout.js; trips and lanes in src/sim/trips.js), story tools, porkchop chart, modals (object editor, set course,
+                            arithmetic in timelineLayout.js; trips and lanes in src/sim/trips.js), story tools, the faction panel (factionPanel.js), the filter (filterMenu.js), fleets
+                            (fleetUi.js), piled names (pilePop.js), porkchop chart, modals (object editor, set course,
                             planner + launch windows, events, situation report, import, help), formatting
 ```
 

@@ -916,12 +916,46 @@ picture, where the selected thing is.
   ship's commands. A finished measurement stands there too, until Esc or a click elsewhere. The speed, the step and "backwards" are a small line under the
   date (`.tb-state` in `timebar.js`), empty while time stands still at one day a second. `sign()` in `toast.js` gives one short line
   that replaces the one before it: speed, direction, the length of the whole scenario.
-- **Groups.** Today `grouping` is null: one group without a name, which has no line of its own and cannot be folded, so
-  the timeline is one plain lane for each ship. `app.timeline.setGrouping(fn)` takes a function that returns
-  `[{ id, name, color, ids, groups: [ … ] }]` (a faction with its single ships in `ids` and its fleets in `groups`). A folded
+- **Groups.** `grouping` is a function that returns `[{ id, name, color, ids, groups: [ … ] }]` (a faction with its single ships and
+  fleets), or null: one group without a name, which has no line of its own and cannot be folded, so the timeline is one
+  plain lane for each ship. `byFaction` in `timeline.js` gives the factions, and null in a story without any (see "Factions and fleets" below). A folded
   group is one line with its trips joined, how many are under way, and its impacts; the other marks show on lanes only.
   What no group names goes into an unnamed group at the end.
 - "Marks" keeps the setting of the old "Auto milestones" button (`ssm.ui.autoMilestones`).
 - An event made with "＋ Event" belongs to the scenario only once something was typed in it: `dropNewEvent` in `store.js` takes it back
   without a trace in the undo history.
 - One wording sends a person to the scenario's menu: "the scenario's name at the top". (`storyFileUi.js` still says "Scenario ▾".)
+
+## Factions and fleets (2026-12-24)
+
+Why: a war of 150 ships has to be as readable as a scenario of eight. The owner's word is "faction"; it is the only one
+used on screen. A story without factions looks and is saved exactly as before.
+
+**Data** (`src/sim/fleets.js`, `src/sim/factions.js`; the fields are in the README under "Scenario JSON format").
+
+- **A ship in a fleet is a ship parked at it**: a stay `{ ref: fleet, joined: true }` in its route, or `colocated` with `joined: true` from
+  the beginning. So positions, deleting, circles, setting aside, light lag and older versions of the tool work without
+  knowing about fleets. An attached fleet is the same with a fleet. `left: true` marks the place where it left; `leg.along: true` says
+  that the leg finishes the trip its fleet was on: it is worked out as the fleet's own leg (`alongLeg` in `custom.js`), so it is that
+  trip to the metre.
+- `buildGroups(objects, factions).at(jd)` says who is in what on a date. It holds from one change to the next (`epoch`), so the
+  page compares one number a frame while time runs. A ship in a fleet has the fleet's faction; an object's own `color` is never overwritten.
+- `followFleets` brings later joiners and leavers up to date in the same step of the history when a fleet's past changes, one ship at a
+  time, after everything it depends on. What it did is said in one line (`takeFleetNews`).
+- `ctx.motionVersion` stays the same when only names, colours, notes or factions change, so no trip is worked out again for them.
+- **Older versions.** They read the fields of a parked ship and keep them; they drop `factions`, `faction` and `place` when they save. Beside the
+  scenario the browser keeps a small record (`ssm.scenario.v1.factions`), from which `loadStored` puts them back. `src/ui/groupNotices.js` keeps a copy
+  of the story before its first save with factions, and says so.
+
+**On screen.**
+
+- `src/ui/factionPanel.js` (the tab Factions), `fleetUi.js` (the dialogs and the lines, wherever they are asked for), `filterMenu.js` with
+  `src/sim/filter.js` (one filter, `store.filter`, never saved, no step of the history), `pilePop.js` (what is behind a piled name), `src/styles-factions.css`.
+- **The view** (`src/scene/customObjects.js`). Ships in a fleet are not drawn: the leading fleet is the one mark for all that travels with it. A mark is
+  built only when it is first in sight. Marks that would lie on top of each other at one place make a pile for each faction, with an id of
+  its own (`pileId`); a destination or a measurement that is pointed at a pile means the world it stands at. With many trips only
+  those under way are drawn, and the whole path of what is selected.
+- **The timeline** folds by faction and fleet as things are on the clock's date (`byFaction`). A trip shared by attached fleets is in the lane of each
+  (`shared` in `trips.js`) and counted once. The closed strip has one thin line for each faction when more than six ships move.
+- **Speed with 150 ships** comes from: nothing worked out twice for a rename, marks built when seen, one mark for a fleet, and only the
+  lanes in sight being in the page.
