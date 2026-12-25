@@ -940,6 +940,16 @@ used on screen. A story without factions looks and is saved exactly as before.
   trip to the metre.
 - `buildGroups(objects, factions).at(jd)` says who is in what on a date. It holds from one change to the next (`epoch`), so the
   page compares one number a frame while time runs. A ship in a fleet has the fleet's faction; an object's own `color` is never overwritten.
+- **A stop at a fleet that stands at a world is a stop at that world** (`berthOf` in `custom.js`), so that a trip from there, or to there, is worked out exactly, as
+  if it left the world itself. It holds for stays (`joined`) and for stops with `atWorld: true`, which the commands and the form write for a trip to a
+  fleet. A stop without either (every story saved before fleets held ships, and a stop at any other object) is worked out as it always was: the table of trips holds that.
+- **A ship is in its fleet no longer than the fleet exists** (`memberAt`). A fleet that is given an end lets its ships go on that day, in the data
+  (`endStays`, part of `followFleets`); before a fleet is formed a ship stands where the fleet's course begins, and is shown by itself (`stoodFor`).
+- **Factions by date** are a list of stretches. `setFactionOf` from a date changes one stretch: from that date to the next change. `factionsOf(id)` gives what an
+  object was really in, through its fleets too.
+- **Put in and taken out at one moment** is as if it had never been: `leaveFleetNow` gives back the object as it was before, from the history (`lastChange`).
+- **Deleting a fleet** compares, ship by ship, where it is at many dates before and after, and also the names of the jobs that work its trips out (`flown` in
+  `dependants.js`): what is not one and the same job may differ once it has been worked out.
 - `followFleets` brings later joiners and leavers up to date in the same step of the history when a fleet's past changes, one ship at a
   time, after everything it depends on. What it did is said in one line (`takeFleetNews`).
 - `ctx.motionVersion` stays the same when only names, colours, notes or factions change, so no trip is worked out again for them.
@@ -952,7 +962,7 @@ used on screen. A story without factions looks and is saved exactly as before.
 - `src/ui/factionPanel.js` (the tab Factions), `fleetUi.js` (the dialogs and the lines, wherever they are asked for), `filterMenu.js` with
   `src/sim/filter.js` (one filter, `store.filter`, never saved, no step of the history), `pilePop.js` (what is behind a piled name), `src/styles-factions.css`.
 - **The view** (`src/scene/customObjects.js`). Ships in a fleet are not drawn: the leading fleet is the one mark for all that travels with it. A mark is
-  built only when it is first in sight. Marks that would lie on top of each other at one place make a pile for each faction, with an id of
+  built only when it is first in sight. Where the names go is `src/scene/labels.js`: none of his things is left without a name or a count ("+3"). Marks that would lie on top of each other at one place make a pile for each faction, with an id of
   its own (`pileId`); a destination or a measurement that is pointed at a pile means the world it stands at. With many trips only
   those under way are drawn, and the whole path of what is selected.
 - **The timeline** folds by faction and fleet as things are on the clock's date (`byFaction`). A trip shared by attached fleets is in the lane of each

@@ -384,10 +384,12 @@ bases, probes. Each is in one faction at most.
 - Everything in a faction takes its colour, in the list, the view and the timeline. The colour you gave a thing yourself is
   kept, and comes back when it leaves the faction.
 - **A change of party.** A first faction holds for the whole story and nothing is asked. When something goes from one
-  faction to another the tool asks: **From this date on** (the days before keep the old faction and its colour) or **For the
-  whole story**.
-- The panel of a faction says how many ships, fleets and places it has, how many are under way, and what of its is next to
-  leave or arrive. **Show only** shows that faction alone.
+  faction to another, or leaves its faction, the tool asks: **From this date on** or **For the whole story**. "From this date on" holds until the
+  next change you have noted, if there is one: the days before and that later change stay as they are, and the question says both.
+  "For the whole story" forgets the changes noted for single dates, and names them first. What it was in before, and will be in later, stands on
+  its panel.
+- The panel of a faction says how many ships, fleets and places it has, where they are, what is under way ("2 fleets and 2 ships under way (25 ships
+  in all)", counted as on the timeline), and what of its is next to leave or arrive. **Show only** shows that faction alone.
 - **Deleting a faction** deletes nothing else. What was in it is in no faction, with its own colour again.
 - A story event can have a faction and a place too (both optional), in the form of the event.
 
@@ -396,9 +398,18 @@ bases, probes. Each is in one faction at most.
 **Add ships…**.
 
 - Membership has a date: from the date on the clock the ship goes where the fleet goes, and what it did before stays as it
-  was. The dialog also offers **From the beginning**, for ships that have made no trip yet. On that date the two must be at the same place; the list of ships says of
+  was. The dialog also offers **From the beginning**, for ships that have made no trip yet; for a fleet that was formed on a date it is **From the
+  day it was formed**. On that date the two must be at the same place; the list of ships says of
   each that cannot join why not. Ships and probes can be in a fleet, in one at a time.
-- A ship in a fleet has the faction of its fleet.
+- **What a ship was still to do goes when it joins**: in a fleet it makes the fleet's trips. Every dialog that puts ships in a fleet, or attaches
+  a fleet to another, names the trips that would be taken off, ship by ship, before you confirm; then **Cancel** is the button that Enter presses. The line afterwards
+  says what was taken off, and has **Undo**.
+- **A ship in a fleet has the faction of its fleet, and keeps it when it leaves.** The dialog says so when that is another faction than its own, and the
+  line says it when the ship leaves ("It stays with Navy"). A ship that you detach at the very moment you put it in is as it was before: its faction, and
+  its trips too (its trips only as long as the page has not been reloaded since).
+- **A fleet that is formed on a date, or ends on one** (Exists from / until, under Advanced in its form) does not take its ships with it: before
+  and after they are ships on their own. When you give a fleet an end its ships leave it on that day, as if you had detached them, and a line names them;
+  take the end off again, and those that left for that reason alone are in it again.
 - In the view a fleet and its ships are one mark, with the number of ships. Its panel names the ships, says where it is going
   and what it is attached to.
 - **Detach…** (or **Detach** on the panel of the ship) takes ships out of the fleet from this date on. Detached while the fleet is parked, a ship stays where it is.
@@ -411,7 +422,8 @@ bases, probes. Each is in one faction at most.
 
 **Fleets that travel together.** Select a fleet at the same place as another and choose **Attach…**. The two then travel as one
 until you detach them; the fleet you chose sets the course, and each stays a fleet of its own with its name, its faction
-and its ships. On the timeline such a trip is a striped bar in both colours. If the leading fleet is deleted, the others
+and its ships. On the timeline a trip they make together is on the lane of each of them, striped in the colours of both factions (in two shades, if they are in the
+same one) for as long as they are together, and the bar and the front of the lane say who travels with whom ("with Home Guard"). If the leading fleet is deleted, the others
 keep the same trips and are no longer attached; the question says so.
 
 **Many ships.**
@@ -420,20 +432,28 @@ keep the same trips and are no longer attached; the question says so.
   or close one. Searching opens what holds the matches.
 - **The timeline** under **More** folds in the same way: a lane for a faction, in it a lane for each fleet and single ship. A
   closed lane shows its trips and any impact; flybys, close approaches and changes of course show on opened lanes only. (Impacts always show.)
-- **Names that would lie on top of each other** in the view become one for each faction, "Navy ×32". Click it for the list of what is
-  there: the ships, which of them leaves and when; click a name to select it.
+- **Names that would lie on top of each other** at one world become one for each faction, "Navy ×32". Click it for the list of what is
+  there: the ships, which of them leaves and when; click a name to select it. Elsewhere a name that would lie on another moves to the other side of its mark, or a
+  line higher or lower, with a thin line to the mark. A fleet always shows its name and its number of ships. What still has no room is
+  counted beside the marks, "+3", and a click lists it.
 - **Trips**: with many ships, only the trips now under way are drawn, and the whole path of what is selected.
 - **Only one part of it.** The funnel in the row on top offers your factions, tags and places. The list, the
-  view and the timeline then show only that; for a place, what is there and what is on the way there. As long as it is on, **Only Navy ✕**
-  stands in the row on top and the list is headed "Only Navy"; a click on the ✕ shows everything again. The filter changes only
+  view and the timeline then show only that; for a place, what is there and what is on the way there (on the timeline the trips that lead there, not those that
+  only leave from it). As long as it is on, **Only Navy ✕**
+  stands in the row on top and the list is headed "Only Navy"; a click on the ✕ shows everything again. A search that finds something the filter hides says so, with a button to show it; and what is selected is drawn whatever the filter says. The filter changes only
   what you see: nothing in the story changes, and it is not saved. The scenario is always saved whole.
 
 **Older versions of the tool.** A story with factions opens in an older version with every ship in its place at every date (tried
 with six of them), because a ship in a fleet is saved as a ship parked at it. But an older version does not know
 factions, and drops them when it saves. So before factions, or ships in fleets, are first saved in a story, the tool keeps a copy of the
 story as it was among the earlier copies and says so. If an older version in the same browser has saved the story since, the
-factions are put back when it is opened here again, and a line says how many. On another computer that cannot be done: use
-this version there too.
+factions are put back when it is opened here again, and a line says how many. The same when a file that an older version has saved is brought in with
+**Import**: if this browser still has the factions of that story, the import offers to put them back. (It has those of the story last
+saved in it.) Otherwise, and with **Open a story file…**, they are gone from that file: the earlier copies of this version still have them. A story that only has
+fleets and no factions loses nothing in an older version.
+
+**Damaged data.** What cannot be read of factions (someone in a faction that is not in the story, a change without a date, two factions with one mark)
+is named when the story is opened, like any other part that cannot be read, and the text is kept as it was before anything is saved over it.
 
 ### The asteroid belt
 
@@ -897,7 +917,9 @@ A ship in a fleet is a ship parked at the fleet, marked `"joined": true`: from t
 `{ "kind": "colocated", "parent": "<the fleet>", "joined": true }`, or from a date on a route stop
 `{ "ref": "<the fleet>", "joined": true, "arriveJd", "departJd", "leg": { "profile": "linear" } }`. A fleet attached to another is the same. The
 place where it left is a stop with `"left": true`, and `"along": true` in the `leg` after it says that it finished the trip
-the fleet was on.
+the fleet was on. `"atWorld": true` on a stop at a fleet (a trip that ends at one, or that starts from one that is docked at) says that the stop counts as
+the world where the fleet stands on that date, as a stay with `joined` always does: the trip is then worked out as if it left that world, or arrived there, itself. A stop
+at a fleet without it, as in every story saved before fleets held ships, is worked out as it always was.
 
 Three optional top-level fields say which version of a story a document is; the format is still version 1, files
 without them open as before, and older copies of the app ignore them (and leave them out when they save):
