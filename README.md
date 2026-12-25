@@ -22,31 +22,22 @@ You don't need to clone the repository to get it. On the GitHub repository page,
 (unzip it, then double-click either file), or open `standalone/SolarSystem.html`, click **Download raw file**, and
 double-click the downloaded file.
 
-**Where your story is kept.** Every change is saved inside the browser, and, once you have chosen one, in a file of
-your own as well. A small label beside the scenario's name says which: "In this browser only", or the file's name and
-when it was last saved.
+**Where your scenario is kept.** Every change is saved inside the browser, within a few seconds.
 
-- **Inside the browser** (always). That copy belongs to this browser and this browser profile on this computer. Open
+- **Inside the browser.** That copy belongs to this browser and this browser profile on this computer. Open
   the app with another browser and it is not there; a private/incognito window forgets it when closed; clearing the
   browser's data deletes it.
-- **In a scenario file** (Microsoft Edge and Google Chrome). **The scenario's name at the top → Save to a file…** asks where
-  (choose a new name there: to carry on with a file you already have, use **Open a scenario file…**); from then on
-  every change to the scenario is also written to that file. Each time you open the app the label reads **Keep saving
-  to …**: click it, and when the browser asks “Allow this site to edit …?” choose **Allow** (in Edge the highlighted
-  button is the other one). Edge asks this on every visit to a page opened from disk.
-- **The file is never overwritten on a guess.** If it does not hold a version your scenario grew out of, the
-  app asks which to use and keeps the other as a copy first. The label says "saved" only when the app has read the
-  file and found in it exactly what is on screen.
-- **To move to another computer**, wait for "saved", copy the scenario file across and choose
-  **the scenario's name at the top → Open a scenario file…** there.
+- **Keep a file of your own as well**: **the scenario's name at the top → Download a copy** gives you the scenario as
+  it is now, and **the scenario's name at the top → Import** loads such a file. Do that regularly.
 - **Earlier copies**: the scenario as you left it on each of the 14 most recent days it changed, and the 20 most recent
   copies made before a scenario was replaced, under **the scenario's name at the top → Go back to an earlier copy…**.
-- **Firefox** cannot write to a file of yours: the scenario is in the browser only. Use **the scenario's name at the top → Download a copy**
-  to keep a file, and **the scenario's name at the top → Import** to load one.
+- **Saving straight to a file of your own ("Save to a file…") is not finished and is switched off** in both editions
+  as they are delivered. Nothing on the page leads to it. See [Saving](#saving) for how far it is.
 
 More under [Saving](#saving).
 
-After changing the code, regenerate the file with `npm run build:standalone`.
+After changing the code, regenerate the file with `npm run build:standalone -- --no-story-file` (the last part keeps
+the unfinished "Save to a file…" switched off, as in the delivered file; without it the feature is built in).
 
 ### Two editions
 
@@ -142,7 +133,7 @@ and in the app under **Help → Maps & picture credits**.
 ![Command mode: Ardent, decelerating toward Mars, is being sent to Venus instead — the dashed preview path and the tooltip with arrival, trip time, peak speed and delta-v](docs/screenshots/08-command-mode-preview.jpg)
 
 ![The asteroid belt from above (each asteroid drawn at its average distance): the Kirkwood gaps (dashed rings), the Hildas and the two Trojan clouds 60° ahead of and behind Jupiter](docs/screenshots/07-belt-kirkwood-trojans.jpg)
-- **Autosave** in the browser and, if you choose one, in a **scenario file** of your own; **earlier copies** by day;
+- **Autosave** in the browser; **earlier copies** by day (saving to a file of your own is unfinished and switched off);
   **export/import** as JSON (merge or replace), and an example scenario. A save that fails says so on screen.
 
 ## Quick start
@@ -751,7 +742,70 @@ An object that depends on one that is set aside is set aside with it, and comes 
 
 ### Saving
 
-Every change is saved within a few seconds: in the browser always, and in a file of your own if you have chosen one.
+> **Saving to a file of your own ("Save to a file…", "Open a scenario file…") is not finished. It is switched off in
+> both editions as delivered**: `standalone/SolarSystem.html` in this repository and the full edition are built with
+> `--no-story-file`. In them nothing on the page leads to a file of yours, a file remembered from an earlier build is
+> neither read nor forgotten, and Help does not speak of it. How far the feature is, what is proven and what a random
+> tester still finds, is under "The unfinished part" below.
+
+**What the delivered editions do.** Every change is saved within a few seconds in the browser (`localStorage`, key
+`ssm.scenario.v1`), as it always was. The app keeps earlier copies (one for each of the 14 most recent days on which
+the scenario changed, and the 20 most recent copies made before a scenario was replaced; **the scenario's name at
+the top → Go back to an earlier copy…**). If the browser's storage refuses a save, one line under the top row says so
+and offers **Download a copy**. If the saved text cannot be read on opening, it is set aside, not replaced by the
+example. If the same scenario is saved from another tab, this tab stops saving, keeps what it holds as a copy and lets
+you choose. To have a file of your own, use **the scenario's name at the top → Download a copy**, regularly.
+
+#### The unfinished part: saving to a scenario file
+
+**State (2026-12-25).** The feature was rebuilt after a second hostile review found ways to lose a scenario (the build
+log has the account). It is in the source, with its tests, and it is switched off in what is delivered, because a
+random tester still finds rare faults in it faster than they are understood and fixed.
+
+- **To try it:** `npm run dev` has it on. So does a build without the switch:
+  `node scripts/build-edition.mjs --edition light --out <a folder of your own>` (or `npm run build:standalone`, which
+  overwrites the delivered file: build that one again with `-- --no-story-file` afterwards).
+- **What is proven.** The unit tests of the rules and the engine on a pretend disk (124). The random tester's fixed
+  1,000 sequences, which are part of the unit tests. 20,000 sequences from seed 1, the same with no failing disks,
+  and the same with a Save dialog that empties the chosen file: no rule broken in any of the three (run on the code
+  after the first of the fixes below, not repeated after the later ones). One click-through test for each of the
+  fourteen promises the tester's model makes of the interface, each shown to fail when a deliberate fault is put
+  into the interface. 40 more click-through tests of the feature in the built page.
+- **What is not proven.** The 200,000 fresh sequences that were asked for did not pass: 125,000 were run, in two
+  ranges nothing had been developed against (from seeds 3,000,000 and 4,000,000), and they kept finding new kinds of
+  fault, about one in every 25,000 sequences. Seven kinds were real faults and are fixed, each with a unit test.
+  After the last fixes no long run was made at all. The real Save dialog, the browser's real permission question and
+  a real disk were never tried (the tests use a pretend disk).
+- **Faults the tester found, now fixed** (the seed is one sequence that showed it; `node tests/lib/story-fuzz/cli.mjs
+  --seed <n>` tells it step by step): between two tabs of a scenario without a tag, the older one could be the
+  highlighted button (5442); with the browser's storage full, a change kept only as a copy was pushed out by twenty
+  later copies (3017677); after "Go back to an earlier copy…" and a reload, the earlier state was written over the
+  file without a question and without keeping what the file held (3006662); with a copy store that did not answer,
+  the highlighted button between two tabs was the one for an earlier save of the other tab (3016168); the same when
+  the other tab had loaded another scenario a moment before (3032755); "saved" stood for more than five seconds
+  after coming back to the tab, because the look at the file waited behind a store that did not answer (4011004);
+  "Write it again" for a file that was not where it was acted twenty seconds late, after the file had come back and
+  been moved away again (4028330).
+- **What the tester still reports on fresh sequences.**
+  1. *A state after Undo counted as lost* (seed 3023183). Tab 1 and tab 2 are open on one scenario. Tab 2 changes an
+     object; tab 1 loads that. Then, at the same moment: tab 2 changes an object again, tab 1 changes one and takes
+     it back with Ctrl+Z, and tab 1 is closed. The tester says the state after the Undo is nowhere. Its content is
+     letter for letter the version tab 2's saved version grew out of, so nothing he made is missing; the tester
+     counts versions by its own numbers, not by content. Left for the tester's author to decide.
+  2. *The same in a tab that is behind* (seeds 4006417, 4064235, 4069253). The browser's store for copies refuses
+     new copies. Tab 1 changes an object; tab 2 is opened and changes one too, so tab 1 is behind. Tab 1 changes an
+     object, takes it back with Ctrl+Z, and is closed. Again the content after the Undo is that of an earlier
+     version of what is kept.
+  3. *An Undo the browser forgot* (seed 4010008). Change an object; "Save to a file…"; reload; change an object; take
+     it back with Ctrl+Z; at once reload, and the browser hands the page storage that is a moment old (Chrome has
+     been seen to do this to a page opened from disk); click "Keep saving to …". The page now holds the change that
+     was taken back, as the later version, and writes it to the file, which held the state after the Undo. The
+     Undo is lost. Nothing in the browser or the file tells the tool that a later state existed. **Not fixed.**
+  4. *One more kind, not looked at.* The last run was stopped by order while it was at about seed 4,085,000; it had
+     counted one kind of failure in seeds 4,075,000 to 4,079,999 and had not yet printed which.
+
+With the feature switched on, the app works as follows. (What is said of the earlier copies, of saved text that
+cannot be read and of two tabs holds in the delivered editions too.)
 
 **In the browser.** `localStorage`, key `ssm.scenario.v1`. This is as it always was.
 

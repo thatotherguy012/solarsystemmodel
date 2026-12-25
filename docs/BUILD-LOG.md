@@ -2771,3 +2771,295 @@ On the committed code (`0074b00`), one after the other, while other work of the 
   timeline 15, 60 pictures a second.
 
 **Size:** light edition 2,941,387 bytes (limit 3 MB).
+
+## The scenario file, rebuilt after the second review, and parked (2026-12-25)
+
+### Where it stands (read this first)
+
+**Saving to a file of the owner's is not finished. It is switched off in both editions as delivered.**
+`standalone/SolarSystem.html` in the repository is built with `--no-story-file`, and so is the full edition the owner
+opens: nothing on the page leads to a file, a file remembered from an earlier build is neither read nor forgotten, and
+Help does not speak of it. The scenario is kept in the browser, with its earlier copies, as before. The coordinator
+parked the work on 2026-12-25: each long run of the random tester on fresh sequences found one more rare kind of
+fault, one core of the owner's computer had been busy for seven hours, and the tool holds only a small test case of
+his. Whether to finish it is for the owner to decide later.
+
+- **To try it:** `npm run dev` has it on, and so has any build made without the switch
+  (`node scripts/build-edition.mjs --edition light --out <a folder of your own>`). `npm run build:standalone` builds the
+  delivered light edition WITH the feature: whoever rebuilds that file must add `-- --no-story-file`.
+- **What is proven.** The unit tests of the rules and the engine (124). The random tester's fixed 1,000 sequences,
+  part of the unit tests. 20,000 sequences from seed 1, the same with no failing disks, the same with a Save dialog
+  that empties the chosen file: no rule broken (on the code after the first fix below; not repeated after the later
+  six). The fourteen promise tests, each shown to fail with a deliberate fault in the interface. 40 more
+  click-through tests of the feature.
+- **What is not proven.** The 200,000 fresh sequences did not pass. 125,000 were run in two ranges nothing had been
+  developed against (50,000 from seed 3,000,000 and 75,000 from seed 4,000,000), on code that was being fixed as they
+  went, and a new kind of fault kept turning up about once in 25,000 sequences. After the last two fixes no long run
+  was made. The real Save dialog, the browser's real question and a real disk were never tried.
+- **What the random tester still reports on fresh sequences** (`node tests/lib/story-fuzz/cli.mjs --seed <n>` tells a
+  sequence step by step):
+  1. **A state after Undo counted as lost** (seed 3023183). Tab 1 and tab 2 are open on one scenario. Tab 2 changes an
+     object; tab 1 loads that. Then at the same moment: tab 2 changes an object again, tab 1 changes one and takes it
+     back with Ctrl+Z, and tab 1 is closed. The tester: "the story after undoing a change in Tab 1 cannot be found
+     anywhere any more". Its content is letter for letter the version that tab 2's saved version grew out of (checked
+     with a script that compares the tester's own records), so nothing he made is missing: the tester counts versions
+     by its own numbers, not by content. The tester was not changed; this is for its author.
+  2. **The same in a tab that is behind** (seeds 4006417, 4064235, 4069253). The browser's store for copies refuses
+     new copies. Tab 1 changes an object; tab 2 is opened and changes one too, so tab 1 is behind. Tab 1 changes an
+     object, takes it back with Ctrl+Z, and is closed. Again the content after the Undo is that of an earlier version
+     of what is kept.
+  3. **An Undo the browser forgot** (seed 4010008). Change an object; "Save to a file…"; reload; change an object;
+     take it back with Ctrl+Z; at once reload, and the browser hands the page storage that is a moment old (Chrome
+     has been seen to do that to a page opened from disk); click "Keep saving to …". The page now holds the change
+     that was taken back, as the later version, and writes it to the file, which held the state after the Undo. The
+     Undo is lost. Nothing in the browser or in the file tells the tool that a later state existed. **Not fixed.**
+  4. **One more kind, not looked at.** The last run was stopped by order at about seed 4,085,000. It had counted one
+     kind of failure in seeds 4,075,000 to 4,079,999 and had not yet printed which.
+- **Of the list for this job:**
+
+  | Asked | State |
+  |---|---|
+  | Engine and interface brought up to `dc3dcaf`, the off switch carried in | done |
+  | The word "scenario file" in everything he reads of this feature | done (source names left as they were) |
+  | The twelve lines that said "Scenario ▾" | done: "click the scenario's name at the top, then …" |
+  | The factions line in `storyRules.js` | done: the fingerprint covers the factions, and a change to them is written as a new version |
+  | The tester in the repository, with a short fixed run in the unit tests | done (`tests/lib/story-fuzz`, `tests/numeric/story-file-fuzz*.test.mjs`) |
+  | The fixed 1,000; 20,000 from seed 1; `--no-faults`; `--picker-empties` | passed, the three 20,000 on the code before the last six fixes |
+  | 200,000 from a seed not developed against | **not passed**: 125,000 run, see above |
+  | One click-through test per promise, each failing if the interface does otherwise | done, 14 of 14 |
+  | The look at the file once a minute while the tab is in view | done, with a click-through test |
+  | The flaky "B3" test and its two sisters | done: the cause is the test's world; `reloadApp` is steady without hiding a fault (below) |
+  | The interface findings R3-5, R3-7, R3-13, R3-16 to R3-18, R4-5 to R4-8, S1 | done, each with a test (table below) |
+  | Validation, unit tests, click-through, `npm run test:real` | see "Checked": on the final code the from-disk group and the real test with the feature off; the other two groups and the real test with the feature on were last run on the first push |
+  | Help and README | done; they now say the feature is off |
+  | The light edition | rebuilt **with the feature off**, 2,973,149 bytes (limit 3,000,000) |
+
+**The word.** The tool's word is "scenario". Everything a person reads about this feature now says so: "your scenario
+file", "Open a scenario file…", "Two versions of your scenario". The files and functions in the source keep their old
+names (`storyFile.js`, `storyRules.js`, `"story": { … }` in the document), which no one but a programmer sees.
+
+**What happened.** The fixes of the section above (`a42852f`) passed all their tests. A second hostile review of a
+frozen copy then proved three ways to lose a scenario for good, twelve major faults, and a handful of smaller ones.
+All three blockers had one cause: the engine kept a note of the file's date and size and of a state ("failed",
+"saved"), and a write was allowed on the strength of that note. A read that failed, a dialog that had gone stale, a
+write that had been given up but landed later: each left a note that no longer matched the file, and the next write
+went over a newer version, with the label saying "saved".
+
+**How it is built now.** The engine (`src/sim/storyFile.js`) was written again around twelve rules the review set.
+The ones that carry the rest:
+
+- **One road to the file, and it begins with a read.** No state allows a write. Every write, whatever asked for it
+  (a change, "Keep saving to …", "Try again", an answer to a question, the look once a minute), goes the same way:
+  read the file as it is now; decide from what was read, with one rule that has no browser in it
+  (`decideFile` in `src/sim/storyRules.js`); keep first what would be replaced; write into the browser's temporary file;
+  read the real file again just before the swap and take the write back if it has changed; read back afterwards.
+- **A read that fails is never "nothing there".** Not a new file, not an empty one, not leave to write. A question
+  that is open stays open.
+- **"Saved" is worked out, not remembered.** The label says "saved" only while the last completed read of the file
+  found exactly the scenario on screen, no write is under way and none is in doubt. A write whose end the browser never
+  reports is in doubt: nothing more is written to that file until a read has shown what it holds.
+- **The order of versions is recorded.** A scenario carries its tag, a counter and the list of its last 40 versions
+  (`story.past`: counter and fingerprint). One version is known to have grown out of another only if it names it there.
+  A higher counter proves nothing; after a split there is no highlighted button.
+- **Nothing is dropped.** Fields and items this version cannot read are carried through loading, the browser's copy
+  and saving, and the fingerprint covers them, with the hidden list, the layers and the factions.
+- **Copies are counted by a running number, not by the clock**, and a copy that a write under way depends on is not
+  let go until that write has ended.
+
+What follows describes the feature as it is in the source, switched on.
+
+**The off switch stays.** `--no-story-file` (the section "A build without the story file" above) works as before on
+the new engine: no label, no menu items, a remembered file neither read nor forgotten.
+
+### The findings, one by one
+
+| No. | What the review proved | What it is now | Held by |
+|---|---|---|---|
+| R3-1 | A read that failed while he answered "Use the file" led to the file being overwritten with the other version | A failed read leaves the question open and changes nothing; "Try again", an edit and the clock all go the one road | unit: `story-file-round3-blockers` (three ways on), rule 2 |
+| R3-2 | "Try again" in a dialog that had gone stale overwrote a newer file | "Try again" reads the file first; a dialog goes when its state has gone | unit R3-2; click-through P12 |
+| R3-3 | A write given up after 20 seconds landed later over newer text, under "saved" | A write given up before its swap is taken back; one whose swap does not come back shuts the file until a read; no second write beside it | unit R3-3 (three tests) |
+| R3-4 | Work in a tab that was "behind" vanished when the tab was closed | Kept as a copy at once and with every change; the line says so; if the copy store refuses, that is said and the browser's "Leave?" question comes | unit R3-4 (three tests); click-through B2 |
+| R3-5 | "… keeps the story you have now" was said when the file did not | The file is brought up to date first where no question is needed, and the sentence says what it holds then | P6 |
+| R3-6 | A renamed file was silently made again once the folder was granted | The file is reached through the folder without creating it; a missing file is asked about | unit R3-6 |
+| R3-7 | Beside a tab of an older copy of the tool the highlighted button loaded the older scenario | No tag and no record: nothing is highlighted, and the dialog says an older copy of the tool saved it | unit R3-7; P10 |
+| R3-8 | After a split the default went to whichever side was saved more often | A default only when one version names the other in its past; otherwise none, and the words say both have changes | unit R3-8; P14 |
+| R3-9 | One unreadable object in the browser's copy deleted that object from a healthy file | The object is carried along; such a browser copy is not trusted as a later version of the file: he is asked | unit R3-9; click-through "stored text with something this version cannot show" |
+| R3-10 | "Save to a file…" onto a file that could not be read at that moment overwrote it | Nothing is written; a message says the file could not be read | unit R3-10 |
+| R3-11 | "Go back to an earlier copy" could put another book into the present file | A copy carries the tag it was kept with; another scenario leaves the file alone; a copy with no tag is asked about, both ways, nothing highlighted | unit R3-11, rule 5; P13 |
+| R3-12 | With a wrong clock the copy just made was deleted at once | Counted by a running number | unit R3-12 |
+| R3-13 | A file from a newer version was called damaged, and replacing it was the highlighted button | It is called that, and cannot be replaced from here | unit R3-13; P11 |
+| R3-14 | The example could get into the file by one click on the second visit | The example carries a mark that survives visits; an example an older copy saved is known by what it holds | unit R3-14 (two tests) |
+| R3-15 | "Saved" stood for 20 seconds while a read hung | From the first change the label is not "saved"; a read that hangs ends in NOT saved | unit R3-15 (two tests) |
+| R3-16 | After damaged text his own restored scenario was called "a different story" | It keeps its own tag and is offered "Keep saving to …" | unit R3-16; click-through R3-16 |
+| R3-17 | "Saved to it from now on" in a tab that was behind; "Keep saving to Second" with My Story on screen | A tab that is behind chooses between the tabs first; a remembered file of another scenario reads "Open …" | unit R3-17; P4, P7, click-through R3-17 |
+| R3-18 | "Go ahead" became available although the download was cancelled | The text is written where he says and read back; only then "Go ahead" | P2, P9, click-through B5 |
+| R3-19 | The fingerprint left out the hidden list, layers, unknown fields and unreadable objects | It covers them (and the factions); the same file gives the same fingerprint at every reading | unit rule 11, `story-file.test.mjs` |
+| R3-20 | Two files made by "Save to a different file…" shared a tag; a copy store that hung made "New" do nothing | The second file gets a tag of its own; every wait on the copy store ends after 8 seconds with a message | unit R3-20 |
+| R4-5 | At 1100 px, and at 1280 with a long name, the line ran under the inspector | Measured at 1100 x 600 and 1280 x 720 with a long name, a long file name and an object open: both buttons can be clicked | click-through R4-5 R4-6 |
+| R4-6 | A long file name cut off the reason in the line | The reason comes first and is whole; the name is shortened | the same |
+| R4-7 | The question did not say that part of the file could not be read, and the next dialog said "objects[2]: unknown motion kind" | The question names what the file holds that this version cannot show, in plain words | click-through R4-7 |
+| R4-8 | Five sentences that misled | "(the scenario file itself is rewritten with the corrected dates)"; the title "The scenario file holds another scenario"; going back to a record says the dates will be new; a copy names its scenario; "Start a new, empty scenario … Start a new one" | click-through M2, R3-17, the New question |
+| S1 | Choosing an existing file in the real Save dialog very probably empties it before the page sees it | Before the dialog opens the tool says: choose a new name, and use "Open a scenario file…" for a file you already have. No copy of such a file's content is promised | click-through "Save to a file", P3; **the real dialog was not tried** (below) |
+| S2 | After "Go ahead" for one missing copy both copies were skipped | Only the copy of the text he was given | unit S2; P2 |
+
+### The promises of the interface
+
+The random tester (below) plays against the engine and stands in for the interface with a model of its own. Each line
+marked PROMISE in that model (`tests/lib/story-fuzz/tab-round3.mjs`) says what the real interface does; four more are
+things the model does without marking them. Each is held by one click-through test in
+`tests/e2e/story-promises.spec.js`, in the new layout. **Each test was shown to fail when the interface does
+otherwise:** one deliberate fault at a time was put into `storyFileUi.js` or `importExport.js`, that promise's test was
+run and failed, and the fault was taken out again (14 of 14; two tests, P1 and P5, did not catch their fault at first
+and were written again until they did).
+
+| | The promise | The test |
+|---|---|---|
+| P1 | The message that the saved text could not be read comes up at once, not when the start has finished | "P1 the message … comes up at once" (the browser's database made to answer six seconds late) |
+| P2 | "Go ahead" hands over the very text that was saved as a file; only the copy of that text is skipped | "P2 "Go ahead" comes only after the text has been saved as a file …" |
+| P3 | Saving onto a file that holds something: asked, nothing highlighted, and only the text he was shown is replaced | "P3 "Save to a file…" onto a file that holds something …" |
+| P4 | Opening a file: a file that changed after the question, and a tab that is behind, open nothing | "P4 "Open a scenario file…" …" |
+| P5 | The present scenario is kept until what is kept is what is on screen, and the new one takes the screen at once | "P5 before another scenario takes the screen …" (a line typed at the very moment the copy is stored) |
+| P6 | "X holds the scenario you have now" only when it has just been found so | "P6 what the question says of the scenario file …" (in step; locked; not opened on this visit) |
+| P7 | In a tab that is behind, New, the example and Import put the choice between the tabs first | "P7 in a tab that is behind …" |
+| P8 | An import is a scenario of its own: a new tag and no past | "P8 an import that replaces …" |
+| P9 | A text of the file's that could not be kept as a copy is offered as a file, and only then "Go ahead" | "P9 a text of the file's that could not be kept …" |
+| P10 | Between two tabs the highlighted button is the one the engine says loses nothing; otherwise none; "Download a copy" always | "P10 between two tabs …" |
+| P11 | No button that writes is highlighted in the questions "missing", "unreadable", "empty", "newer"; a newer file offers no replacing | "P11 in the questions about a file that is missing …" |
+| P12 | A dialog hands over the number of the question it shows; an answer to a question no longer on screen replaces nothing | "P12 a dialog answers only the question it shows …" (a stale dialog kept on the page and answered) |
+| P13 | Going back to a copy goes by the copy's own tag; one that cannot be told is asked about with nothing highlighted | "P13 going back to a copy …" |
+| P14 | "Use the file" is highlighted only when the engine prefers the file; after a split nothing is | "P14 "Use the file" is highlighted only when …" |
+
+### The random tester
+
+Written by another hand, from the rules alone, without sight of the engine: `tests/lib/story-fuzz/` (its ten files
+as received; `tab-round3.mjs`, its model of the interface, is the one file that follows the engine's functions). It
+plays random sequences of what can happen to a scenario: edits, closing and opening, two tabs, a second computer
+that changes the file, a sync tool, disks that fail, hang or answer late, a copy store that refuses, a storage that
+is full, every button of every question. Beside the engine it keeps a record of its own of every version that ever
+existed, and after every step asks: is every version he has not agreed to lose still somewhere (file, browser, copy)?
+Does "saved" mean the file holds what is on screen? Was anything replaced that nobody was asked about? Is a
+highlighted button safe? It also checks itself (eleven tests with planted faults that it must flag), and that a run
+reached every interesting moment as often as a healthy run does.
+
+| Run | Code | Result |
+|---|---|---|
+| The fixed 1,000 sequences, in the unit tests (`tests/numeric/story-file-fuzz.test.mjs`) | final | no rule broken; the run was not blind; the eleven self-tests pass |
+| 20,000 from seed 1 | `c12bd67` | one rule broken once (seed 5442); fixed |
+| 20,000 from seed 1 | after that fix | no rule broken: 1,017,796 events, 61,145 writes of a scenario file, 29,971 questions (2,266 with a highlighted button), 2,041,852 checks, 35 min |
+| 20,000 from seed 1 with no failing disks (`--no-faults`) | the same | no rule broken: 1,016,530 events, 89,623 writes, 39,981 questions, 2,439,940 checks, 35 min |
+| 20,000 from seed 1 where the Save dialog empties the chosen file (`--picker-empties`) | the same | no rule broken: 1,017,907 events, 68,388 writes, 30,457 questions, 2,086,511 checks, 29 min |
+| 25,000 from seed 3,000,000 | the same | 7 sequences broke a rule, in 5 ways: three faults (fixed) and the report about Undo (no. 1 above) |
+| 50,000 from seed 3,000,000 | after those three | 2 sequences: the report about Undo again, and one new fault (seed 3032755; fixed) |
+| 75,000 from seed 4,000,000 | after that; two more fixes went in during the run | 6 sequences: two new faults (seeds 4011004 and 4028330; fixed) and four reports about Undo (nos. 2 and 3 above) |
+| from seed 4,075,000 | the same | stopped by order at about 10,000; one kind of failure counted, not identified |
+
+So the 200,000 fresh sequences that were asked for **did not pass**, and after the last two fixes there has been no
+long run at all.
+
+**The faults the tester found, all fixed**, each held by a unit test (`story-file-round3-rules.test.mjs`, "rule 7"
+and the last seven tests):
+
+| Seed | What happened | What it is now |
+|---|---|---|
+| 5442 | Between two tabs of a scenario that has never had a tag, "Keep this tab's version" was highlighted although the other tab held a later change: an older copy of the tool had saved in between, which starts the counting afresh, and the other tab had taken out again the object this tab had added | "This tab has been that text and its counter is lower" counts only where both carry the same tag |
+| 3017677 and three more | The browser's storage was full, so a change was in no store. The day's copy held it, until a second tab put its own scenario there; it then became one of the twenty copies "before a replacement", and the twenty-first let it go. Closing the tab lost the change | A tab whose saves the browser refuses keeps what it holds as its own copy, renewed with every refused save; other copies do not push it out |
+| 3006662 | A write hung; he went back to an earlier copy, twice; reloaded; "Keep saving to …" then wrote the earlier state over the file without a question and without keeping what the file held | That the file "then follows" is his word for that visit and is no longer written into the browser's copy: on a later visit he is asked (no button highlighted), and what the file holds is kept first |
+| 3016168 | With a copy store that did not answer, the tab went on showing "Load what the other tab saved" as the highlighted button after an older copy of the tool had saved something else there | How two tabs stand is worked out the moment the storage changes, before the copy is made |
+| 3032755 | The other tab loaded the example; this tab, clicked in the same instant, still showed "Load what the other tab saved" highlighted for what had been there a moment before | Whoever reads the state gets it worked out for what the storage holds at that moment |
+| 4011004 | He came back to the tab; the look at the file waited behind a store for copies that did not answer; "saved" stood for more than five seconds beside a file another computer had changed | A look that was asked for and has not been made after two seconds turns the label to "checking…" |
+| 4028330 | "Write it again" for a file that was not where it was waited twenty seconds behind a slow read; meanwhile the file had come back and been moved away again; the tool then made it anew | An answer that could not be acted on within three seconds does nothing, and the question stays |
+
+**What the tester counts apart, and why it is not a failure.** A page cannot lock a file. If another computer's
+version arrives in the file after the engine's last read and before its swap, it is replaced unseen. In an ordinary
+write that window is 8 thousandths of a second in the tester's world (4 times in the 20,000 from seed 1; 17 times with
+no failing disks). When the browser's close of a write hangs, the window lasts as long as the hang (5 seconds to 5
+minutes in the tester's world; 73 times in the 20,000 from seed 1): the engine has read the file, has begun the swap
+and cannot take it back; it says NOT saved and writes nothing more to that file, but what lands at the end of the hang
+lands. The director accepted both as limits of what a page can do; Help says so under "What no page can do". In the
+runs above the tester counted 73 to 116 such windows "while a close hung" and 4 to 17 ordinary ones per run.
+
+### Once a minute
+
+A page is not told when a file changes on disk. The engine looks at the file when the tab comes back into view,
+**once a minute while the tab is in view**, before every write, and on "Try again". A look that finds the file letter
+for letter as the last one found it costs one read and nothing else. Help and the README promise exactly these four
+moments. Held by the click-through test "once a minute, while the tab is in view …" (which takes hold of what the
+page has asked to run every 60 seconds, and runs it; a tab that is not in view does not look).
+
+### The test that failed now and then
+
+"B3 damaged browser text" and the two tests "a story upgraded by …" (`saved-work.spec.js`) failed about once in thirty
+runs: after a reload the page found an empty or older storage.
+
+- **Whose fault.** The test's world, as far as it can be shown. The notes of the sessions before measured it: only
+  in a browser profile made seconds earlier, on a full processor (27 of 232 reloads); never in a profile that had been
+  used before (0 of 30, in Edge); and a page with none of the tool's code loses an entry the same way. The tool never
+  empties the storage (there is no such call in the source).
+- **Could a person's browser do it?** Not as measured: a person's profile is not seconds old. It cannot be ruled out
+  for the first minutes of a brand-new profile on a very busy computer. If a browser ever did hand the tool an empty
+  storage, the tool would show the example; the example is never written into the scenario file; and the earlier copies
+  are in another store. It now also says so: "This browser holds no saved scenario, so the example is on screen.
+  Earlier copies of your work are still here …" (click-through test "the browser comes back with no scenario at all").
+- **How the tests were made steady without hiding a fault.** `reloadApp` (`tests/e2e/helpers.js`) writes a mark of its
+  own into the storage before the reload, and carries the mark and what the storage holds across in `window.name`.
+  When the page loads again, before any of the tool's code runs: if the mark is gone, the browser lost the storage
+  and it is put back; if the mark is there, the storage is the browser's own, and an older scenario found in it is
+  the tool's doing and fails the test as before. Every loss is written to the test's output: in the runs of this job the
+  test browser lost its storage once in each of the two runs of the group from the source files and twice in each of
+  the two runs of the group from disk; it was put back, and every test passed.
+
+### What could not be proved
+
+- **That no further rare fault remains.** See "Where it stands": the long runs on fresh sequences did not pass.
+
+- **The real Save dialog, the browser's real question, a real disk.** The click-through tests use a pretend disk
+  (`tests/e2e/fake-disk.js`); no test may open a window on this computer, and the check by hand of the real Save
+  dialog was not part of this job. So it is not proved: that Edge's question appears as Help says; whether choosing
+  an existing file in the real Save dialog empties it (S1 is designed for "yes"); that a real hung write behaves as
+  the pretend one does; what a real sync tool does to a file in the middle of a write.
+- **What no page can do.** A page cannot lock a file: a change by another program in the instant between the last
+  read and the swap goes unseen (the tester met this window and reports it apart: see above). A write that the browser has begun to close cannot be
+  stopped. The browser's "Leave this page?" question can be switched off in the browser. In Firefox a download cannot
+  be confirmed, so "Go ahead" there rests on his word.
+- **Factions that an older copy of the tool dropped** are put back when the browser's own copy is opened, and offered
+  by Import; "Open a scenario file…" does not offer it. Nothing is lost by that (the earlier copies have them), but it
+  is a step more for him. Left as it was.
+
+### Changes in files of other sessions
+
+Only where this feature's words or hooks live: `src/sim/scenario.js` (the tag, counter and past of a scenario; what is
+carried through; `notShown`), `src/ui/modals/importExport.js` (the questions before New, the example and Import, and
+their sentence about the file), `index.html` (four titles and one label of the scenario menu),
+`src/ui/modals/help.js` (the section on saving, and the menu item's name in the paragraph on undo), `README.md`
+(saving, the format, and the words "scenario file" where other sections name it), `tests/numeric/undo-random.test.mjs`
+(one line: the record of a scenario's past also grows with every save), `tests/e2e/helpers.js` (`reloadApp`, above),
+`tests/real/real-full.spec.js` (the scenario-file case clicks through the message before the Save dialog) and
+`scripts/build-edition.mjs` (its last line now reads "scenario file: ON" or "OFF").
+
+### Checked
+
+On the final code (the commit with the seven fixes), one run each, one after the other, headless:
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0 |
+| Unit tests, with the random tester's fixed 1,000 sequences and its tests of itself | 546 pass, 0 fail |
+| Click-through, from disk (`file`), which holds the 40 tests of the feature, the 14 promise tests and the test of a build without the feature | 226 passed, 20.5 min |
+| `npm run test:real` (Edge, GTX 1080, headless), a full edition built with `--no-story-file` outside the project | 12 passed, 1 skipped on purpose (the scenario-file case), 2.1 min |
+
+Earlier, on the first push (`c12bd67`, before the seven fixes), and not repeated since by the order to park:
+
+| Run | Result |
+|---|---|
+| Click-through, from the source files (`dev`) | 225 passed, 1 skipped there on purpose, 18.8 min |
+| Click-through, full edition with test maps (`full`) | 9 passed, 3.4 min |
+| `npm run test:real`, a full edition built outside the project WITH the feature | 13 passed, 3.3 min |
+| Every state of the label, the line and the dialogs photographed and measured (inside the window, every button whole and reachable, one line high) at 1536 x 730 with scaling 1.25 in both editions and at 1100 x 600 | nothing wrong |
+
+**Size:** light edition, built with the feature off, 2,973,149 bytes (limit 3,000,000). With the feature on it is
+2,977,403; before this work it was 2,941,387. If room is needed: the Help text for the build without the feature is in
+every build (about 3 KB), and the reading of fingerprints of the first version (`contentKeyV1`) is needed only for
+scenarios last saved by `a42852f` or earlier.
+
+`full-edition\SolarSystem.html` was not touched by this work.
+
