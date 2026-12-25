@@ -18,7 +18,7 @@ export function deleteQuestion(o, ctx, jd) {
       <p class="muted">You can bring it back with Undo (Ctrl+Z).</p>`;
     return el;
   }
-  const n = deps.length;
+  const n = deps.reduce((k, d) => k + (d.ids?.length ?? 1), 0); // (the ships of a fleet are one line)
   el.innerHTML = `<p>${n === 1 ? 'One other thing depends' : `${n} other things depend`} on <b>${esc(o.name)}</b>. Only ${esc(o.name)} goes; nothing else moves:</p>
     <ul class="delete-deps">${deps.map((d) => `<li><b>${esc(d.name)}</b> ${esc(d.text)}</li>`).join('')}</ul>
     <p class="muted">You can bring everything back with Undo (Ctrl+Z).</p>`;
@@ -29,7 +29,7 @@ export function deleteQuestion(o, ctx, jd) {
     if (!ul || !ul.isConnected || ul.scrollHeight <= ul.clientHeight + 4 || el.querySelector('[data-f=more]')) return;
     ul.classList.add('more');
     ul.tabIndex = 0;
-    ul.insertAdjacentHTML('afterend', `<p class="delete-more" data-f="more">The list is longer than fits here: scroll it to read all ${n}.</p>`);
+    ul.insertAdjacentHTML('afterend', `<p class="delete-more" data-f="more">The list is longer than fits here: scroll it to read all ${deps.length}.</p>`);
   });
   return el;
 }

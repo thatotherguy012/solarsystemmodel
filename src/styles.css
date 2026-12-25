@@ -57,8 +57,8 @@ kbd { border: 1px solid var(--line-2); border-bottom-width: 2px; }
 #topbar { position: absolute; top: 10px; left: var(--edge); right: var(--edge); z-index: 40; display: flex; align-items: flex-start; gap: 8px; height: 36px; pointer-events: none; }
 #topbar > * { pointer-events: auto; }
 #topbar > .spacer { pointer-events: none; }
-.topgroup { display: flex; align-items: center; gap: 1px; height: 36px; padding: 0 4px; border-radius: 10px; min-width: 0; }
-.topgroup .sep { flex: none; width: 1px; height: 16px; background: var(--hair-2); margin: 0 4px; }
+.topgroup { display: flex; align-items: center; gap: 1px; height: 35px; padding: 0 4px; border-radius: 10px; min-width: 0; }
+.topgroup .sep { flex: none; width: 1px; height: 16px; background: var(--hair-2); margin: 0 2px; }
 .topgroup.actions { flex: none; }
 #top-left { flex: 0 1 auto; }
 #top-view { flex: 0 1 auto; }
@@ -66,7 +66,7 @@ kbd { border: 1px solid var(--line-2); border-bottom-width: 2px; }
 /* ---- the sheets */
 .side-panel { position: absolute; z-index: 20; top: var(--top); display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
 .side-panel > .panel-head { flex: none; }
-#sidebar { left: var(--edge); bottom: calc(var(--clock) + 28px); width: 262px; }
+#sidebar { left: var(--edge); bottom: calc(var(--clock) + 28px); width: 258px; }
 #inspector { right: var(--edge); width: var(--insp-w); max-height: calc(100% - var(--top) - var(--clock) - 28px); }
 #app.left-collapsed #sidebar, #app:not(.has-sel) #inspector { display: none; }
 /* room for the tables: with the technical part in sight the inspector is wider */
@@ -428,7 +428,7 @@ input.short { width: 64px; }
 .simple-card .section-title { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--hair); color: var(--text); font-weight: 600; }
 .kv.simple { grid-template-columns: 92px 1fr; gap: 3px 8px; font-size: 12.5px; }
 .kv.simple dd { text-wrap: pretty; }
-#inspector-body > .notes-title { margin: 8px 14px 4px; }
+#inspector-body > .notes-title { margin: -19px 16px 10px; line-height: 17px; text-align: right; font-weight: 400; color: var(--muted); pointer-events: none; } /* (at the end of the last row of actions, where there is room: it takes no line of its own) */
 #inspector-body > .notes { display: block; margin: 0 14px; width: calc(100% - 28px); min-height: 32px; max-height: 40vh; field-sizing: content; }
 #inspector-body > .insp-actions + .notes { margin-top: 8px; } /* (while there are none, the box itself says what it is for) */
 /* the small print: one line each, opened by a click */

@@ -456,14 +456,18 @@ export function setMotions(changes, label) {
 const nameList = (names, what) => (names.length === 1 ? names[0] : `${names.length} ${what}`);
 const namesOf = (ids) => { const { byId } = store.get().ctx; return ids.map((id) => byId.get(id)?.name).filter(Boolean); };
 
-/** Make a faction, or change one ({ id, name, color, notes }). `merge`: steps with the same key that follow one another are one. */
-export function upsertFaction(f, { merge = null, relabel = false } = {}) {
+/**
+ * Make a faction, or change one ({ id, name, color, notes }). `merge`: steps with the same key that follow one another
+ * are one; a key that begins with 'faction-made:' belongs to the making (its first name is part of it).
+ */
+export function upsertFaction(f, { merge = null } = {}) {
+  const making = !!merge?.startsWith('faction-made:');
   const list = store.get().factions, old = list.find((x) => x.id === f.id);
   const next = old ? list.map((x) => (x.id === f.id ? { ...old, ...f } : x)) : [...list, { color: '#9aa6b8', notes: '', ...f }];
   const now = next.find((x) => x.id === f.id);
-  const label = !old ? `make the faction ${now.name}` : old.name !== now.name ? `rename the faction ${old.name} to ${now.name}`
+  const label = !old || making ? `make the faction ${now.name}` : old.name !== now.name ? `rename the faction ${old.name} to ${now.name}`
     : old.color !== now.color ? `change the colour of ${now.name}` : old.notes !== now.notes ? `notes of ${now.name}` : `change ${now.name}`;
-  return history.step(label, () => store.set({ factions: next }), { merge, relabel });
+  return history.step(label, () => store.set({ factions: next }), { merge, relabel: making });
 }
 
 /** Delete a faction. Its members and its events stay as they are, in no faction. */

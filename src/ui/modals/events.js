@@ -4,6 +4,36 @@ import { store, history, upsertEvent, deleteEvent, dropNewEvent, newId } from '.
 import { openModal, h } from '../modal.js';
 import { esc } from '../format.js';
 import { appendMilestonesSection } from '../milestonesSection.js';
+import { nameOf, TYPE_GLYPHS } from '../../sim/custom.js';
+import { allBodies } from '../../sim/ephemeris.js';
+import { groupsOf } from '../../sim/fleets.js';
+
+/** The faction and the place a new event begins with: those of a filter that is on, or it would not be seen. */
+export function linksOfFilter(s = store.get()) {
+  const f = s.filter;
+  return f?.id && (f.kind === 'faction' || f.kind === 'place') ? { [f.kind]: f.id } : {};
+}
+/** An event with the faction and the place chosen in the two lists ('' : none). */
+function withLinks(e, faction, place) {
+  const { faction: _f, place: _p, ...rest } = e;
+  return { ...rest, ...(faction ? { faction } : {}), ...(place ? { place } : {}) };
+}
+const WORLDS = [['planet', 'Planets'], ['moon', 'Moons'], ['dwarf', 'Dwarf planets'], ['asteroid', 'Asteroids'], ['trojan', 'Jupiter trojans'], ['neo', 'Near-Earth objects'], ['centaur', 'Centaurs'], ['comet', 'Comets'], ['star', 'Sun']];
+/** The two lists in the row of an event that is being edited: its faction (when there are any) and its place, both optional. */
+function linkFields(e) {
+  const s = store.get(), opt = (id, name, on) => `<option value="${esc(id)}" ${on ? 'selected' : ''}>${esc(name)}</option>`;
+  const mine = s.objects.filter((o) => ['base', 'station', 'habitat'].includes(o.type) || o.id === e.place);
+  return `<div class="ev-links">${s.factions.length ? `<label>Faction <select data-e="faction">${opt('', 'none', !e.faction)}${s.factions.map((f) => opt(f.id, f.name, f.id === e.faction)).join('')}</select></label>` : ''}
+    <label>Place <select data-e="place">${opt('', 'none', !e.place)}${mine.length ? `<optgroup label="Your places">${mine.map((o) => opt(o.id, `${TYPE_GLYPHS[o.type] ?? ''} ${o.name}`, o.id === e.place)).join('')}</optgroup>` : ''}${WORLDS.map(([type, label]) => `<optgroup label="${label}">${allBodies().filter((b) => b.type === type).map((b) => opt(b.id, b.name, b.id === e.place)).join('')}</optgroup>`).join('')}</select></label></div>`;
+}
+/** "Navy · Ceres" under an event's title, or ''. */
+function linkText(e) {
+  const s = store.get(), f = s.factions.find((x) => x.id === e.faction);
+  return [f && esc(f.name), e.place && esc(nameOf(e.place, s.ctx))].filter(Boolean).join(' · ');
+}
+
+/** The colour an event shows in: its faction's, else its own. */
+export const eventColor = (e, s = store.get()) => groupsOf(s).factionById.get(e.faction)?.color ?? e.color ?? '#ffcc66';
 
 const COLORS = ['#ffcc66', '#ff8a3d', '#ff6b6b', '#e8d44d', '#4fd18b', '#5aa9ff', '#b48cff', '#cfd6e0'];
 
@@ -59,7 +89,7 @@ export function openEvents(app, opts = {}) {
     if (box('title') === undefined) return { now: e, lost: false };
     const jd = box('date') === formatJd(e.jd).replace(' UTC', '') ? e.jd : parseDateToJd(box('date'));
     const lost = !Number.isFinite(jd);
-    return { now: { ...e, jd: lost ? e.jd : jd, title: box('title').trim() || 'Event', notes: box('notes'), color: box('color') }, lost };
+    return { now: withLinks({ ...e, jd: lost ? e.jd : jd, title: box('title').trim() || 'Event', notes: box('notes'), color: box('color') }, box('faction') ?? e.faction, box('place')), lost };
   }
   /**
    * He leaves an event that was just made without saving it (Esc, the ✕, Done, another row). Nothing typed: it was
@@ -70,7 +100,7 @@ export function openEvents(app, opts = {}) {
     const { now, lost } = e ? typed(e) : {};
     made = null;
     if (!e) return;
-    if (lost || ['jd', 'title', 'notes', 'color'].some((k) => now[k] !== e[k])) { note(upsertEvent(now, { making: true })); app.toast(lost ? `Event “${now.title}” saved at ${formatJd(now.jd)}: the date typed could not be read.` : `Event “${now.title}” saved`, lost ? 'info' : 'success'); } else dropNewEvent(e.id);
+    if (lost || ['jd', 'title', 'notes', 'color', 'faction', 'place'].some((k) => now[k] !== e[k])) { note(upsertEvent(now, { making: true })); app.toast(lost ? `Event “${now.title}” saved at ${formatJd(now.jd)}: the date typed could not be read.` : `Event “${now.title}” saved`, lost ? 'info' : 'success'); } else dropNewEvent(e.id);
   }
 
   function render() {
@@ -82,13 +112,13 @@ export function openEvents(app, opts = {}) {
         html += `<tr class="editing" data-id="${esc(e.id)}">
           <td><select data-e="color" aria-label="Colour">${COLORS.map((c) => `<option value="${c}" ${c === e.color ? 'selected' : ''} style="background:${c}">${c}</option>`).join('')}</select></td>
           <td><input data-e="date" class="mono" value="${esc(formatJd(e.jd).replace(' UTC', ''))}" aria-label="Date"></td>
-          <td><input data-e="title" value="${esc(e.title)}" aria-label="Title"></td>
+          <td><input data-e="title" value="${esc(e.title)}" aria-label="Title">${linkFields(e)}</td>
           <td><textarea data-e="notes" rows="2" aria-label="Notes">${esc(e.notes)}</textarea></td>
           <td class="row-btns"><button class="btn small primary" data-a="save">Save</button><button class="btn small" data-a="cancel">Cancel</button></td></tr>`;
       } else {
         html += `<tr data-id="${esc(e.id)}">
-          <td><span class="dot" style="background:${esc(e.color)}"></span></td>
-          <td class="mono nowrap">${formatJd(e.jd)}</td><td>${esc(e.title)}</td><td class="muted">${esc(e.notes)}</td>
+          <td><span class="dot" style="background:${esc(eventColor(e))}"></span></td>
+          <td class="mono nowrap">${formatJd(e.jd)}</td><td>${esc(e.title)}${linkText(e) ? `<div class="muted small">${linkText(e)}</div>` : ''}</td><td class="muted">${esc(e.notes)}</td>
           <td class="row-btns nowrap"><button class="btn small" data-a="jump">Jump</button><button class="icon-btn small" data-a="edit" title="Edit">✎</button><button class="icon-btn small" data-a="del" title="Delete">🗑</button></td></tr>`;
       }
     }
@@ -112,7 +142,8 @@ export function openEvents(app, opts = {}) {
       editing = null;
       const making = made === e.id;
       made = null;
-      note(upsertEvent({ ...e, jd, title: tr.querySelector('[data-e=title]').value.trim() || 'Event', notes: tr.querySelector('[data-e=notes]').value, color: tr.querySelector('[data-e=color]').value }, { making }));
+      const { now } = typed(e);
+      note(upsertEvent({ ...now, jd }, { making }));
       render(); // (also when nothing was changed: the row goes back to reading)
       app.toast('Event saved', 'success');
     }
@@ -124,7 +155,7 @@ export function openEvents(app, opts = {}) {
   foot.querySelector('[data-a=add]').addEventListener('click', () => {
     settleMade();
     const s = store.get();
-    const e = { id: newId(), jd: s.jd, title: `Event ${s.events.length + 1}`, notes: '', color: COLORS[s.events.length % COLORS.length] };
+    const e = { id: newId(), jd: s.jd, title: `Event ${s.events.length + 1}`, notes: '', color: COLORS[s.events.length % COLORS.length], ...linksOfFilter(s) };
     editing = e.id;
     made = e.id;
     note(upsertEvent(e, { making: true }));

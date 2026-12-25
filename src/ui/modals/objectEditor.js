@@ -10,8 +10,10 @@ import { store, newId, upsertObject, selectAndFocus } from '../../sim/store.js';
 import { getBody, equatorialPlane, getPosition } from '../../sim/ephemeris.js';
 import {
   OBJECT_TYPES, TYPE_GLYPHS, DRIVE_TYPES, DEFAULT_ACCEL_G, resolveRoute, positionOf, muOf, nameOf, nameOfStop, idExists,
-  driveOf, isWaypoint, isHold, isKeptPlace, legSpec, problemIfSaved, problemOf, motionLost, hasKeptParent, keptPlaceLost, motionSummary,
+  driveOf, isWaypoint, isHold, isKeptPlace, legSpec, problemIfSaved, problemOf, motionLost, hasKeptParent, keptPlaceLost, motionSummary, isJoined,
 } from '../../sim/custom.js';
+import { groupsNow, staysOf, FLEET_SHIPS } from '../../sim/fleets.js';
+import { newsText, changeFaction } from '../fleetUi.js';
 import { onTrajectoryUpdate } from '../../sim/trajectory.js';
 import { ballisticSummary, auditSummary, thrustSummary, stopGravity } from '../../sim/legPhysics.js';
 import { openModal, confirmModal, h } from '../modal.js';
@@ -125,7 +127,8 @@ function toDraft(o, s) {
       lostWas: m.parentWas ?? null };
   } else if (m?.kind === 'colocated') {
     const str = (v) => (Number.isFinite(v) ? String(v) : '');
-    d.colocated = { parent: m.parent, label: m.label ?? '', latStr: str(m.lat), lonStr: str(m.lon), altStr: str(m.altM), lostWas: m.parentWas ?? null };
+    // (in a fleet from the beginning: it stays so unless another place is chosen)
+    d.colocated = { joined: isJoined(m) ? m.parent : null, parent: m.parent, label: m.label ?? '', latStr: str(m.lat), lonStr: str(m.lon), altStr: str(m.altM), lostWas: m.parentWas ?? null };
   } else if (m?.kind === 'lagrange') d.lagrange = { primary: m.primary, secondary: m.secondary, point: m.point };
   else if (m?.kind === 'fixed') d.fixed = { x: String(m.x), y: String(m.y), z: String(m.z), unit: 'AU' };
   else if (m?.kind === 'route') {
@@ -137,6 +140,10 @@ function toDraft(o, s) {
         // edited into an arrival date that no longer fitted its own duration.)
         // (a kept place that cannot be worked out itself is a stop that has lost its place: it is shown as that, by
         // the name of what it was, and another place has to be chosen for it)
+        // (the stays in a fleet, the place where it left one, and the rest of a trip it was on with one, are kept as they
+        // are: they are changed with the fleet, not here)
+        const before = m.stops[i - 1];
+        if (isJoined(st) || st.left || (st.aborted ?? st).leg?.along || (before && isJoined(before) && st.arriveJd === before.departJd)) return { raw: structuredClone(st), departStr: st.departJd == null ? '' : jdStr(st.departJd) };
         const lost = keptPlaceLost(st);
         const kept = isKeptPlace(st) && !lost ? { motion: st.motion, was: st.was, keptId: st.keptId ?? null } : null;
         if (!kept && !lost && (isWaypoint(st) || isHold(st))) return { raw: structuredClone(st) };
@@ -177,7 +184,7 @@ function applyLocation(d, loc) {
 /** Where the object is, for the Simple location field: { ref } | { point } | { note }. */
 function locationOf(d, ctx) {
   if (d.kind === 'orbit') return { ref: d.orbit.parent };
-  if (d.kind === 'colocated') return { ref: d.colocated.parent };
+  if (d.kind === 'colocated') return { ref: d.colocated.parent, ...(d.colocated.joined && d.colocated.joined === d.colocated.parent ? { note: `${d.type === 'fleet' ? 'With' : 'In'} ${nameOf(d.colocated.parent, ctx)}, from the beginning.` } : {}) };
   if (d.kind === 'fixed') return { point: true, note: `Point in space (${[d.fixed.x, d.fixed.y, d.fixed.z].map((v) => (+v).toFixed(3)).join(', ')}) ${d.fixed.unit}` };
   if (d.kind === 'lagrange') return { note: `Lagrange point ${d.lagrange.point} of ${nameOf(d.lagrange.primary)}–${nameOf(d.lagrange.secondary)} (change it under Advanced)` };
   return { note: `${tripWords(d, ctx)} (edit it under Advanced, or use the command bar)` };
@@ -185,7 +192,7 @@ function locationOf(d, ctx) {
 
 /** "On a trip: Earth → where Gateway Station was → Mars." (the draft's stops, in words) */
 function tripWords(d, ctx) {
-  const names = d.route.stops.map((st) => (st.raw ? nameOfStop(st.raw, ctx) : st.kept ? `where ${st.kept.was} was` : st.ref === FIXED_REF ? 'a point in space' : st.ref == null || (!getBody(st.ref) && !ctx.byId.has(st.ref)) ? 'something no longer in the story' : nameOf(st.ref, ctx)));
+  const names = d.route.stops.filter((st, i) => !(st.raw?.left && d.route.stops[i + 1])).map((st) => (isJoined(st.raw) ? `with ${nameOf(st.raw.ref, ctx)}` : st.raw ? nameOfStop(st.raw, ctx) : st.kept ? `where ${st.kept.was} was` : st.ref === FIXED_REF ? 'a point in space' : st.ref == null || (!getBody(st.ref) && !ctx.byId.has(st.ref)) ? 'something no longer in the story' : nameOf(st.ref, ctx)));
   return `On a trip: ${names.join(' → ')}.`;
 }
 
@@ -230,7 +237,8 @@ export function openObjectEditor(app, id = null, prefill = null) {
     <div class="form-grid">
       <label>Name<input data-k="name" maxlength="80" placeholder="e.g. ISV Kestrel"></label>
       <label>Type<select data-k="type">${OBJECT_TYPES.map((t) => `<option value="${t}">${TYPE_GLYPHS[t]} ${t[0].toUpperCase() + t.slice(1)}</option>`).join('')}</select></label>
-      <div class="field"><span class="field-label">Colour</span><div class="swatches">${PALETTE.map((c) => `<button type="button" class="swatch" data-color="${c}" style="background:${c}" title="Colour ${c}" aria-label="Colour ${c}"></button>`).join('')}<input type="color" data-k="color" title="Pick any colour" aria-label="Custom colour"></div></div>
+      <div class="field"><span class="field-label">Colour</span><div class="swatches">${PALETTE.map((c) => `<button type="button" class="swatch" data-color="${c}" style="background:${c}" title="Colour ${c}" aria-label="Colour ${c}"></button>`).join('')}<input type="color" data-k="color" title="Pick any colour" aria-label="Custom colour"></div><div class="muted small" data-f="colornote" hidden></div></div>
+      ${s.factions.length ? `<label data-f="factionfield">Faction<select data-f="faction"><option value="">In no faction</option>${s.factions.map((f) => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}</select></label>` : ''}
       <div class="field" data-f="driveField"><span class="field-label">Drive</span><div class="inline">
         <select data-k="driveKind" aria-label="Drive kind"><option value="torch">Torch (constant thrust)</option><option value="coast">Coast (ballistic burns)</option><option value="none">None</option></select>
         <span data-f="accelWrap" class="inline"><input data-k="driveAccel" class="mono short" inputmode="decimal" aria-label="Acceleration in g" title="Torch acceleration in g (9.81 m/s²)"> g</span></div></div>
@@ -290,6 +298,21 @@ export function openObjectEditor(app, id = null, prefill = null) {
     if (inp.type === 'checkbox' || inp.tagName === 'SELECT') inp.addEventListener('change', () => { d[k] = inp.type === 'checkbox' ? inp.checked : inp.value; renderDrive(); validate(); });
   }
   renderDrive();
+  // ---- faction: its colour goes before the object's own, which is kept
+  const fac = q('[data-f=faction]'), groups = groupsNow(s), fleetId = existing ? groups.fleetOf(existing.id) : null, inFleet = !!fleetId && existing.type !== 'fleet';
+  if (d.faction === undefined) d.faction = existing ? groups.factionOf(existing.id) : s.filter?.kind === 'faction' ? s.filter.id : null;
+  const renderFaction = () => {
+    const f = s.factions.find((x) => x.id === d.faction), note = q('[data-f=colornote]');
+    note.hidden = !f;
+    if (f) note.textContent = `In ${f.name} it is drawn in the faction's colour. Its own, chosen here, comes back when it leaves.`;
+  };
+  if (fac) {
+    fac.value = d.faction ?? '';
+    fac.disabled = inFleet;
+    if (inFleet) fac.title = `A ship in a fleet has the fleet's faction. Detach it from ${nameOf(fleetId, s.ctx)} to give it another.`;
+    fac.addEventListener('change', () => { d.faction = fac.value || null; renderFaction(); });
+  }
+  renderFaction();
   const markSwatch = () => { for (const sw of body.querySelectorAll('.swatch')) sw.classList.toggle('on', sw.dataset.color.toLowerCase() === d.color.toLowerCase()); };
   body.querySelector('.swatches').addEventListener('click', (ev) => {
     const sw = ev.target.closest('.swatch');
@@ -603,6 +626,16 @@ export function openObjectEditor(app, id = null, prefill = null) {
           </td>`;
         if (st.raw) {
           const w = st.raw;
+          // a stay in a fleet, the place where it left one, the rest of the fleet's trip: kept as they are
+          const fleetRow = isJoined(w) || w.left || (w.aborted ?? w).leg?.along || (i > 0 && isJoined(r.stops[i - 1].raw) && w.arriveJd === r.stops[i - 1].raw.departJd);
+          if (fleetRow) {
+            const name = isJoined(w) ? `${d.type === 'fleet' ? 'With' : 'In'} ${nameOf(w.ref, store.get().ctx)}` : nameOfStop(w.aborted ?? w, store.get().ctx), open = !isJoined(w) && !last && w.arriveJd !== w.departJd;
+            const tr = h(`<tr class="raw-stop"><td class="muted">${i + 1}</td><td>${esc(name)}<div class="muted small">${isJoined(w) ? 'changed with Detach on its card' : w.left ? 'where it left the fleet' : 'the trip it was on with the fleet'}</div></td>
+              <td class="mono small">${w.arriveJd != null ? jdStr(w.arriveJd) : '—'}</td><td class="mono small">${open ? `<input data-s="departStr" class="mono" value="${esc(st.departStr ?? '')}" placeholder="+N days">` : w.departJd != null ? jdStr(w.departJd) : '—'}</td><td></td></tr>`);
+            tr.querySelector('[data-s=departStr]')?.addEventListener('input', (ev) => { st.departStr = ev.target.value; validate(); });
+            tbody.appendChild(tr);
+            return;
+          }
           const what = w.was ? `Where ${esc(w.was)} was` : isHold(w) ? esc(nameOfStop(w, store.get().ctx)) : `Course change${w.aborted ? ` <span class="muted">(was bound for ${esc(nameOfStop(w.aborted, store.get().ctx))})</span>` : ''}${w.leg?.profile === 'drift' ? ' <span class="muted">(after drifting)</span>' : ''}`;
           const speed = isWaypoint(w) ? ` · ${fmtSpeedKmS(auDayToKmS(Math.hypot(+w.vx || 0, +w.vy || 0, +w.vz || 0)))}` : '';
           const tr = h(`<tr class="raw-stop"><td class="muted">${i + 1}</td><td>${what}<div class="muted small">${w.was ? `kept when ${esc(w.was)} was deleted` : 'recorded by a command'}${speed}</div></td>
@@ -663,7 +696,8 @@ export function openObjectEditor(app, id = null, prefill = null) {
     renderStops();
     wrap.querySelector('[data-f=addstop]').addEventListener('click', () => {
       const lastStop = r.stops[r.stops.length - 1];
-      if (lastStop && !lastStop.raw && !lastStop.departStr) lastStop.departStr = '+7';
+      if (isJoined(lastStop?.raw)) { app.toast(`It is ${d.type === 'fleet' ? 'with' : 'in'} ${nameOf(lastStop.raw.ref, store.get().ctx)}. Send it somewhere with Go to (G), or detach it, and it goes its own way from then on.`, 'info', 6000); return; }
+      if (lastStop && (!lastStop.raw || lastStop.departStr !== undefined) && !lastStop.departStr) lastStop.departStr = '+7';
       r.stops.push({ ref: 'earth', x: '', y: '', z: '', arriveStr: '', departStr: '', parkAltStr: '', flyby: false, leg: '' });
       renderStops();
       validate();
@@ -707,7 +741,7 @@ export function openObjectEditor(app, id = null, prefill = null) {
     } else if (d.kind === 'colocated') {
       if (!d.colocated.parent || !idExists(d.colocated.parent, ctx)) errors.push(gone(d.colocated.parent) || d.colocated.lostWas != null ? `Choose where it is: it was at ${goneText(d.colocated.lostWas)}.` : 'Choose a parent.');
       if (d.colocated.parent === d.id) errors.push('An object cannot be co-located with itself.');
-      motion = { kind: 'colocated', parent: d.colocated.parent, label: d.colocated.label };
+      motion = d.colocated.joined && d.colocated.joined === d.colocated.parent ? { kind: 'colocated', parent: d.colocated.parent, joined: true } : { kind: 'colocated', parent: d.colocated.parent, label: d.colocated.label };
       // The optional place on a world with solid ground (brief 2.1). When none is given the fields are left out
       // altogether, so a base without a place is saved exactly as it always was.
       if (hasSolidSurface(d.colocated.parent)) {
@@ -747,7 +781,7 @@ export function openObjectEditor(app, id = null, prefill = null) {
       const draft = {
         profile: r.profile, accelG: needsAccel && accelG > 0 ? accelG : r.profile === 'thrust' ? driveAccel : null,
         stops: r.stops.map((st, i) => {
-          if (st.raw) return { raw: st.raw };
+          if (st.raw) return { raw: st.raw, departStr: st.departStr };
           const choice = LEG_CHOICES[st.leg ?? '']?.[1] ?? null;
           const legDef = choice ? { ...choice } : null;
           if (legDef && (legDef.profile === 'thrust' || legDef.profile === 'brachistochrone') && String(st.legAccel ?? '').trim() !== '') {
@@ -788,6 +822,12 @@ export function openObjectEditor(app, id = null, prefill = null) {
     if (until !== null && !Number.isFinite(until)) errors.push('“Exists until” is not a valid date.');
     if (Number.isFinite(from) && Number.isFinite(until) && until <= from) errors.push('“Exists until” must be after “exists from”.');
     if (!d.name.trim()) errors.push('Name is required.');
+    // (a fleet that holds ships stays a fleet, and a ship in a fleet stays something that flies)
+    if (existing && d.type !== existing.type) {
+      const held = store.get().objects.filter((o) => staysOf(o).some((b) => b.fleet === existing.id)).length;
+      if (existing.type === 'fleet' && held) errors.push(`${existing.name} is or was a fleet with ${held === 1 ? 'a ship' : `${held} ships`} in it, so it stays a fleet.`);
+      else if (staysOf(existing).length && !(FLEET_SHIPS.has(existing.type) && FLEET_SHIPS.has(d.type))) errors.push(`${existing.name} is or was in a fleet, so it stays ${existing.type === 'fleet' ? 'a fleet' : 'a ship or a probe'}.`);
+    }
     if (DRIVE_TYPES.has(d.type) && d.driveKind === 'torch' && !(num(d.driveAccel, NaN) > 0)) errors.push('Drive acceleration must be a positive number of g.');
     // Saved like this, could it be worked out? Not if it is placed at, or travels to, something that is set aside,
     // or if it would close a circle (its trip ends at a ship whose own trip ends at it). Refused here, with the reason.
@@ -919,15 +959,20 @@ export function openObjectEditor(app, id = null, prefill = null) {
       if (!yes) return;
     }
     const obj = {
+      ...(existing ? store.get().ctx.byId.get(existing.id) ?? existing : {}), // (what this form does not show is kept: its faction, and fields of a later version)
       id: d.id, name: d.name.trim(), type: d.type, color: d.color, notes: d.notes,
       tags: d.tagsStr.split(',').map((t) => t.trim()).filter(Boolean),
       existsFromJd: Number.isFinite(r.from) ? r.from : null, existsUntilJd: Number.isFinite(r.until) ? r.until : null,
       showPath: !!d.showPath, motion: r.motion,
     };
+    delete obj.drive;
+    if (d.isNew && d.faction) obj.faction = d.faction;
     if (DRIVE_TYPES.has(d.type)) obj.drive = d.driveKind === 'torch' ? { kind: 'torch', accelG: num(d.driveAccel, DEFAULT_ACCEL_G) } : { kind: d.driveKind };
     upsertObject(obj);
+    const news = newsText();
     modal.close();
-    app.toast(`${d.isNew ? 'Created' : 'Saved'} ${obj.name}`, 'success');
+    app.toast(`${d.isNew ? 'Created' : 'Saved'} ${obj.name}${news ? `. ${news}` : ''}`, 'success', news ? 9000 : 3200);
+    if (existing && fac && !inFleet && d.faction !== groupsNow(store.get()).factionOf(obj.id)) await changeFaction(app, [obj.id], d.faction); // (since when? is asked there)
     if (d.isNew) selectAndFocus(obj.id);
   });
   foot.querySelector('[data-a=delete]')?.addEventListener('click', async () => {

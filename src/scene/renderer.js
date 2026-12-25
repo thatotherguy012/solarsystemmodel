@@ -13,7 +13,9 @@ import { surfacePoint } from '../sim/observer.js';
 import { createBodies, largestMoonOrbitAu } from './bodies.js';
 import { createScenic } from './scenic/index.js';
 import { QUALITY, pickQuality, createQualityGovernor } from './scenic/quality.js';
-import { createCustomObjects } from './customObjects.js';
+import { createCustomObjects, readPileId } from './customObjects.js';
+import { groupsOf } from '../sim/fleets.js';
+import { filterOf } from '../sim/filter.js';
 import { createGrid } from './grid.js';
 import { createStarfield } from './starfield.js';
 import { createMeasure } from './measure.js';
@@ -22,6 +24,12 @@ import { createPreview } from './preview.js';
 import { ringTexture, easeOut } from './util.js';
 
 const FOV = 50;
+/** With more of the user's objects than this, one that is not selected shows only the trip it is on now. */
+const MANY = 14;
+/** The name under the pointer; in the name of fleets that travel together, the part that stands for one of them. */
+const labelUnder = (ev) => ev.target.closest?.('.label [data-id], .label[data-id]') ?? null;
+/** What a folded line ("Navy ×32") stands beside, for whatever needs one object or world. */
+const oneOf = (id) => readPileId(id)?.at ?? id;
 const TRANSITION_S = 0.6;
 const PICK_PX = 14;
 const DRAG_PX = 5;
@@ -297,7 +305,7 @@ export function createRenderer(container, opts) {
       if (changed.includes('focusQuiet')) quietFocus(s);
       else moveCamera({ id: s.focus, distance: focusDistanceFor(s.focus, s.jd, s.ctx, 0, s.look), dir: arrivalDir(s.focus, s) });
     }
-    if (changed.includes('objects') || changed.includes('ctx')) custom.sync(s.objects, s.ctx);
+    if (changed.includes('objects') || changed.includes('ctx')) custom.sync(s.objects, s.ctx); // (colours, and who is drawn, follow with the next frame)
     if (changed.includes('command')) setCursor();
   });
 
@@ -390,7 +398,7 @@ export function createRenderer(container, opts) {
   container.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0) return;
     // Remember a label under the pointer now: OrbitControls captures the pointer, so pointerup targets the container.
-    down = { x: ev.clientX, y: ev.clientY, labelId: ev.target.closest?.('.label[data-id]')?.dataset.id ?? null };
+    down = { x: ev.clientX, y: ev.clientY, labelId: labelUnder(ev)?.dataset.id ?? null };
   });
   container.addEventListener('pointerup', (ev) => {
     if (!down || ev.button !== 0) return;
@@ -403,7 +411,7 @@ export function createRenderer(container, opts) {
       if (hit) finishGlobePick({ lat: hit.lat, lon: hit.lon });
       return;
     }
-    let id = labelId ?? ev.target.closest?.('.label[data-id]')?.dataset.id ?? null;
+    let id = labelId ?? labelUnder(ev)?.dataset.id ?? null;
     if (!id) {
       const [x, y] = localXY(ev);
       id = pickAt(x, y);
@@ -412,9 +420,9 @@ export function createRenderer(container, opts) {
     else opts.onEmptyClick?.(ev);
   });
   container.addEventListener('dblclick', (ev) => {
-    const labelId = ev.target.closest?.('.label[data-id]')?.dataset.id ?? null;
+    const labelId = labelUnder(ev)?.dataset.id ?? null;
     const [x, y] = localXY(ev);
-    const id = labelId ?? pickAt(x, y);
+    const id = oneOf(labelId ?? pickAt(x, y));
     if (!id || targeting() || globePick) return;
     if (there.active) { const s = store.get(); there.lookAtBody(id, s.jd, s.ctx); return; }
     if (id === displayedFocus) moveCamera({ recentre: true });
@@ -424,7 +432,7 @@ export function createRenderer(container, opts) {
   container.addEventListener('pointermove', (ev) => {
     if (ev.buttons) { if (tip.hidden === false && !targeting()) showTip(null); return; }
     lastMove = ev;
-    const labelEl = ev.target.closest?.('.label[data-id]');
+    const labelEl = labelUnder(ev);
     const [x, y] = localXY(ev);
     if (globePick) {
       const hit = globeHit(ev.clientX, ev.clientY);
@@ -742,7 +750,8 @@ export function createRenderer(container, opts) {
     const eff = effectiveToggles(s);
     let hidden = hiddenSetOf(s);
     // the thing the view is from is not drawn in its own sky; a saved picture carries none of the user's markers
-    if (obs && s.beThere?.spec.kind === 'object') hidden = new Set(hidden).add(s.beThere.spec.id);
+    const groups = groupsOf(s).at(jd);
+    if (obs && s.beThere?.spec.kind === 'object') hidden = new Set(hidden).add(s.beThere.spec.id).add(groups.carrierOf(s.beThere.spec.id));
     if (picture) hidden = new Set([...hidden, ...s.objects.map((o) => o.id)]);
     // a place cannot be clicked on a world that is not drawn: while one is asked for, that world (and the planet of a
     // moon, which hides its moons with it) is shown whatever its eye icon says
@@ -765,12 +774,14 @@ export function createRenderer(container, opts) {
       // (no measuring line across the sky of a place: it comes back on leaving)
       selection: s.selection, focus: displayedFocus, measure: obs ? null : s.measure, items: [], screen: new Map(), project,
       hidden, playing: s.playing, rate: s.rate,
+      /** who is in which fleet and faction on this date, the factions, the filter, and whether there is so much that lines are kept to the trips of the moment */
+      groups, factions: s.factions, filter: picture ? null : filterOf(s), many: s.objects.length > MANY,
     };
     // the worlds the user's own objects are at, for the Scenic look (bodies.js keeps them in view)
     if (s.look === 'scenic' && eff.custom) {
       fc.hostIds = new Set();
       for (const o of s.objects) {
-        if (hidden.has(o.id) || !existsAt(o, jd)) continue;
+        if (hidden.has(o.id) || groups.fleetOf(o.id) || !existsAt(o, jd) || (fc.filter && !fc.filter.object(o.id))) continue;
         const m = o.motion || {};
         const ref = m.kind === 'colocated' || m.kind === 'orbit' ? m.parent : m.kind === 'lagrange' ? m.secondary : m.kind === 'route' ? routeAnchor(o, jd, ctx) : null;
         if (ref && hasBody(ref)) fc.hostIds.add(ref);
@@ -835,9 +846,9 @@ export function createRenderer(container, opts) {
       r.visible = !!(it && it.visible && !it.behind);
       if (r.visible) { r.position.set(it.rel[0], it.rel[1], it.rel[2]); r.scale.setScalar(20 / pxPerRad); }
     });
-    const selKey = selectedIds(s).join(',');
+    const selKey = `${selectedIds(s).join(',')}|${groups.epoch}`;
     if (selectedLabelId !== selKey) {
-      const set = new Set(selectedIds(s));
+      const set = new Set(selectedIds(s).map(groups.carrierOf));
       for (const it of fc.items) if (it.labelEl) it.labelEl.classList.toggle('selected', set.has(it.id));
       selectedLabelId = selKey;
     }
@@ -952,6 +963,8 @@ export function createRenderer(container, opts) {
     perf: () => ({ rendered: perf.rendered, skipped: perf.skipped, frameMs: governor.frameMs, gpu: gpuName, quality: appliedQuality.split('|')[1], autoPick: pickQuality(gpuName) }),
     get controls() { return controls; },
     get items() { return lastItems; },
+    /** What the folded lines at a world stand for ([{ faction, ids }]), or null: see customObjects.js. */
+    pileAt: (world) => custom.rowsAt(world),
     existsAt,
     _debug: { custom, bodies, scene, belt, controls },
     hasBody,

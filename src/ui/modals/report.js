@@ -5,6 +5,7 @@ import { store } from '../../sim/store.js';
 import { getBody, allBodies } from '../../sim/ephemeris.js';
 import { TYPE_GLYPHS } from '../../sim/custom.js';
 import { buildReport, defaultSelection, sortBodies } from '../../sim/report.js';
+import { groupsNow } from '../../sim/fleets.js';
 import { openModal, h } from '../modal.js';
 import { refPicker } from '../components.js';
 import { esc } from '../format.js';
@@ -116,8 +117,9 @@ export function openReport(app) {
     const s = store.get();
     const el = f('objects');
     if (!s.objects.length) { el.innerHTML = '<span class="muted small">No custom objects in this scenario.</span>'; return; }
+    const g = groupsNow(s);
     el.innerHTML = s.objects.map((o) => `<label class="check" title="${esc(o.name)}"><input type="checkbox" data-obj="${esc(o.id)}" ${selObjects.has(o.id) ? 'checked' : ''}>
-      <span class="glyph" style="color:${esc(o.color)}">${TYPE_GLYPHS[o.type] ?? '●'}</span><span class="rp-name">${esc(o.name)}</span></label>`).join('');
+      <span class="glyph" style="color:${esc(g.colorOf(o.id))}">${TYPE_GLYPHS[o.type] ?? '●'}</span><span class="rp-name">${esc(o.name)}</span></label>`).join('');
   }
   function renderBodies() {
     f('bodies').innerHTML = offered.map((id) => {

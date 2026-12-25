@@ -1760,6 +1760,14 @@ export function resolveRoute(draft, ctx, parseDateToJd) {
       // course-change waypoint or start hold, recorded by a command: kept as is
       const stop = structuredClone(d.raw);
       if (isHold(stop) && i > 0 && !stop.was && !stop.left) errors.push(`${label}: the start position can only be the first stop.`);
+      // (the place where a ship left its fleet, or the end of the trip it finished: it may leave from there at a date typed)
+      if (stop.departJd == null && i < n - 1 && !isJoined(stop) && d.departStr !== undefined) {
+        const p = parseStopTime(d.departStr, stop.arriveJd, parseDateToJd);
+        if (p.error) errors.push(`${label} departure: ${p.error}.`);
+        else if (p.blank) errors.push(`${label}: departure time required.`);
+        else if (!(p.jd >= stop.arriveJd)) errors.push(`${label}: departure must not be before arrival.`);
+        else stop.departJd = p.jd;
+      }
       const t = stop.arriveJd ?? stop.departJd;
       if (t != null && prevTime != null && !(t >= prevTime)) errors.push(`${label}: this course change (${nameOfStop(stop, ctx)}) happens before the previous time; remove it or fix the earlier times.`);
       prevTime = stop.departJd ?? stop.arriveJd ?? prevTime;
@@ -1848,7 +1856,7 @@ export function resolveRoute(draft, ctx, parseDateToJd) {
   if (!errors.length && n >= 2) {
     const tmp = { id: `__draft_${Math.random()}`, motion: { kind: 'route', profile: draft.profile, accelG: draft.accelG ?? undefined, stops } };
     for (let i = 0; i < n - 1; i++) {
-      if (stops[i].departJd == null || stops[i + 1].arriveJd == null) continue;
+      if (stops[i].departJd == null || stops[i + 1].arriveJd == null || stops[i + 1].arriveJd === stops[i].departJd) continue;
       const leg = legData(tmp, i, ctx, 0);
       legs.push(leg);
       const spec = legSpec(tmp.motion, i);

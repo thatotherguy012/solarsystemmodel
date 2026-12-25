@@ -4,8 +4,10 @@
 //
 // Also here, because they need nothing but trips and events: the lanes of the opened timeline as a tree of groups that
 // can fold, what is under way and what comes next, and the moments that "previous" and "next" step through.
-import { isWaypoint, isFlybyStop, legSpec, isSetAside } from './custom.js';
+import { isWaypoint, isFlybyStop, legSpec, legData, isSetAside, stopFrameBodyOf } from './custom.js';
 import { stopName } from './milestones.js';
+import { isFleet, staysOf } from './fleets.js';
+import { planetOf } from './filter.js';
 
 /** The marks a trip can carry. Impacts show at every level of the timeline; the others only on an opened lane. */
 export const MARK_KINDS = ['flip', 'flyby', 'approach', 'course', 'engines', 'impact'];
@@ -21,6 +23,8 @@ const SAME = 1 / 1440;
  * @property {number} b        end (JD); Infinity for a ship that drifts on for good
  * @property {string} from     where it leaves from ('' when it starts in open space)
  * @property {string} to       where it is bound for ('' when nowhere)
+ * @property {string|null} fromId, toId  the planet or small world of each, or null
+ * @property {string} [shared] an attached fleet's: the fleet whose trip it is (it is in that fleet's list too)
  * @property {boolean} cut     the engines were cut before it got there
  * @property {number[]} legs   the legs of the route it is made of
  * @property {import('./milestones.js').Milestone[]} marks flips, flybys, close approaches, course changes, impacts
@@ -41,7 +45,25 @@ export function computeTrips(objects, ctx, milestones) {
     if (o.motion?.kind !== 'route' || !Array.isArray(o.motion.stops) || o.motion.stops.length < 2 || isSetAside(o.id, ctx)) continue;
     out.push(...tripsOf(o, ctx, byObj.get(o.id) ?? []));
   }
-  return out;
+  // A fleet attached to another makes that one's trips for as long as it is with it. (A ship in a fleet has no trips of
+  // its own for that time: they are the fleet's.)
+  const attached = objects.filter((o) => isFleet(o) && staysOf(o).length);
+  if (!attached.length) return out;
+  const own = new Map(), all = new Map(), byId = new Map(objects.map((o) => [o.id, o]));
+  for (const t of out) { if (!own.has(t.objId)) own.set(t.objId, []); own.get(t.objId).push(t); }
+  const allOf = (id, depth = 0) => {
+    if (all.has(id) || depth > 30) return all.get(id) ?? [];
+    all.set(id, []);
+    const list = [...(own.get(id) ?? [])];
+    for (const b of staysOf(byId.get(id))) for (const t of allOf(b.fleet, depth + 1)) {
+      const a = Math.max(t.a, b.from), e = Math.min(t.b, b.until);
+      if (e > a) list.push({ ...t, id: `${id}~${t.id}`, objId: id, a, b: e, cut: t.cut || e < t.b, marks: t.marks.filter((m) => m.jd >= a && m.jd <= e), shared: t.shared ?? t.objId });
+    }
+    all.set(id, list.sort((x, y) => x.a - y.a));
+    return list;
+  };
+  const extra = attached.flatMap((o) => allOf(o.id).filter((t) => t.shared));
+  return [...out, ...extra];
 }
 
 const named = (stop, ctx) => (stop && !(isWaypoint(stop) && !stop.was) ? stopName(stop, ctx) : '');
@@ -50,6 +72,9 @@ function tripsOf(o, ctx, ms) {
   const m = o.motion, stops = m.stops, n = stops.length;
   const out = [];
   let cur = null;
+  // (the rest of the trip its fleet was on: from where the fleet had set out)
+  const startOf = (i) => { const B = stops[i + 1]; return (B.aborted ?? B).leg?.along ? legData(o, i, ctx).fromStop ?? stops[i] : stops[i]; };
+  const worldOf = (s) => planetOf(stopFrameBodyOf(s, ctx));
   const at = (i, kinds) => ms.find((x) => x.leg === i && kinds.includes(x.kind));
   const push = (t) => { out.push(t); return t; };
   for (let i = 0; i < n - 1; i++) {
@@ -60,22 +85,23 @@ function tripsOf(o, ctx, ms) {
     // (the time spent with a ship that was deleted since: a stay, not a trip)
     if (A.was && B.was && isWaypoint(A) && isWaypoint(B) && profile === 'linear') { cur = null; continue; }
     if (profile === 'drift') {
-      push({ id: `${o.id}:${i}`, objId: o.id, kind: 'drift', a: A.departJd, b: end, from: '', to: '', cut: false, legs: [i], marks: [] });
+      push({ id: `${o.id}:${i}`, objId: o.id, kind: 'drift', a: A.departJd, b: end, from: '', to: '', fromId: null, toId: null, cut: false, legs: [i], marks: [] });
       cur = null;
       continue;
     }
     const goesOn = cur && (isFlybyStop(stops, i) || (isWaypoint(A) && !A.was));
-    if (!goesOn) cur = push({ id: `${o.id}:${i}`, objId: o.id, kind: 'trip', a: A.departJd, b: end, from: named(A, ctx), to: '', cut: false, legs: [], marks: [] });
+    if (!goesOn) { const S = startOf(i); cur = push({ id: `${o.id}:${i}`, objId: o.id, kind: 'trip', a: A.departJd, b: end, from: named(S, ctx), to: '', fromId: worldOf(S), toId: null, cut: false, legs: [], marks: [] }); }
     cur.legs.push(i);
     cur.b = Math.max(cur.a, end);
     cur.to = named(B.aborted ?? B, ctx);
+    cur.toId = worldOf(B.aborted ?? B);
     // the engines are cut here, for a while or for good: the trip ends without an arrival
     if (isWaypoint(B) && !B.was && (i + 1 === n - 1 || legSpec(m, i + 1).profile === 'drift')) { cur.cut = !!B.aborted; cur = null; }
   }
   const last = stops[n - 1], end = out[out.length - 1];
   if (end && end.legs.includes(n - 2)) {
     const flewOn = (isWaypoint(last) && !last.was && (last.vx || last.vy || last.vz)) || (last.ref && legSpec(m, n - 2).mode === 'intercept');
-    if (flewOn) push({ id: `${o.id}:${n - 1}`, objId: o.id, kind: 'drift', a: end.b, b: Infinity, from: '', to: '', cut: false, legs: [n - 1], marks: [] });
+    if (flewOn) push({ id: `${o.id}:${n - 1}`, objId: o.id, kind: 'drift', a: end.b, b: Infinity, from: '', to: '', fromId: null, toId: null, cut: false, legs: [n - 1], marks: [] });
   }
   for (const x of ms) {
     if (!MARK_KINDS.includes(x.kind)) continue;
@@ -117,7 +143,8 @@ export function laneTree(objects, trips, grouping = null) {
     groups: (g.groups ?? []).map(build).filter((x) => x.lanes.length || x.groups.length),
     lanes: (g.ids ?? []).map(lane).filter(Boolean),
   });
-  const out = grouping ? grouping(objects).map(build).filter((g) => g.lanes.length || g.groups.length) : [];
+  const groups = grouping?.(objects) ?? null;
+  const out = groups ? groups.map(build).filter((g) => g.lanes.length || g.groups.length) : [];
   const rest = objects.map((o) => lane(o.id)).filter(Boolean);
   if (rest.length) out.push({ id: '', name: '', color: null, groups: [], lanes: rest });
   return out;
@@ -177,12 +204,13 @@ export function tripDensity(trips) {
  */
 export function nextUp(trips, events, jd) {
   const real = trips.filter((t) => t.kind === 'trip');
+  const own = (t) => !t.shared; // (said once: of the fleet that sets the course)
   const underWay = real.filter((t) => t.a <= jd && t.b > jd);
   const first = (list, key) => list.reduce((best, t) => (!best || t[key] < best[key] ? t : best), null);
   return {
     underWay,
-    arrival: first(underWay.filter((t) => t.to && !t.cut), 'b'),
-    departure: first(real.filter((t) => t.a > jd), 'a'),
+    arrival: first(underWay.filter((t) => t.to && !t.cut && own(t)), 'b'),
+    departure: first(real.filter((t) => t.a > jd && own(t)), 'a'),
     event: events.filter((e) => e.jd > jd + SAME).reduce((best, e) => (!best || e.jd < best.jd ? e : best), null),
   };
 }

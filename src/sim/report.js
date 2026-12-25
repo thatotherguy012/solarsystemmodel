@@ -6,8 +6,9 @@ import { vlen, vsub } from '../astro/vec3.js';
 import { formatJd } from '../astro/time.js';
 import { getBody, allBodies, hasBody } from './ephemeris.js';
 import {
-  positionOf, velocityOf, existsAt, nameOf, routePhase, legData, stopFrameBody, orbitMotionElements, terminalDrift, legSpec, isSetAside, parentName, atPlace, atKeptPlace,
+  positionOf, velocityOf, existsAt, nameOf, routePhase, legData, stopFrameBody, orbitMotionElements, terminalDrift, legSpec, isSetAside, parentName, atPlace, atKeptPlace, isJoined,
 } from './custom.js';
+import { buildGroups, stayAt, isFleet } from './fleets.js';
 import { computeMilestones, stopName, legFlipJd } from './milestones.js';
 import { thrustSummary } from './legPhysics.js';
 import { formatAge } from './lightlag.js';
@@ -126,6 +127,12 @@ export function objectStatus(obj, jd, ctx, speedUnit = 'kms') {
     return `No longer exists (since ${dateTime(obj.existsUntilJd)})`;
   }
   const m = obj.motion || {};
+  // in a fleet, or travelling with one: which, and what that one is doing
+  const stay = stayAt(obj, jd), fleet = stay && ctx.byId.get(stay.fleet);
+  if (fleet) {
+    const until = Number.isFinite(stay.until) ? ` until ${dateTime(stay.until)}` : '', st = objectStatus(fleet, jd, ctx, speedUnit);
+    return `${isFleet(obj) ? 'Travelling with' : 'In'} ${fleet.name}${until}: ${st[0].toLowerCase()}${st.slice(1)}`;
+  }
   switch (m.kind) {
     case 'orbit': {
       let extra = '';
@@ -168,6 +175,7 @@ function routeStatus(obj, jd, ctx, speedUnit) {
     const here = placeName(stops[i], ctx);
     const next = stops[i + 1];
     if (next && stops[i].departJd != null && next.arriveJd != null) {
+      if (isJoined(next) && next.arriveJd === stops[i].departJd) return `Parked ${atPlace(here)}; ${isFleet(obj) ? 'attached to' : 'joins'} ${placeName(next, ctx)} ${dateTime(next.arriveJd)} (${relative(next.arriveJd - jd)})`;
       const verb = ph.kind === 'before' ? 'Awaiting departure' : 'Parked';
       return `${verb} ${atPlace(here)}; departs for ${placeName(next, ctx)} ${dateTime(stops[i].departJd)} (${relative(stops[i].departJd - jd)})`;
     }
@@ -262,7 +270,12 @@ export function buildReport(state, opts) {
   const distUnit = opts.distUnit || 'mkm';
   const speedUnit = opts.speedUnit || 'kms';
   const windowDays = Number.isFinite(opts.windowDays) && opts.windowDays > 0 ? opts.windowDays : 30;
-  const objects = opts.objectIds.map((id) => ctx.byId.get(id)).filter(Boolean);
+  const chosen = opts.objectIds.map((id) => ctx.byId.get(id)).filter(Boolean);
+  // A fleet stands for its ships: they are named under it, once, and not measured one by one (they are where it is). So
+  // a report of a war of 150 ships has an entry for each fleet and each single ship, and its table of distances is an eighth as long.
+  const factions = state.factions ?? [], groups = buildGroups(state.objects, factions).at(jd), picked = new Set(chosen.map((o) => o.id));
+  const under = (o) => { const f = groups.fleetOf(o.id); return !!f && !isFleet(o) && picked.has(f) && existsAt(o, jd) && !isSetAside(o.id, ctx); };
+  const objects = chosen.filter((o) => !under(o));
   const bodies = sortBodies(opts.bodyIds);
   const L = [];
   const earth = positionOf('earth', jd, ctx);
@@ -275,11 +288,13 @@ export function buildReport(state, opts) {
   L.push(`Speeds: heliocentric.`);
   L.push('');
 
-  // ---- custom objects
-  L.push('## Custom objects');
-  L.push('');
-  if (!objects.length) { L.push('None selected.'); L.push(''); }
-  for (const o of objects) {
+  // ---- custom objects, by faction when there are any
+  const parts = factions.length ? [...factions, null].map((f) => ({ f, list: objects.filter((o) => groups.factionOf(o.id) === (f?.id ?? null)) })).filter((p) => p.list.length) : [{ f: undefined, list: objects }];
+  if (!objects.length) { L.push('## Custom objects'); L.push(''); L.push('None selected.'); L.push(''); }
+  else for (const { f, list } of parts) {
+   L.push(f === undefined ? '## Custom objects' : `## ${f ? `${f.name} (faction)` : 'In no faction'}`);
+   L.push('');
+   for (const o of list) {
     L.push(`### ${o.name} (${o.type})`);
     L.push('');
     L.push(`- Status:     ${objectStatus(o, jd, ctx, speedUnit)}`);
@@ -293,8 +308,12 @@ export function buildReport(state, opts) {
       L.push(`- Signal delay to Earth: ${dE === 0 ? 'none (at Earth)' : `${delayText(dE)} one-way, ${formatAge(2 * dE * LIGHT_S_PER_AU)} round trip`}`);
       L.push(`- Speed:      ${speedText(vlen(velocityOf(o.id, jd, ctx)), speedUnit)}`);
     }
+    const ships = groups.shipsOf(o.id).filter((id) => picked.has(id)), with_ = groups.attachedTo(o.id);
+    if (ships.length) L.push(`- Ships:      ${ships.length} (${ships.map((id) => nameOf(id, ctx)).join(', ')})`);
+    if (with_.length) L.push(`- With it:    ${with_.map((id) => nameOf(id, ctx)).join(', ')}`);
     if (o.tags?.length) L.push(`- Tags:       ${o.tags.join(', ')}`);
     L.push('');
+   }
   }
 
   // ---- reference bodies
@@ -313,7 +332,8 @@ export function buildReport(state, opts) {
 
   // ---- pairwise distances and delays
   const items = [
-    ...objects.filter((o) => existsAt(o, jd) && !isSetAside(o.id, ctx)).map((o) => ({ id: o.id, name: o.name, custom: true })),
+    // (a fleet attached to one that is in the table is where that one is)
+    ...objects.filter((o) => existsAt(o, jd) && !isSetAside(o.id, ctx) && !(isFleet(o) && groups.fleetOf(o.id) && picked.has(groups.leaderOf(o.id)))).map((o) => ({ id: o.id, name: o.name, custom: true })),
     ...bodies.map((id) => ({ id, name: nameOf(id, ctx), custom: false })),
   ];
   const pos = new Map(items.map((it) => [it.id, positionOf(it.id, jd, ctx)]));
@@ -355,7 +375,7 @@ export function buildReport(state, opts) {
     L.push(`## Story events (next ${windowDays} days)`);
     L.push('');
     if (evs.length) {
-      L.push(mdTable(['Date (UTC)', 'In', 'Event', 'Notes'], evs.map((e) => [dateTimeShort(e.jd), shortDuration(e.jd - jd), e.title, e.notes || '']), ['l', 'r', 'l', 'l']));
+      L.push(mdTable(['Date (UTC)', 'In', 'Event', 'Notes'], evs.map((e) => [dateTimeShort(e.jd), shortDuration(e.jd - jd), [e.title, ...[factions.find((f) => f.id === e.faction)?.name, e.place && nameOf(e.place, ctx)].filter(Boolean)].join(' · '), e.notes || '']), ['l', 'r', 'l', 'l']));
     } else L.push('None in this window.');
     L.push('');
   }

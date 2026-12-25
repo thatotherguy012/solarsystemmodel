@@ -15,7 +15,7 @@ import { store, patchObject } from '../sim/store.js';
 import { getBody, getState, getMu, isMuEstimated, moonsOf, allBodies } from '../sim/ephemeris.js';
 import {
   customState, existsAt, nameOf, nameOfStop, motionSummary, positionOf, velocityOf, muOf, routePhase, legData, isFlybyStop,
-  isWaypoint, driveOf, driftResult, TYPE_GLYPHS, problemOf, onProblems,
+  isWaypoint, driveOf, driftResult, TYPE_GLYPHS, problemOf, onProblems, isJoined,
 } from '../sim/custom.js';
 import { onTrajectoryUpdate } from '../sim/trajectory.js';
 import { ballisticSummary, legPassesThroughLater } from '../sim/legPhysics.js';
@@ -26,12 +26,16 @@ import { statusOf, tripFacts, whenText } from './status.js';
 import { askDeleteObject } from './deleteObject.js';
 import { viewFromObject, viewFromSurface } from './beThere.js';
 import { hasSolidSurface, hasPlace, placeText, worldName } from './globePicker.js';
+import { groupsNow, staysOf, isFleet, FLEET_SHIPS } from '../sim/fleets.js';
+import { changeFaction, detach, askAddShips, askJoin, askNewFleet } from './fleetUi.js';
 
 const TABS = [['overview', 'Overview'], ['distances', 'Distances'], ['orbit', 'Orbit']];
 /** Throttle for live refreshes (fast enough to follow timeline scrubbing). */
 const REFRESH_MS = 100;
 const DETAILS_KEY = 'ssm.ui.detailsOpen';
 const ABOUT_KEY = 'ssm.ui.aboutPictureOpen';
+/** The ships of a fleet are named on one line of its card: as many as have room in so many letters. */
+const NAMES_ROOM = 18;
 /** Counts the visits to a notes box: everything typed during one visit is one step of the history. */
 let noteVisits = 0;
 
@@ -49,6 +53,7 @@ function parentOf(id, ctx) {
   if (b) return b.parent;
   const o = ctx.byId.get(id);
   const m = o?.motion;
+  if (isJoined(m)) return parentOf(m.parent, ctx); // (in a fleet: what its fleet is at)
   if (m?.kind === 'orbit' || m?.kind === 'colocated') return m.parent ?? 'sun'; // (placed at the kept place of a deleted object: no parent to compare with)
   return 'sun';
 }
@@ -64,6 +69,8 @@ export function initInspector(app) {
   try { aboutOpen = localStorage.getItem(ABOUT_KEY) === '1'; } catch { /* ignore */ }
   let sortKey = 'dist', sortDir = 1;
   let builtFor = undefined;
+  /** the fleet whose ships are all shown (null: the first few) */
+  let allShipsOf = null;
   /** whether the selection had a place when the inspector was last built (false: it is set aside) */
   let placedBuilt = true;
   let lastRefresh = 0, pending = null;
@@ -84,9 +91,9 @@ export function initInspector(app) {
     const b = getBody(id);
     const o = b ? null : s.ctx.byId.get(id);
     if (!b && !o) { host.innerHTML = '<div class="insp-empty">Selection no longer exists.</div>'; return; }
-    const color = b ? b.color : o.color;
+    const color = b ? b.color : groupsNow(s).colorOf(id);
     const name = b ? b.name : o.name;
-    const sub = b ? (TYPE_LABELS[b.type] ?? b.type) : `${o.type[0].toUpperCase()}${o.type.slice(1)} · custom object`;
+    const sub = b ? (TYPE_LABELS[b.type] ?? b.type) : `${o.type[0].toUpperCase()}${o.type.slice(1)}`;
     const drive = o ? driveOf(o) : null;
     const extra = s.multiSelection.filter((x) => x !== id).length;
     // an object that is set aside has no place: nothing to follow, to measure from, to plan from or to stand at
@@ -94,22 +101,24 @@ export function initInspector(app) {
     placedBuilt = placed;
     host.innerHTML = `
       <div class="insp-head">
-        <span class="dot big" style="background:${esc(color)}"></span>
+        <span class="dot big" data-f="dot" style="background:${esc(color)}"></span>
         <div class="insp-title">
-          <div class="insp-name">${o ? `<span class="glyph" style="color:${esc(color)}">${TYPE_GLYPHS[o.type] ?? ''}</span> ` : ''}${esc(name)}</div>
-          <div class="insp-sub">${esc(sub)}${drive ? ` · <span class="nowrap">${drive.kind === 'torch' ? `torch drive ${fmtG(drive.accelG)}` : 'coast drive'}</span>` : ''}</div>
+          <div class="insp-name">${o ? `<span class="glyph" data-f="glyph" style="color:${esc(color)}">${TYPE_GLYPHS[o.type] ?? ''}</span> ` : ''}${esc(name)}<span class="muted" data-f="count"></span></div>
+          <div class="insp-sub">${esc(sub)}${o ? ' · <span data-f="faction"></span>' : ''}${drive ? `<span class="nowrap">${drive.kind === 'torch' ? `torch ${fmtG(drive.accelG)}` : 'coast drive'}</span>` : o ? '<span>custom object</span>' : ''}</div>
         </div>
       </div>
       <p class="status-line" data-f="status"></p>
-      ${extra ? `<p class="multi-note">+ ${extra} more selected (shift-click) — commands apply to all</p>` : ''}
+      ${extra ? `<p class="multi-note">+ ${extra} more selected (shift-click) — commands apply to all${[id, ...s.multiSelection].every((x) => FLEET_SHIPS.has(s.ctx.byId.get(x)?.type)) ? ' · <button class="lk" data-act="new-fleet">Make a fleet of them…</button>' : ''}</p>` : ''}
       <div class="insp-badges" data-f="badges"></div>
       ${simple() ? '<div class="simple-card" data-f="simple"></div>' : ''}
+      ${o ? '<div class="insp-group" data-f="group"></div>' : ''}
       <div class="insp-actions">
         ${placed ? `<button class="btn small" data-act="focus" title="Make the camera follow this object">Follow</button>
         <button class="btn small" data-act="measure" title="Measure from this object to the next one you click">Measure to…</button>
         <button class="btn small" data-act="plan" title="Open the travel planner from here">Plan trip</button>` : ''}
         ${o ? '<button class="btn small" data-act="edit" title="Edit name, type, drive, motion and route">Edit</button>' : ''}
         ${o && placed ? '<button class="btn small" data-act="view-here" title="Stand at this place and look around: the sky as it is from here at this moment">View from here</button>' : ''}
+        ${o ? '<span data-f="fleet-acts" class="fleet-acts"></span>' : ''}
         ${b && hasSolidSurface(id) ? '<button class="btn small" data-act="view-surface" title="Click a place on this world, then stand there and look at its sky">View from the surface…</button>' : b ? '<div class="muted small no-ground">No ground to stand on here. For a view, add a station in orbit round it (+ Add) and use “View from here” on the station.</div>' : ''}
       </div>
       ${simple() && o ? `${o.notes ? '<div class="section-title notes-title">Notes</div>' : ''}<textarea class="notes" data-notes rows="2" aria-label="Notes" placeholder="Notes (saved automatically)"></textarea>` : ''}
@@ -200,6 +209,56 @@ export function initInspector(app) {
       ${o ? '<div class="insp-actions end"><button class="btn small danger" data-act="delete" title="Delete this object. What depends on it is named first, and Undo brings it back.">Delete object</button></div>' : ''}`;
   }
 
+  // ------------------------------------------------------------------ faction and fleet
+
+  const dayOf = (jd) => formatJd(jd).replace(/ 00:00 UTC$| UTC$/, '');
+  /** Its faction; the fleet it is in or attached to; for a fleet, its ships and the fleets that travel with it. */
+  function renderGroup(s, id, o) {
+    const el = host.querySelector('[data-f=group]');
+    if (!el || !o || el.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
+    const g = groupsNow(s), fleet = isFleet(o), flies = FLEET_SHIPS.has(o.type), inId = g.fleetOf(id), inOne = inId ? s.ctx.byId.get(inId) : null, fac = g.factionOf(id);
+    const name = (x) => `<a href="#" data-goto="${esc(x)}">${esc(nameOf(x, s.ctx))}</a>`;
+    const stay = inOne && staysOf(o).find((b) => s.jd >= b.from && s.jd < b.until), since = stay && Number.isFinite(stay.from) ? ` <span class="muted nowrap">since ${dayOf(stay.from)}</span>` : '';
+    const dot = (c) => `<i class="fac-dot" style="background:${esc(c)}"></i>`;
+    let html = '';
+    // its faction stands in the line under the name: a list to choose from, or, in a fleet, the fleet's
+    const slot = host.querySelector('[data-f=faction]');
+    if (slot && s.factions.length) {
+      const f = s.factions.find((x) => x.id === fac);
+      setHtml(slot, inOne && !fleet ? `<span title="In a fleet a ship has the fleet's faction">${esc(f?.name ?? 'In no faction')}</span> · `
+        : `<select data-faction aria-label="Faction" title="Its faction">${[...s.factions.map((x) => `<option value="${esc(x.id)}" ${x.id === fac ? 'selected' : ''}>${esc(x.name)}</option>`), `<option value="" ${f ? '' : 'selected'}>In no faction</option>`].join('')}</select> · `);
+      if (o.factionWas?.length && (!inOne || fleet)) html += row('Before', o.factionWas.map((w) => `${esc(s.factions.find((x) => x.id === w.faction)?.name ?? 'no faction')} <span class="muted">until ${dayOf(w.until)}</span>`).join('<br>'));
+    }
+    if (inOne && fleet) html += row('Travels with', `${name(inId)}${since} <button class="lk" data-act="detach" title="${esc(nameOf(inId, s.ctx))} sets the course until then">Detach</button>`);
+    else if (inOne) html += row('Fleet', `${name(inId)}${since} <button class="lk" data-act="detach" title="Take it out of the fleet on the clock's date">Detach</button>`);
+    const past = staysOf(o).filter((b) => b.until <= s.jd && s.ctx.byId.has(b.fleet)).slice(-3);
+    if (past.length) html += row('Was', past.map((b) => `${fleet ? 'with' : 'in'} ${name(b.fleet)} <span class="muted">${Number.isFinite(b.from) ? `${dayOf(b.from)} to ` : 'until '}${dayOf(b.until)}</span>`).join('<br>'));
+    html = html ? `<dl class="kv simple">${html}</dl>` : '';
+    if (fleet) {
+      const others = g.attachedTo(id);
+      if (others.length) html += `<div class="section-title">Attached to it</div><div class="ship-list">${others.map((x) => `<div>${dot(g.colorOf(x))}${name(x)}<span class="muted">${g.shipsOf(x).length ? `×${g.shipsOf(x).length}` : ''}</span><button class="lk" data-act="detach" data-id="${esc(x)}">Detach</button></div>`).join('')}</div>`;
+      // the ships in a line or two of names (the card stays short, and the picture clear); one to a line to detach them
+      const ships = g.shipsOf(id), all = allShipsOf === id && ships.length > 0;
+      let room = NAMES_ROOM;
+      let shown = ships.filter((x, i) => (room -= nameOf(x, s.ctx).length + 2) >= 0 || i === 0);
+      if (ships.length - shown.length === 1) shown = ships; // ("and 1 more" takes the room of the name)
+      const words = `<b>${ships.length} ship${ships.length === 1 ? '' : 's'}</b>`;
+      if (all) html += `<div class="section-title">${words}<button class="lk" data-act="all-ships" aria-expanded="true">Close the list</button></div>
+        <div class="ship-list">${ships.map((x) => `<div>${name(x)}<button class="lk" data-act="detach" data-id="${esc(x)}" title="Take ${esc(nameOf(x, s.ctx))} out of the fleet on the clock's date">Detach</button></div>`).join('')}</div>
+        ${ships.length > 1 ? '<div class="group-acts"><button class="lk" data-act="detach-all" title="Take every ship out of it on the clock\'s date. The fleet stays, without ships.">Detach all</button></div>' : ''}`;
+      else if (ships.length) html += `<div class="ship-names">${words}: ${shown.map(name).join(', ')}${ships.length > shown.length ? ` and <button class="lk" data-act="all-ships" title="Show them all">${ships.length - shown.length} more</button>` : ''} · <button class="lk" data-act="all-ships" aria-expanded="false" title="Show the ships, each with a button to take it out of the fleet on the clock's date">Detach…</button></div>`;
+    }
+    // what can be done with it as a fleet, or as a ship that could be in one, stands with the other actions
+    const acts = host.querySelector('[data-f=fleet-acts]'), others = s.objects.some((x) => isFleet(x) && x.id !== id);
+    if (acts) setHtml(acts, fleet ? `${inOne || !others ? '' : '<button class="btn small" data-act="join" title="Let it travel with another fleet, which then sets the course for both">Attach…</button>'}<button class="btn small" data-act="add-ships" title="Put ships in this fleet">Add ships…</button>`
+      : flies && !inOne && others ? '<button class="btn small" data-act="join" title="From then on it goes where the fleet goes">Put in a fleet…</button>' : '');
+    setHtml(el, html);
+    const n = fleet ? g.shipsOf(id).length : 0, color = g.colorOf(id), cnt = host.querySelector('[data-f=count]'), d = host.querySelector('[data-f=dot]'), gl = host.querySelector('[data-f=glyph]');
+    if (cnt) cnt.textContent = n ? ` ×${n}` : '';
+    if (d) d.style.background = color;
+    if (gl) gl.style.color = color;
+  }
+
   function row(k, v, cls = '') {
     return `<dt>${k}</dt><dd class="${cls}">${v}</dd>`;
   }
@@ -233,6 +292,7 @@ export function initInspector(app) {
     if (!getBody(id) && !o) return;
     renderBadges(s, id, o);
     renderStatus(s, id);
+    if (o) renderGroup(s, id, o);
     renderPosition(s, id);
     // Set aside (it refers to something that is gone, or goes round in a circle): no figures, the reason instead.
     const problem = o ? problemOf(id, s.ctx) : null;
@@ -319,16 +379,13 @@ export function initInspector(app) {
       const t = tripFacts(o, s.jd, s.ctx);
       if (t) {
         html += `<div class="section-title">${t.departJd > s.jd ? 'Next trip' : 'This trip'}</div><dl class="kv simple">`;
-        html += row('Destination', esc(t.to) + (t.mode === 'intercept' ? ' <span class="muted">(intercept)</span>' : ''));
         if (t.departJd > s.jd) html += row('Departs', `${whenText(t.departJd, s.jd)} <span class="muted">(in ${fmtDuration(t.departJd - s.jd)})</span>`);
-        html += row('ETA', `${whenText(t.arriveJd, s.jd)} <span class="muted">(${t.arriveJd >= s.jd ? `in ${fmtDuration(t.arriveJd - s.jd)}` : 'arrived'})</span>`);
+        html += row('Destination', `${esc(t.to)}${t.mode === 'intercept' ? ' <span class="muted">(intercept)</span>' : ''}, ${whenText(t.arriveJd, s.jd)} <span class="muted nowrap">(${t.arriveJd >= s.jd ? `in ${fmtDuration(t.arriveJd - s.jd)}` : 'arrived'})</span>`);
         if (t.peak != null) html += row('Peak speed', fmtKmS(t.peak));
         if (t.dv != null) html += row('delta-v (Δv)', fmtKmS(t.dv));
         if (t.closing != null) html += row('Closing speed', fmtKmS(t.closing));
         if (t.profile === 'ballistic') {
-          const ph = routePhase(o.motion, s.jd);
-          const i = ph.kind === 'transit' ? ph.leg : ph.stop;
-          const sm = ballisticSummary(legData(o, i, s.ctx), s.ctx);
+          const sm = ballisticSummary(t.leg, s.ctx);
           if (sm) {
             html += row('Departure burn', fmtKmS(sm.dep.dv));
             if (sm.arr.kind === 'park' || sm.arr.kind === 'direct') html += row('Arrival burn', fmtKmS(sm.arr.dv));
@@ -474,7 +531,7 @@ export function initInspector(app) {
       html += `<div class="progress"><div style="width:${(Math.min(1, Math.max(0, li.tau)) * 100).toFixed(1)}%"></div></div>`;
       html += legSummary(leg, s);
     } else if (li?.next) {
-      html += legSummary(li.next, s);
+      if (!(li.next.t1 <= li.next.t0)) html += legSummary(li.next, s); // (joining a fleet is no leg)
     } else if (li?.phase.kind === 'arrived') {
       const last = m.stops[m.stops.length - 1];
       if (li.drift) {
@@ -482,13 +539,14 @@ export function initInspector(app) {
         html += `<p class="route-now">Engines off since ${formatJd(li.drift.t)} at ${fmtKmS(vlen(li.drift.v))}.</p>`;
         if (res?.impacts?.length) html += res.impacts.map((im) => `<span class="badge badge-impact">DRIFT HITS ${esc(nameOf(im.id, s.ctx).toUpperCase())} on ${formatJd(im.jd, { time: false })}</span>`).join(' ');
         html += '<div class="muted small">Dashed line: the coast for the next three years (Sun + 8 planets N-body).</div>';
-      } else html += `<p class="route-now">Arrived at ${esc(nameOfStop(last, s.ctx))} on ${formatJd(last.arriveJd)}.</p>`;
+      } else html += `<p class="route-now">${isJoined(last) ? 'With' : last.left ? 'At' : 'Arrived at'} ${esc(nameOfStop(last, s.ctx))} ${isJoined(last) || last.left ? 'since' : 'on'} ${formatJd(last.arriveJd)}.</p>`;
     }
     // itinerary
     html += '<table class="itin"><thead><tr><th>#</th><th>Stop</th><th>Arrive</th><th>Depart</th></tr></thead><tbody>';
     m.stops.forEach((st2, i) => {
       const fly = isFlybyStop(m.stops, i);
-      const label = st2.was ? esc(nameOfStop(st2, s.ctx)) : isWaypoint(st2) ? `<span class="muted">course change${st2.aborted ? ` (was bound for ${esc(nameOfStop(st2.aborted, s.ctx))})` : ''}</span>`
+      if (st2.left && m.stops[i + 1] && st2.departJd === st2.arriveJd) return; // (left its fleet there and went on at once: said by the two rows beside it)
+      const label = isJoined(st2) ? `${o.type === 'fleet' ? 'with' : 'in'} ${esc(nameOf(st2.ref, s.ctx))}` : st2.was ? esc(nameOfStop(st2, s.ctx)) : isWaypoint(st2) ? `<span class="muted">course change${st2.aborted ? ` (was bound for ${esc(nameOfStop(st2.aborted, s.ctx))})` : ''}</span>`
         : st2.ref ? esc(nameOf(st2.ref, s.ctx)) : st2.kind === 'hold' ? esc(nameOfStop(st2, s.ctx)) : `(${(+st2.x).toFixed(3)}, ${(+st2.y).toFixed(3)}, ${(+st2.z).toFixed(3)}) AU`;
       html += `<tr><td>${i + 1}</td><td>${label}</td>
         <td class="mono">${st2.arriveJd != null ? formatJd(st2.arriveJd) : '—'}</td><td class="mono">${fly ? '<span class="muted">flyby</span>' : st2.departJd != null ? formatJd(st2.departJd) : '—'}</td></tr>`;
@@ -523,7 +581,8 @@ export function initInspector(app) {
     if (parent && !ids.includes(parent)) ids.push(parent);
     if (b?.type === 'moon') for (const m of moonsOf(b.parent)) if (!ids.includes(m)) ids.push(m);
     if (b && moonsOf(id).length) for (const m of moonsOf(id)) if (!ids.includes(m)) ids.push(m);
-    for (const o of s.objects) ids.push(o.id);
+    const g = groupsNow(s);
+    for (const o of s.objects) if (isFleet(o) || !g.fleetOf(o.id)) ids.push(o.id); // (a fleet stands for its ships: they are where it is)
     const rowsData = [];
     for (const tid of ids) {
       if (tid === id) continue;
@@ -531,7 +590,7 @@ export function initInspector(app) {
       if (!p) continue;
       const d = vlen(vsub(p, me.r));
       const o = s.ctx.byId.get(tid);
-      rowsData.push({ id: tid, name: nameOf(tid, s.ctx), d, custom: !!o, inactive: o ? !existsAt(o, s.jd) : false, color: o ? o.color : getBody(tid).color });
+      rowsData.push({ id: tid, name: nameOf(tid, s.ctx), d, custom: !!o, inactive: o ? !existsAt(o, s.jd) : false, color: o ? g.colorOf(tid) : getBody(tid).color });
     }
     rowsData.sort((a, c) => (sortKey === 'name' ? a.name.localeCompare(c.name) : a.d - c.d) * sortDir);
     const arrow = (k) => (sortKey === k ? (sortDir > 0 ? ' ▲' : ' ▼') : '');
@@ -631,6 +690,13 @@ export function initInspector(app) {
     const act = t.closest('[data-act]')?.dataset.act;
     const s = store.get();
     if (!act) return;
+    const who = t.closest('[data-id]')?.dataset.id ?? s.selection;
+    if (act === 'detach') { detach(app, [who]); return; }
+    if (act === 'detach-all') { detach(app, groupsNow(s).shipsOf(s.selection)); return; }
+    if (act === 'all-ships') { allShipsOf = allShipsOf === s.selection ? null : s.selection; refresh(true); return; }
+    if (act === 'add-ships') { askAddShips(app, s.selection); return; }
+    if (act === 'join') { askJoin(app, [s.selection]); return; }
+    if (act === 'new-fleet') { askNewFleet(app, [s.selection, ...s.multiSelection]); return; }
     if (act === 'focus') { if (!problemOf(s.selection, s.ctx)) store.set({ focus: s.selection }); }
     else if (act === 'measure') app.armMeasure();
     else if (act === 'clear-measure') store.set({ measure: null, measureArmed: false });
@@ -641,9 +707,18 @@ export function initInspector(app) {
     else if (act === 'delete') await askDeleteObject(app, s.selection);
   });
 
+  host.addEventListener('change', async (ev) => {
+    if (!ev.target.matches('[data-faction]')) return;
+    const sel = ev.target, id = store.get().selection;
+    sel.blur();
+    await changeFaction(app, [id], sel.value || null);
+    host.querySelector('[data-f=faction]')?.removeAttribute('data-html'); // (also when he thought better of it: the box says what is so)
+    refresh(true);
+  });
+
   store.subscribe((s, changed) => {
     const notesTyping = document.activeElement?.matches?.('#inspector textarea[data-notes]');
-    if (changed.includes('selection') || changed.includes('multiSelection') || changed.includes('detail') || (changed.includes('objects') && !notesTyping) || builtFor === undefined) {
+    if (changed.includes('selection') || changed.includes('multiSelection') || changed.includes('detail') || ((changed.includes('objects') || changed.includes('factions')) && !notesTyping) || builtFor === undefined) {
       builtFor = s.selection;
       shell(s);
       return;

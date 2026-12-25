@@ -9,6 +9,7 @@ import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { sightings, privateContext, formatAge, planetIds } from '../sim/lightlag.js';
 import { existsAt } from '../sim/custom.js';
 import { getBody } from '../sim/ephemeris.js';
+import { groupsNow } from '../sim/fleets.js';
 import { hiddenSetOf, effectiveToggles } from '../sim/store.js';
 
 const GHOST_PX = 16;
@@ -152,7 +153,7 @@ export function createLightLagView(o) {
     const ordered = [...list].sort((a, b) => (getBody(a.id) ? 1 : 0) - (getBody(b.id) ? 1 : 0) || a.seconds - b.seconds);
     for (const sg of ordered) {
       const obj = s.ctx.byId.get(sg.id);
-      const color = obj ? obj.color || '#ff8800' : getBody(sg.id)?.color || '#cccccc';
+      const color = obj ? groupsNow(s).colorOf(obj.id) || '#ff8800' : getBody(sg.id)?.color || '#cccccc';
       const g = ghosts.get(sg.id) ?? makeGhost(sg.id, color);
       setColor(g, color);
       seen.add(sg.id);

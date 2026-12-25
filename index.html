@@ -36,6 +36,11 @@
         <div class="topgroup" id="top-left">
           <button id="expand-left" class="btn list-btn" aria-expanded="false" aria-controls="sidebar" title="Show or hide the object list (O)"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4h8M5.5 8h8M5.5 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01"/></svg><span class="btn-word">Objects</span></button>
           <button id="btn-find" class="btn icon-only list-btn" title="Find an object: opens the list with the search box ready" aria-label="Find an object"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM10.3 10.3 13.5 13.5"/></svg></button>
+          <div class="menu filter-wrap list-btn">
+            <button id="btn-filter" class="btn icon-only" aria-haspopup="true" aria-expanded="false" title="Show only … a faction, a tag or a place: in the list, the view and the timeline" aria-label="Show only…"><svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 3.5h11L9.4 8.6v4L6.6 11.2V8.6Z"/></svg></button>
+            <div id="filter-menu" class="menu-pop filter-menu" hidden></div>
+          </div>
+          <button id="filter-pill" class="filter-pill" hidden></button>
           <span class="sep list-btn"></span>
           <!-- The scenario's name and the ▾ beside it are one control to the eye: both open the menu. The story file's
                label is added after the name by src/ui/storyFileUi.js and shown after the ▾ (order, in the styles). -->
@@ -134,19 +139,24 @@
         </nav>
       </header>
 
-      <!-- sheet on the left: the object list, opened and closed with "Objects" -->
+      <!-- sheet on the left: the object list and the factions, opened and closed with "Objects" -->
       <aside id="sidebar" class="side-panel" aria-label="Object browser">
         <div class="panel-head">
-          <div class="search-wrap">
-            <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM10.3 10.3 13.5 13.5"/></svg>
-            <input id="search" type="search" placeholder="Find an object" title="Type part of a name or a tag; Enter goes to the first match" autocomplete="off" spellcheck="false" aria-label="Search objects" />
+          <div id="list-tabs" class="seg-switch" role="tablist" aria-label="Objects or factions">
+            <button role="tab" data-tab="objects" aria-selected="true" aria-pressed="true" title="Every object, folded by faction and fleet">Objects</button>
+            <button role="tab" data-tab="factions" aria-selected="false" aria-pressed="false" title="The factions of the scenario: what each holds, where it is, and what comes next">Factions</button>
           </div>
           <button id="collapse-left" class="icon-btn panel-chevron" title="Close the object list (O)" aria-label="Close the object list">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </div>
+        <div class="search-wrap">
+          <svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9ZM10.3 10.3 13.5 13.5"/></svg>
+          <input id="search" type="search" placeholder="Find an object" title="Type part of a name, a tag or a faction; Enter goes to the first match" autocomplete="off" spellcheck="false" aria-label="Search objects" />
+        </div>
         <div id="search-none" class="search-none" role="status" hidden><span></span><button class="btn small" data-a="clear-search">Show everything again</button></div>
         <div id="object-list" class="object-list"></div>
+        <div id="faction-panel" class="faction-panel" role="tabpanel" aria-label="Factions" hidden></div>
       </aside>
 
       <!-- sheet on the right: the selected object; not there while nothing is selected -->

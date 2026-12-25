@@ -207,6 +207,27 @@ test('factions an older copy of the tool has dropped are put back when the scena
   assert.deepEqual(store.get().factions, []);
 });
 
+test('the situation report: by faction, each fleet once with its ships on one line, as it was on that date', async () => {
+  const { buildReport, defaultSelection } = await import('../../src/sim/report.js');
+  load(makeWar(C));
+  store.set({ jd: T });
+  S.leaveFleetNow(['sh-harrier']);
+  const report = (jd) => { const s = store.get(), d = defaultSelection(s, jd); return buildReport(s, { jd, ...d, windowDays: 30 }).markdown; };
+  const r = report(T + 1);
+  assert.match(r, /^## Navy \(faction\)$/m);
+  assert.match(r, /^- Ships: {6}13 \(Kestrel, Osprey, /m);
+  assert.match(r, /^### Harrier \(ship\)$/m, 'the ship that has left has an entry of its own');
+  assert.doesNotMatch(r, /^### Kestrel/m);
+  assert.match(report(T - 1), /^- Ships: {6}14 \(Harrier, Kestrel, /m, 'the day before it was in the fleet');
+  assert.match(r, /Ultimatum to Ceres · Navy · Ceres/);
+  const rows = r.split('## Distances and signal delays')[1].split('##')[0].split('\n').length;
+  assert.ok(rows < 2500, `${rows} lines of distances`);
+  // without factions and fleets with ships it is what it was
+  load(small());
+  assert.match(report(T), /^## Custom objects$/m);
+  assert.match(report(T), /^### Ardent \(ship\)$/m);
+});
+
 test('a change of a name, a colour, notes or a faction works no trip out again', () => {
   load(makeWar(C));
   const s = store.get(), v = s.ctx.motionVersion, leg = C.legData(obj('fl-first-fleet'), 0, s.ctx);

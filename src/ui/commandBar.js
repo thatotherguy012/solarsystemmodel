@@ -7,6 +7,8 @@ import { driveOf, nameOf, TYPE_GLYPHS, DEFAULT_ACCEL_G, problemOf, onProblems } 
 import { planCourse, planCutEngines, finalCourse } from '../sim/commands.js';
 import { modalOpen } from './modal.js';
 import { whenText } from './status.js';
+import { groupsNow, isFleet } from '../sim/fleets.js';
+import { leftText, newsText, detach } from './fleetUi.js';
 import { fmtKmS, fmtDuration, fmtG, esc } from './format.js';
 
 /** Custom objects in the selection that have a drive. */
@@ -24,6 +26,15 @@ export function commandableIds(s = store.get()) {
 export function noCourseReason(ids, s = store.get()) {
   const id = ids.find((x) => problemOf(x, s.ctx));
   return id ? `${nameOf(id, s.ctx)} is set aside: it has no place to leave from. Edit it to put it right (its ⚠ says what is wrong).` : null;
+}
+
+/**
+ * The fleet that sets the course for one of these, or null: a fleet that is attached to another goes where that one
+ * goes, until it is detached. (A ship of a fleet can be sent off: it leaves the fleet by that.)
+ */
+export function courseSetBy(ids, s = store.get()) {
+  const g = groupsNow(s), id = ids.find((x) => isFleet(s.ctx.byId.get(x)) && g.fleetOf(x));
+  return id ? { id, leader: g.leaderOf(id) } : null;
 }
 
 /** One-line summary of a planned course for tooltips and toasts. */
@@ -55,8 +66,11 @@ export function applyMotions(app, changes, message, label = null) {
   const s = store.get();
   const before = changes.map((c) => s.ctx.byId.get(c.id)).filter(Boolean);
   const who = before.length === 1 ? before[0].name : `${before.length} ships`;
+  const g = groupsNow(s);
   const stepId = setMotions(changes, label ?? `set the course of ${who}`);
-  app.undoToast(message, stepId, { title: 'Restore the previous course (Ctrl+Z)', undone: 'Course change undone' });
+  // (a ship that was in a fleet has left it; ships that leave or join the fleet later may have been worked out again)
+  const more = [leftText(g, changes.map((c) => c.id)), newsText()].filter(Boolean).join(' ');
+  app.undoToast(more ? `${message}. ${more}` : message, stepId, { title: 'Restore the previous course (Ctrl+Z)', undone: 'Course change undone' });
 }
 
 /** @param {Object} app */
@@ -101,16 +115,26 @@ export function initCommandBar(app) {
         <button class="btn small" data-c="cancel" title="Cancel (Esc)">Cancel</button>`;
       return;
     }
-    const o = s.ctx.byId.get(ids[0]);
+    const o = s.ctx.byId.get(ids[0]), g = groupsNow(s);
+    const with_ = courseSetBy(ids, s);
+    if (with_) {
+      const leader = nameOf(with_.leader, s.ctx);
+      bar.innerHTML = `<span class="cb-who"><span class="glyph" style="color:${esc(g.colorOf(with_.id))}">${TYPE_GLYPHS.fleet}</span> ${esc(nameOf(with_.id, s.ctx))}</span>
+        <span class="cb-prompt">travels with <b>${esc(leader)}</b>, which sets the course</span>
+        <button class="btn small" data-c="leader" title="Select ${esc(leader)}">Select it</button>
+        <button class="btn small" data-c="detach" title="From the clock's date on it has its own course again">Detach</button>`;
+      return;
+    }
+    const leaves = ids.filter((id) => g.fleetOf(id)), off = leaves.length ? `. ${leaves.length === 1 ? nameOf(leaves[0], s.ctx) : 'They'} ${leaves.length === 1 ? 'leaves' : 'leave'} ${nameOf(g.fleetOf(leaves[0]), s.ctx)} by that` : '';
     const who = ids.length === 1
-      ? `<span class="glyph" style="color:${esc(o.color)}">${TYPE_GLYPHS[o.type] ?? '◆'}</span><span class="cb-name"> ${esc(o.name)}</span>`
+      ? `<span class="glyph" style="color:${esc(g.colorOf(o.id))}">${TYPE_GLYPHS[o.type] ?? '◆'}</span><span class="cb-name"> ${esc(o.name)}</span>`
       : `${ids.length} ships`;
     // (a ship that is set aside has no place to leave from: what needs one is greyed, with the reason on hover)
     const no = noCourseReason(ids, s);
     const tip = (t) => (no ? `disabled title="${esc(no)}"` : `title="${t}"`);
     bar.innerHTML = `<span class="cb-who" title="${esc(ids.map((id) => nameOf(id, s.ctx)).join(', '))}">${who}</span>
-      <button class="btn small" data-c="goto" ${tip('Send to a destination and match its speed (G)')}>Go to <kbd>G</kbd></button>
-      <button class="btn small" data-c="intercept" ${tip('Reach a target as fast as possible, without matching its speed (T)')}>Intercept <kbd>T</kbd></button>
+      <button class="btn small" data-c="goto" ${tip(`Send to a destination and match its speed (G)${esc(off)}`)}>Go to <kbd>G</kbd></button>
+      <button class="btn small" data-c="intercept" ${tip(`Reach a target as fast as possible, without matching its speed (T)${esc(off)}`)}>Intercept <kbd>T</kbd></button>
       <button class="btn small" data-c="cut" ${tip('Stop thrusting now: the ship coasts on its current velocity')}>Cut engines</button>
       <button class="btn small" data-c="drive" title="Change the drive (torch acceleration or coast)">Drive: ${esc(driveLabel(ids, s))} ✎</button>
       ${ids.length === 1 ? `<button class="btn small" data-c="course" ${tip('Detailed course: arrival date, ballistic duration, intercept or rendezvous')}>Set course…</button>` : ''}`;
@@ -124,6 +148,9 @@ export function initCommandBar(app) {
 
   /** Run a command button. */
   function runCommand(c, anchorEl) {
+    const set = courseSetBy(commandableIds());
+    if (c === 'leader') { if (set) app.pick(set.leader); return; }
+    if (c === 'detach') { if (set) detach(app, [set.id]); return; }
     if (c === 'cancel') cancel();
     else if (c === 'goto') start('goto');
     else if (c === 'intercept') start('intercept');
@@ -160,11 +187,20 @@ export function initCommandBar(app) {
     if (afterKey) setTimeout(() => cb(loc), 0); else cb(loc);
   }
 
+  /** A fleet that travels with another has no course of its own to set: say so. */
+  function sayAttached(ids) {
+    const x = courseSetBy(ids), s = store.get();
+    if (x) app.toast(`${nameOf(x.id, s.ctx)} travels with ${nameOf(x.leader, s.ctx)}, which sets the course. Detach it first, or send ${nameOf(x.leader, s.ctx)}.`, 'info', 7000);
+    return !!x;
+  }
+  let epoch = -1; // (who is in which fleet: see groupsOf)
+
   function start(mode) {
     const ids = commandableIds();
     if (!ids.length) { app.toast('Select a ship, fleet or probe with a drive first.'); return; }
     const no = noCourseReason(ids);
     if (no) { app.toast(no, 'error', 7000); return; } // (the G and T keys reach here too)
+    if (sayAttached(ids)) return;
     pop.hidden = true;
     store.set({ command: { mode, ids } });
     hoverKey = '';
@@ -304,6 +340,7 @@ export function initCommandBar(app) {
   function cutEngines() {
     const s = store.get();
     const ids = commandableIds(s);
+    if (sayAttached(ids)) return;
     const changes = [], msgs = [], fails = [];
     for (const id of ids) {
       const o = s.ctx.byId.get(id);
@@ -387,7 +424,8 @@ export function initCommandBar(app) {
   });
 
   store.subscribe((s, changed) => {
-    if (changed.some((k) => k === 'selection' || k === 'multiSelection' || k === 'command' || k === 'objects')) {
+    if (changed.some((k) => k === 'selection' || k === 'multiSelection' || k === 'command' || k === 'objects' || k === 'factions') || (changed.includes('jd') && groupsNow(s).epoch !== epoch)) {
+      epoch = groupsNow(s).epoch;
       if (s.command && changed.includes('objects')) {
         // the commanded ships must still exist
         const ids = s.command.ids.filter((id) => s.ctx.byId.has(id));

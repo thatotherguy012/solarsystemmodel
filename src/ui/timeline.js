@@ -15,8 +15,10 @@
 //    window follows the clock unless the strip is being used
 //  - a scenario opens near the clock (what lies together round it: datesNear); "Near the clock" goes back there,
 //    "Whole scenario" shows everything, the span buttons a stretch from a little before the clock on
-// The lanes come from a tree of groups that can fold (src/sim/trips.js). There is no grouping yet, so there is one
-// unnamed group with everything and no line for it; setGrouping() is where factions and fleets will come in.
+// The lanes come from a tree of groups that can fold (src/sim/trips.js): with factions, a group for each, as they are on
+// the clock's date (byFaction); without, one unnamed group with everything and no line for it. A fleet is a lane; opened, a
+// line under it names its ships, which have no bars of their own because they make its trips. An attached fleet shows
+// the trips of the fleet it travels with, striped. The filter "Show only …" (src/sim/filter.js) narrows all of it.
 // Only the lanes in sight are in the page, so their number does not matter. The visible span is still written into the
 // scenario's view (store.timelineSpan) for older copies of the tool; this one does not read it.
 import '../styles-timeline.css';
@@ -26,6 +28,9 @@ import { formatJd } from '../astro/time.js';
 import { getMilestones, getTrips, onMilestonesChange, startMilestones, MILESTONE_KINDS } from '../sim/milestones.js';
 import { laneTree, laneRows, tripsIn, mergeTrips, tripDensity, nextUp, moments, stepMoment } from '../sim/trips.js';
 import { YEAR, MAX_SPAN, clampSpan, axisTicks, spanLabel, gapText, fromClock, soonText, layoutEvents, datesNear, inkOn } from './timelineLayout.js';
+import { groupsOf, groupsNow, isFleet } from '../sim/fleets.js';
+import { filterOf } from '../sim/filter.js';
+import { eventColor, linksOfFilter } from './modals/events.js';
 import { esc } from './format.js';
 import { sign } from './toast.js';
 
@@ -41,6 +46,7 @@ const ROW_PX = 21;          // height of a lane
 const LANES_PX = 180;       // the most the lanes take before they scroll (src/styles-timeline.css)
 const SHORT_BAR_PX = 90;    // a flip on a shorter bar does not take the click
 const FEW_SHIPS = 6;        // up to this many moving ships the slim strip has a line for each
+const FEW_OBJECTS = 14;     // up to this many objects the factions are open to begin with
 const OPEN_KEY = 'ssm.ui.timelineOpen';
 const MARKS_KEY = 'ssm.ui.autoMilestones';
 
@@ -105,10 +111,13 @@ export function initTimeline(app) {
   let lastJd = store.get().jd; // the clock as it was when the window last followed it
   let owed = false;           // the clock jumped while something was being dragged: shown when that is over
   let measuring = false;      // "Measure a gap" is pressed: the next drag measures, wherever it starts
-  let grouping = null;
-  const openGroups = new Set();
+  let grouping = byFaction;
+  const openGroups = new Map(); // what he has opened (true) or folded (false): a faction's or a fleet's id
+  const isOpenGroup = (id) => openGroups.get(id) ?? (id.startsWith('f:') && (store.get().objects.length <= FEW_OBJECTS || store.get().filter?.kind === 'faction'));
+  let epoch = -1;             // which stretch of dates the lanes are drawn for (who is in what: src/sim/fleets.js)
   let tree = [], rows = [];   // the lanes (src/sim/trips.js)
   let byTrip = new Map();     // trip id -> trip
+  let shownTrips = [];        // the trips the filter lets through (all of them without one)
   let ms = [];                // milestones, as the marks refer to them (data-ms = index)
   let steps = null;           // the moments that "previous" and "next" stop at
   let counted = [];           // the events behind each count on the strip (data-evs = index)
@@ -119,6 +128,33 @@ export function initTimeline(app) {
   const textWidth = (t) => { let w = widths.get(t); if (w == null) { if (widths.size > 4000) widths.clear(); w = ctx2d.measureText(t).width; widths.set(t, w); } return w; };
 
   // ---------------------------------------------------------------- the window
+
+  // ---------------------------------------------------------------- who is in what, and what is let through
+
+  /** How the lanes are grouped: by faction, as things are on the clock's date. Null without factions: one plain list. */
+  function byFaction(objects) {
+    const s = store.get();
+    if (!s.factions.length) return null;
+    const g = groupsNow(s), f = filterOf(s), sorted = [...objects].sort((a, b) => isFleet(b) - isFleet(a)); // (fleets first)
+    const of = (id) => sorted.filter((o) => (f?.kind === 'faction' ? id === f.id : g.factionOf(o.id) === id)).map((o) => o.id); // (one faction shown: also what it did for it before it changed)
+    const list = f?.kind === 'faction' ? s.factions.filter((x) => x.id === f.id) : s.factions;
+    return [...list.map((x) => ({ id: `f:${x.id}`, name: x.name, color: x.color, ids: of(x.id) })), ...(f?.kind === 'faction' && f.id ? [] : [{ id: 'f:', name: 'In no faction', color: null, ids: of(null) }])];
+  }
+  const eventsShown = (s = store.get()) => { const f = filterOf(s); return f ? s.events.filter(f.event) : s.events; };
+  /** The milestones of the trips that are shown. */
+  function msShown() {
+    if (!store.get().filter) return ms;
+    const legs = new Set(shownTrips.flatMap((t) => t.legs.map((i) => `${t.objId}:${i}`)));
+    return ms.filter((m) => legs.has(`${m.objId}:${m.leg}`));
+  }
+  /** The colour of a trip: that of its ship's faction when it set out. */
+  const colorOfTrip = (t) => groupsOf(store.get()).at(t.a).colorOf(t.objId);
+  /** What is selected, and the fleets that carry it: their lanes light up. */
+  function selectedSet() {
+    const g = groupsNow(store.get()), out = new Set(selectedIds());
+    for (const id of [...out]) { const f = g.fleetOf(id); if (f && !isFleet(store.get().ctx.byId.get(id))) out.add(f); }
+    return out;
+  }
 
   /** The stretch that holds every event, every trip and the clock; `all` false: what lies together round the clock. */
   function fitWindow(s, all = true) {
@@ -152,16 +188,16 @@ export function initTimeline(app) {
 
   function renderEvents() {
     const s = store.get(), end = start + span;
-    const list = s.events.filter((e) => e.jd >= start && e.jd <= end);
+    const events = eventsShown(s), list = events.filter((e) => e.jd >= start && e.jd <= end);
     counted = [];
     eventsEl.innerHTML = layoutEvents(list, px, width, open ? 2 : 1, textWidth).map((g) => {
       const at = `left:${g.x.toFixed(1)}px;top:${g.row * 15}px`;
       if (g.events.length > 1) return `<button class="tl-count" data-evs="${counted.push(g.events) - 1}" style="${at}" aria-label="${g.events.length} events: open the list">${g.events.length}</button>`;
       const e = g.events[0];
-      return `<button class="tl-event${g.left ? ' left' : ''}" data-ev="${esc(e.id)}" style="${at};--c:${esc(e.color || '#ffcc66')}" aria-label="${esc(e.title)}, ${formatJd(e.jd)}"><i></i>${g.label ? `<span style="max-width:${Math.floor(g.label - 9)}px">${esc(e.title)}</span>` : ''}</button>`;
+      return `<button class="tl-event${g.left ? ' left' : ''}" data-ev="${esc(e.id)}" style="${at};--c:${esc(eventColor(e, s))}" aria-label="${esc(e.title)}, ${formatJd(e.jd)}"><i></i>${g.label ? `<span style="max-width:${Math.floor(g.label - 9)}px">${esc(e.title)}</span>` : ''}</button>`;
     }).join('');
     // how many lie outside: a small number by the arrow that leads there
-    const before = s.events.filter((e) => e.jd < start).length, after = s.events.filter((e) => e.jd > end).length;
+    const before = events.filter((e) => e.jd < start).length, after = events.filter((e) => e.jd > end).length;
     f('nL').textContent = before || '';
     f('nR').textContent = after || '';
     a('prev').title = `Previous event, departure or arrival (Shift + ,)${before ? `. ${plural(before, 'event')} before the part shown.` : ''}`;
@@ -174,21 +210,26 @@ export function initTimeline(app) {
   const markBtn = (m, cls = '') => `<button class="tl-ms${cls}" data-ms="${ms.indexOf(m)}" data-kind="${m.kind}" style="left:${pct(m.jd).toFixed(3)}%;--c:${esc(m.color)}" aria-label="${esc(m.title)}, ${formatJd(m.jd)}"></button>`;
   const impacts = (list) => list.flatMap((t) => t.marks).filter((m) => m.kind === 'impact' && m.jd >= start && m.jd <= start + span);
 
-  /** The trips as thin lines: one line for each ship while they are few, else one band, brighter where more are under way. */
+  /**
+   * The trips as thin lines: one line for each ship while they are few; else one for each faction, in its colour; else
+   * one band. The last two are brighter where more is under way.
+   */
   function renderLines() {
     if (open) { lines.innerHTML = ''; return; }
-    const sel = new Set(selectedIds());
+    const sel = selectedSet();
     const moving = laneRows(tree, () => true).filter((r) => r.kind === 'lane');
-    const line = (t, obj) => `<button class="tl-line${t.kind === 'drift' ? ' drift' : ''}${sel.has(obj.id) ? ' sel' : ''}" data-trip="${esc(t.id)}" style="${place(t.a, t.b)};--c:${esc(obj.color)}" tabindex="-1" aria-label="${esc(obj.name)}, ${esc(tripName(t))}"></button>`;
+    const line = (t, obj) => `<button class="tl-line${t.kind === 'drift' ? ' drift' : ''}${sel.has(obj.id) ? ' sel' : ''}" data-trip="${esc(t.id)}" style="${place(t.a, t.b)};--c:${esc(colorOfTrip(t))}" tabindex="-1" aria-label="${esc(obj.name)}, ${esc(tripName(t))}"></button>`;
     const rowOf = (l) => `<div class="tl-line-row">${l.trips.filter((t) => inSight(t.a, t.b)).map((t) => line(t, l.obj)).join('')}</div>`;
     let html;
+    const band = (list, cls, color, who) => {
+      const dens = tripDensity(list.filter((t) => t.kind === 'trip')), most = Math.max(1, ...dens.map((d) => d.n));
+      return `<div class="tl-line-row ${cls}">${dens.filter((d) => inSight(d.a, d.b)).map((d) => `<i data-n="${d.n}" data-who="${esc(who)}" style="${place(d.a, d.b)};opacity:${(0.3 + 0.7 * (d.n / most)).toFixed(2)}${color ? `;background:${esc(color)}` : ''}"></i>`).join('')}</div>`;
+    };
+    const named = tree.filter((g) => g.name !== '');
     if (moving.length <= FEW_SHIPS) html = moving.map(rowOf).join('');
-    else {
-      const all = moving.flatMap((l) => l.trips).filter((t) => t.kind === 'trip');
-      const dens = tripDensity(all), most = Math.max(1, ...dens.map((d) => d.n));
-      html = `<div class="tl-line-row band">${dens.filter((d) => inSight(d.a, d.b)).map((d) => `<i data-n="${d.n}" style="${place(d.a, d.b)};opacity:${(0.22 + 0.68 * (d.n / most)).toFixed(2)}"></i>`).join('')}</div>`;
-      html += moving.filter((l) => sel.has(l.obj.id)).slice(0, 3).map(rowOf).join('');
-    }
+    else if (named.length) html = tree.map((g) => band(tripsIn(g), 'fac', g.color ?? '#7d8798', g.name)).join('');
+    else html = band(moving.flatMap((l) => l.trips), 'band', null, '');
+    if (moving.length > FEW_SHIPS) html += moving.filter((l) => sel.has(l.obj.id)).slice(0, named.length ? 1 : 3).map(rowOf).join('');
     lines.innerHTML = html + impacts(moving.flatMap((l) => l.trips)).map((m) => markBtn(m)).join('');
   }
 
@@ -203,36 +244,42 @@ export function initTimeline(app) {
     const sig = `${first}|${last}`;
     if (!force && sig === drawnRows) return;
     drawnRows = sig;
-    const sel = new Set(selectedIds());
+    const sel = selectedSet();
     rowsEl.style.height = `${rows.length * ROW_PX}px`;
-    const html = rows.slice(first, last).map((r, i) => (r.kind === 'group' ? groupHtml : laneHtml)(r, sel, (first + i) * ROW_PX)).join('')
-      || '<p class="tl-none">No trips yet. When a ship is sent somewhere, its trip is a bar here, from departure to arrival.</p>';
+    const html = rows.slice(first, last).map((r, i) => (r.kind === 'group' ? groupHtml : r.kind === 'ships' ? shipsHtml : laneHtml)(r, sel, (first + i) * ROW_PX)).join('')
+      || `<p class="tl-none">${store.get().filter ? 'No trips among what is shown.' : 'No trips yet. When a ship is sent somewhere, its trip is a bar here, from departure to arrival.'}</p>`;
     if (html !== drawnHtml) { rowsEl.innerHTML = html; drawnHtml = html; } // (what has not changed is left alone, also under a click)
     // a scroll bar takes its width from the lanes: hand it to the styles, so that bars and dates stay over each other
     lanes.style.setProperty('--sb', `${lanes.offsetWidth - lanes.clientWidth}px`);
   }
 
   function laneHtml(r, sel, top) {
-    const o = r.obj, hi = sel.has(o.id), shown = r.trips.filter((t) => inSight(t.a, t.b));
+    const o = r.obj, hi = sel.has(o.id), shown = r.trips.filter((t) => inSight(t.a, t.b)), s = store.get(), g = groupsNow(s);
+    const ships = g.shipsOf(o.id).length, opened = ships > 0 && isOpenGroup(o.id), leader = isFleet(o) ? g.fleetOf(o.id) : null;
     const bars = shown.map((t, i) => {
       const x1 = px(Math.min(t.b, start + span)), w = x1 - px(Math.max(t.a, start));
-      const full = tripName(t), half = `→ ${t.to || 'open space'}`;
+      const color = colorOfTrip(t), whose = t.shared ? s.ctx.byId.get(t.shared)?.name ?? '' : '';
+      const full = `${tripName(t)}${whose ? ` · with ${whose}` : ''}`, half = `→ ${t.to || 'open space'}`;
       const label = t.kind === 'drift' ? (w > 60 ? 'drifting' : '') : w > textWidth(full) * 1.08 + 14 ? full : w > textWidth(half) * 1.08 + 14 ? half : '';
       // no room in the bar: after it, if the next one leaves enough
       const free = (shown[i + 1] ? px(shown[i + 1].a) : width) - x1 - 12;
       const beside = label || t.kind === 'drift' || t.b > start + span ? '' : free > textWidth(full) ? full : free > textWidth(half) ? half : '';
-      return `<button class="tl-bar${t.kind === 'drift' ? ' drift' : ''}${t.cut ? ' cut' : ''}" data-trip="${esc(t.id)}" style="${place(t.a, t.b)};--c:${esc(o.color)};--ink:${inkOn(o.color)}" aria-label="${esc(o.name)}, ${esc(full)}">${label ? `<span>${esc(label)}</span>` : ''}</button>${beside ? `<span class="tl-beside" style="left:${(x1 + 5).toFixed(1)}px">${esc(beside)}</span>` : ''}`;
+      return `<button class="tl-bar${t.kind === 'drift' ? ' drift' : ''}${t.cut ? ' cut' : ''}${t.shared ? ' shared' : ''}" data-trip="${esc(t.id)}" style="${place(t.a, t.b)};--c:${esc(color)};--ink:${t.shared ? '#f2f5fa' : inkOn(color)}" aria-label="${esc(o.name)}, ${esc(full)}">${label ? `<span>${esc(label)}</span>` : ''}</button>${beside ? `<span class="tl-beside" style="left:${(x1 + 5).toFixed(1)}px">${esc(beside)}</span>` : ''}`;
     }).join('');
     // (on a short bar the flip is only drawn: it sits in the middle, where a click is meant for the bar)
     const marks = shown.flatMap((t) => t.marks.filter((m) => (marksOn || m.kind === 'impact') && m.jd >= start && m.jd <= start + span)
       .map((m) => markBtn(m, m.kind === 'flip' && px(t.b) - px(t.a) < SHORT_BAR_PX ? ' quiet' : ''))).join('');
-    return `<div class="tl-row lane${hi ? ' hi' : ''}" data-lane="${esc(o.id)}" style="top:${top}px;--d:${r.depth}"><div class="tl-head"><button class="tl-name" data-obj="${esc(o.id)}" title="Select ${esc(o.name)}">${esc(o.name)}</button></div><div class="tl-track">${bars}${marks}</div></div>`;
+    return `<div class="tl-row lane${hi ? ' hi' : ''}" data-lane="${esc(o.id)}" style="top:${top}px;--d:${r.depth}"><div class="tl-head">${r.fac ? `<i class="tl-dot" style="background:${esc(r.fac.color ?? '#7d8798')}" title="${esc(r.fac.name)}"></i>` : ''}${ships ? `<button class="tl-tw" data-fold="${esc(o.id)}" aria-expanded="${opened}" title="${opened ? 'Hide' : 'Show'} the ships of ${esc(o.name)}">${opened ? '▾' : '▸'}</button>` : s.factions.length && !r.fac ? '<span class="tl-tw"></span>' : ''}<button class="tl-name" data-obj="${esc(o.id)}" title="Select ${esc(o.name)}">${esc(o.name)}</button>${ships ? `<span class="tl-x">×${ships}</span>` : ''}${leader ? `<span class="tl-n" title="It travels with ${esc(nameOf(leader))}, which sets the course">with ${esc(nameOf(leader))}</span>` : r.fac ? `<span class="tl-n">${esc(r.fac.name)}</span>` : ''}</div><div class="tl-track">${bars}${marks}</div></div>`;
   }
 
-  /** A named group: folded, when anything of it is under way; its impacts always. (None exist until there is a grouping.) */
+  const nameOf = (id) => store.get().ctx.byId.get(id)?.name ?? '';
+  /** The ships of an opened fleet, by name: they make its trips. */
+  const shipsHtml = (r, sel, top) => `<div class="tl-row ships" style="top:${top}px;--d:${r.depth}"><div class="tl-head"><span class="tl-its">${r.first ? 'Its ships, on every trip of it' : ''}</span></div><div class="tl-names">${r.ids.map((id) => `<button data-obj="${esc(id)}" class="${selectedIds().includes(id) ? 'on' : ''}" title="Select ${esc(nameOf(id))}">${esc(nameOf(id))}</button>`).join('')}</div></div>`;
+
+  /** A named group: folded, when anything of it is under way; its impacts always. */
   function groupHtml(r, sel, top) {
     const g = r.group, all = tripsIn(g), real = all.filter((t) => t.kind === 'trip'), jd = store.get().jd;
-    const under = real.filter((t) => t.a <= jd && t.b > jd).length;
+    const under = new Set(real.filter((t) => t.a <= jd && t.b > jd).map((t) => t.objId)).size;
     const has = (x) => x.lanes.some((l) => sel.has(l.obj.id)) || x.groups.some(has);
     const objs = store.get().ctx.byId;
     const blocks = mergeTrips(real).filter((b) => inSight(b.a, b.b)).map((b) => {
@@ -275,10 +322,11 @@ export function initTimeline(app) {
       setNext(`<span class="tl-gap-line"><b>${gapText(gap.b - gap.a)}</b> from ${end(gap.a, gap.na)} to ${end(gap.b, gap.nb)}</span>${drag ? '' : '<button data-a="gap-off" title="Clear the measurement (Esc)" aria-label="Clear the measurement">✕</button>'}`);
       return;
     }
-    const up = nextUp(getTrips(), s.events, s.jd);
+    const up = nextUp(shownTrips, eventsShown(s), s.jd);
     const nameOf = (t) => s.ctx.byId.get(t.objId)?.name ?? '';
     const parts = [];
-    if (up.underWay.length > 1) parts.push(`<span>Under way: ${plural(up.underWay.length, 'ship')}</span>`);
+    const going = new Set(up.underWay.map((x) => x.objId)), fleets = [...going].filter((id) => isFleet(s.ctx.byId.get(id))).length, single = going.size - fleets;
+    if (going.size > 1) parts.push(`<span>Under way: ${[fleets && plural(fleets, 'fleet'), single && plural(single, 'ship')].filter(Boolean).join(', ')}</span>`);
     const t = up.arrival ?? up.departure;
     if (t) {
       const text = t === up.arrival ? `Next arrival: ${nameOf(t)} ${/^where /.test(t.to) ? '' : 'at '}${t.to} ${soonText(t.b, s.jd)}` : `Next: ${nameOf(t)} → ${t.to || 'open space'}, leaving ${soonText(t.a, s.jd)}`;
@@ -295,12 +343,34 @@ export function initTimeline(app) {
   /** What the lanes are made of has changed (objects, trips, grouping): work the lines out again. */
   function rebuild() {
     const s = store.get();
-    const trips = getTrips();
+    const f = filterOf(s);
+    shownTrips = f ? getTrips().filter(f.trip) : getTrips();
     ms = getMilestones();
-    byTrip = new Map(trips.map((t) => [t.id, t]));
-    tree = laneTree(s.objects, trips, grouping);
-    rows = laneRows(tree, (id) => openGroups.has(id));
+    byTrip = new Map(shownTrips.map((t) => [t.id, t]));
+    tree = laneTree(s.objects, shownTrips, grouping);
+    epoch = groupsNow(s).epoch;
+    lineUp();
     steps = null;
+  }
+  /** The lines from the tree: under an opened fleet, one that names its ships (as many as their names need). */
+  function lineUp() {
+    const g = groupsNow(store.get());
+    // (a faction with one thing that moves is one line while the factions are open by themselves: that thing's own)
+    const lone = (x) => x.lanes.length === 1 && !x.groups.length && x.id.startsWith('f:') && !openGroups.has(x.id) && isOpenGroup(x.id);
+    let of = null;
+    rows = laneRows(tree, isOpenGroup).flatMap((r) => {
+      if (r.kind === 'group') { of = lone(r.group) ? r.group : null; if (of) return []; } else if (of && r.kind === 'lane') r = { ...r, depth: 0, fac: of };
+      const ids = r.kind === 'lane' && isOpenGroup(r.obj.id) ? g.shipsOf(r.obj.id) : [];
+      if (!ids.length) return [r];
+      const out = [r], room = Math.max(160, width);
+      let line = null, x = 0;
+      for (const id of ids) {
+        const w = textWidth(nameOf(id)) * 1.06 + 16;
+        if (!line || x + w > room) { line = { kind: 'ships', depth: r.depth + 1, obj: r.obj, ids: [], first: !line }; out.push(line); x = 0; }
+        line.ids.push(id); x += w;
+      }
+      return out;
+    });
   }
   function renderAll() {
     renderAxis();
@@ -317,7 +387,7 @@ export function initTimeline(app) {
   /** Bring the lane of the selected ship into sight. */
   function showSelected() {
     if (!open) return;
-    const sel = store.get().selection, i = rows.findIndex((r) => r.kind === 'lane' && r.obj.id === sel);
+    const sel = selectedSet(), i = rows.findIndex((r) => r.kind === 'lane' && sel.has(r.obj.id));
     if (i < 0) return;
     const top = i * ROW_PX, h = lanes.clientHeight;
     if (top < lanes.scrollTop) lanes.scrollTop = top;
@@ -381,10 +451,10 @@ export function initTimeline(app) {
     if (trip) {
       const t = byTrip.get(trip.dataset.trip), o = t && s.ctx.byId.get(t.objId);
       if (o && t.kind === 'drift') return `<b>${esc(o.name)}</b>: engines off, drifting since ${shortDate(t.a)} ${muted(`(${fromClock(t.a, jd)})`)}${Number.isFinite(t.b) ? `, until ${shortDate(t.b)} ${muted(`(${fromClock(t.b, jd)})`)}` : ''}`;
-      if (o) return `<b>${esc(o.name)}</b>: ${esc(t.from || 'open space')} to ${esc(t.to || 'open space')}, ${gapText(t.b - t.a)}${t.cut ? ' (not completed)' : ''} · leaves ${shortDate(t.a)} ${muted(`(${fromClock(t.a, jd)})`)}, ${t.cut ? 'engines cut' : 'arrives'} ${shortDate(t.b)} ${muted(`(${fromClock(t.b, jd)})`)}${t.marks.filter((m) => m.kind === 'flip').map((m) => ` ${muted(`· flips ${shortDate(m.jd)} (${fromClock(m.jd, jd)})`)}`).join('')}`;
+      if (o) return `<b>${esc(o.name)}</b>${t.shared ? ` with ${esc(nameOf(t.shared))}` : ''}: ${esc(t.from || 'open space')} to ${esc(t.to || 'open space')}, ${gapText(t.b - t.a)}${t.cut ? ' (not completed)' : ''} · leaves ${shortDate(t.a)} ${muted(`(${fromClock(t.a, jd)})`)}, ${t.cut ? 'engines cut' : 'arrives'} ${shortDate(t.b)} ${muted(`(${fromClock(t.b, jd)})`)}${t.marks.filter((m) => m.kind === 'flip').map((m) => ` ${muted(`· flips ${shortDate(m.jd)} (${fromClock(m.jd, jd)})`)}`).join('')}`;
     }
     const band = el.closest('[data-n]');
-    if (band) return `<b>${plural(Number(band.dataset.n), 'ship')} under way</b> ${muted('· “More” shows each of them')}`;
+    if (band) return `${band.dataset.who ? `<b>${esc(band.dataset.who)}</b>: ` : ''}<b>${plural(Number(band.dataset.n), band.dataset.who ? 'trip' : 'ship')} under way</b> ${muted('· “More” shows each of them')}`;
     const block = el.closest('[data-tip]');
     if (block) return esc(block.dataset.tip);
     if (el.closest('.tl-cursor')) return `${formatJd(jd)} ${muted('· drag to move the clock')}`;
@@ -398,7 +468,7 @@ export function initTimeline(app) {
   const eventsIn = (el) => counted[Number(el.dataset.evs)] ?? [];
   function openList(el) {
     const list = eventsIn(el), jd = store.get().jd;
-    listEl.innerHTML = list.map((e) => `<button role="menuitem" data-ev="${esc(e.id)}"><i style="background:${esc(e.color || '#ffcc66')}"></i><span>${esc(e.title)}</span><em>${shortDate(e.jd)}</em><em>${fromClock(e.jd, jd)}</em></button>`).join('');
+    listEl.innerHTML = list.map((e) => `<button role="menuitem" data-ev="${esc(e.id)}"><i style="background:${esc(eventColor(e))}"></i><span>${esc(e.title)}</span><em>${shortDate(e.jd)}</em><em>${fromClock(e.jd, jd)}</em></button>`).join('');
     listEl.hidden = false;
     showTip('');
     const r = bar.getBoundingClientRect(), b = el.getBoundingClientRect();
@@ -442,14 +512,14 @@ export function initTimeline(app) {
     return false;
   }
   function toggleGroup(id) {
-    if (openGroups.has(id)) openGroups.delete(id); else openGroups.add(id);
-    rows = laneRows(tree, (x) => openGroups.has(x));
+    openGroups.set(id, !isOpenGroup(id));
+    lineUp();
     renderRows();
   }
 
   /** The event, departure, arrival or the clock within SNAP_PX of a date, or the date itself. */
   function snap(jd) {
-    steps ??= moments(store.get().events, ms);
+    steps ??= moments(eventsShown(), msShown());
     let best = null;
     for (const m of [...steps, { jd: store.get().jd, titles: ['the clock'] }]) if (Math.abs(px(m.jd) - px(jd)) <= SNAP_PX && (!best || Math.abs(m.jd - jd) < Math.abs(best.jd - jd))) best = m;
     return best ? { jd: best.jd, name: best.titles.join(' and ') } : { jd, name: null };
@@ -581,7 +651,7 @@ export function initTimeline(app) {
 
   /** Move the clock to the event, departure or arrival before or after it. */
   function stepTo(dir) {
-    steps ??= moments(store.get().events, ms);
+    steps ??= moments(eventsShown(), msShown());
     const m = stepMoment(steps, store.get().jd, dir);
     if (!m) { say(dir > 0 ? 'Nothing later: no event, departure or arrival after this date.' : 'Nothing earlier: no event, departure or arrival before this date.'); return; }
     go(m.jd);
@@ -589,7 +659,7 @@ export function initTimeline(app) {
   }
   function addEvent() {
     const s = store.get();
-    const ev = { id: newId(), jd: s.jd, title: `Event ${s.events.length + 1}`, notes: '', color: '#ffcc66' };
+    const ev = { id: newId(), jd: s.jd, title: `Event ${s.events.length + 1}`, notes: '', color: '#ffcc66', ...linksOfFilter(s) };
     // (making the event and giving it its title in the list that opens are one step: see upsertEvent)
     upsertEvent(ev, { making: true });
     app.openEvents({ editId: ev.id, made: true });
@@ -605,8 +675,10 @@ export function initTimeline(app) {
   // ---------------------------------------------------------------- store
   store.subscribe((s, changed) => {
     const has = (...keys) => keys.some((k) => changed.includes(k));
-    if (has('events')) { steps = null; renderEvents(); renderNext(); }
-    if (has('objects')) { rebuild(); renderLines(); renderRows(); renderNext(); } // (names and colours at once; the trips follow when they have been worked out)
+    if (has('events', 'factions')) { steps = null; renderEvents(); renderNext(); }
+    // (who is in which fleet and faction changes with the date, and so does what a filter by place lets through)
+    if (has('filter')) { rebuild(); renderAll(); renderNext(); }
+    else if (has('objects', 'factions') || (has('jd') && groupsNow(s).epoch !== epoch)) { rebuild(); renderLines(); renderRows(); renderNext(); } // (names and colours at once; the trips follow when they have been worked out)
     else if (has('selection', 'multiSelection')) { showSelected(); renderLines(); renderRows(); }
     if (has('playing') && s.playing) lastInteract = -Infinity; // (play is pressed: he wants to see the clock)
     if (has('jd', 'playing')) { followTime(s); renderNext(false); }
@@ -626,7 +698,7 @@ export function initTimeline(app) {
   rebuild();
   nearClock();
   applyOpen();
-  new ResizeObserver(() => { width = strip.clientWidth || width; renderAll(); }).observe(strip);
+  new ResizeObserver(() => { width = strip.clientWidth || width; lineUp(); renderAll(); }).observe(strip);
   width = strip.clientWidth || width;
   renderAll();
   renderNext();
@@ -641,7 +713,7 @@ export function initTimeline(app) {
     get gap() { return gap; },
     setOpen, stepMoment: stepTo, toggleGroup,
     /**
-     * How the lanes are grouped (see laneTree in src/sim/trips.js); null: not at all. For factions and fleets.
+     * How the lanes are grouped (see laneTree in src/sim/trips.js) instead of by faction; null: not at all. For the tests.
      * @param {null | ((objects:Object[]) => Object[])} fn
      */
     setGrouping(fn) { grouping = fn; rebuild(); renderAll(); },

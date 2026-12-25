@@ -17,7 +17,7 @@ import { vsub, vlen } from '../astro/vec3.js';
 import { AU_KM } from '../astro/constants.js';
 import {
   createContext, carrierAt, isJoined, isWaypoint, isHold, legSpec, routePhase, routeState, terminalDrift,
-  customPosition, velocityOf, positionOf, stopStateOf, hostWorldId, existsAt, isSetAside, dependentsOf, settleDrift, checkTrips, nameOf, driveOf, DEFAULT_ACCEL_G, alongLeg,
+  customPosition, velocityOf, positionOf, stopStateOf, hostWorldId, existsAt, isSetAside, dependentsOf, settleDrift, checkTrips, stopFrameBodyOf, nameOf, driveOf, DEFAULT_ACCEL_G, alongLeg,
 } from './custom.js';
 import { workOut } from './upgradeRoutes.js';
 
@@ -122,6 +122,7 @@ export function buildGroups(objects, factions) {
       bodyOf: (id) => { const l = leaderOf(id); return [l, ...under(l, [])]; },
       /** what is drawn for this object: itself, or the leading fleet that carries it */
       carrierOf: leaderOf,
+      name: (id) => byId.get(id)?.name ?? '',
       factionOf: (id) => factionOf.get(id) ?? null,
       colorOf: (id) => factionById.get(factionOf.get(id))?.color ?? byId.get(id)?.color ?? '#9aa6b8',
     };
@@ -146,9 +147,6 @@ export function groupsOf(state) {
 }
 /** Who is in what on the clock's date. */
 export const groupsNow = (state) => groupsOf(state).at(state.jd);
-
-/** "Second Fleet ×14" needs the number; "" for a fleet with no ships listed. */
-export const countText = (n) => (n ? `×${n}` : '');
 
 // ---------------------------------------------------------------------------------------------- places and routes
 
@@ -208,10 +206,17 @@ function historyUntil(o, jd, ctx) {
   return keep;
 }
 
+/** The world an object is at or round at a date; also at the very moment it sets out from it, or gets there. */
+function worldAt(id, jd, ctx) {
+  const c = carrierAt(id, jd, ctx);
+  if (c?.kind !== 'leg') return hostWorldId(id, jd, ctx);
+  const A = c.obj.motion.stops[c.leg], B = c.obj.motion.stops[c.leg + 1];
+  return A.departJd === jd ? stopFrameBodyOf(A, ctx) : !B.aborted && B.arriveJd === jd ? stopFrameBodyOf(B, ctx) : null;
+}
 /** Are two objects at the same place at a date: at the same world, or at one point of the same course? */
 export function areTogether(a, b, jd, ctx) {
   if (isSetAside(a.id, ctx) || isSetAside(b.id, ctx)) return false;
-  const wa = hostWorldId(a.id, jd, ctx), wb = hostWorldId(b.id, jd, ctx);
+  const wa = worldAt(a.id, jd, ctx), wb = worldAt(b.id, jd, ctx);
   if (wa || wb) return wa === wb;
   const d = vlen(vsub(customPosition(a, jd, ctx), customPosition(b, jd, ctx))) * AU_KM;
   return d < TOGETHER_KM && vlen(vsub(velocityOf(a.id, jd, ctx), velocityOf(b.id, jd, ctx))) < TOGETHER_AU_DAY;

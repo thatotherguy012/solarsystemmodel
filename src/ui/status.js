@@ -4,9 +4,10 @@ import { vlen } from '../astro/vec3.js';
 import { formatJd } from '../astro/time.js';
 import { getBody } from '../sim/ephemeris.js';
 import {
-  nameOf, nameOfStop, routePhase, legData, terminalDrift, velocityOf, existsAt, isWaypoint, isHold, legSpec, problemOf, parentName, isKeptPlace, atKeptPlace,
+  nameOf, nameOfStop, routePhase, legData, terminalDrift, velocityOf, existsAt, isWaypoint, isHold, legSpec, problemOf, parentName, isKeptPlace, atKeptPlace, isJoined,
 } from '../sim/custom.js';
 import { thrustSummary } from '../sim/legPhysics.js';
+import { stayAt, isFleet } from '../sim/fleets.js';
 import { fmtKmS, fmtDuration } from './format.js';
 
 /** "2187-05-14" (or with the time when it is less than 3 days away). */
@@ -46,6 +47,8 @@ export function whereShort(o, jd, ctx) {
   const place = (m) => (m?.kind === 'orbit' || m?.kind === 'colocated' ? parentName(m, ctx)
     : m?.kind === 'lagrange' ? `${nameOf(m.primary, ctx)}–${nameOf(m.secondary, ctx)} ${m.point}` : 'in space');
   const m = o.motion || {};
+  const stay = stayAt(o, jd), fleet = stay && ctx.byId.get(stay.fleet);
+  if (fleet) return isFleet(o) ? `with ${fleet.name}` : whereShort(fleet, jd, ctx); // (a ship is where its fleet is)
   if (m.kind !== 'route') return place(m);
   const at = (stop) => (stop.ref || stop.was ? nameOfStop(stop, ctx) : isHold(stop) ? place(stop.motion) : 'in space');
   const ph = routePhase(m, jd);
@@ -90,6 +93,12 @@ export function statusOf(id, jd, ctx) {
     return { text: o.existsFromJd != null && jd < o.existsFromJd ? `Does not exist yet (from ${whenText(o.existsFromJd, jd)})` : 'No longer exists', kind: 'inactive' };
   }
   const m = o.motion || {};
+  // in a fleet, or travelling with one: what that fleet is doing, and which it is
+  const stay = stayAt(o, jd), fleet = stay && ctx.byId.get(stay.fleet);
+  if (fleet) {
+    const st = statusOf(fleet.id, jd, ctx), until = Number.isFinite(stay.until) ? ` until ${whenText(stay.until, jd)}` : '';
+    return { text: `${isFleet(o) ? 'With' : 'In'} ${fleet.name}${until}${st.text ? ` · ${st.text[0].toLowerCase()}${st.text.slice(1)}` : ''}`, kind: st.kind };
+  }
   if (m.kind !== 'route') return { text: motionText(m, ctx), kind: 'static' };
   const ph = routePhase(m, jd);
   const speed = () => fmtKmS(vlen(velocityOf(o.id, jd, ctx)));
@@ -127,19 +136,22 @@ export function statusOf(id, jd, ctx) {
   }
   if (ph.kind === 'invalid') return { text: 'Route has no stops', kind: 'static' };
   const stop = m.stops[ph.stop];
-  const next = stop.departJd != null && ph.stop < m.stops.length - 1 ? ` · departs ${whenText(stop.departJd, jd)} (${inText(stop.departJd, jd)})` : '';
+  const then = m.stops[ph.stop + 1], joins = isJoined(then) && then.arriveJd === stop.departJd ? nameOf(then.ref, ctx) : null;
+  const next = joins ? ` · ${isFleet(o) ? 'attached to' : 'joins'} ${joins} ${whenText(stop.departJd, jd)} (${inText(stop.departJd, jd)})` : stop.departJd != null && ph.stop < m.stops.length - 1 ? ` · departs ${whenText(stop.departJd, jd)} (${inText(stop.departJd, jd)})` : '';
   return { text: `${stopText(stop, ctx)}${next}`, kind: 'parked' };
 }
 
 /** ETA, peak speed and Δv of the current (or next) leg of a ship, for the Simple inspector. */
 export function tripFacts(o, jd, ctx) {
+  const stay = stayAt(o, jd), fleet = stay && ctx.byId.get(stay.fleet);
+  if (fleet) return tripFacts(fleet, jd, ctx); // (its fleet's trip is its trip)
   const m = o.motion;
   if (m?.kind !== 'route') return null;
   const ph = routePhase(m, jd);
   let i = null;
   if (ph.kind === 'transit') i = ph.leg;
   else if ((ph.kind === 'before' || ph.kind === 'parked') && ph.stop < m.stops.length - 1 && m.stops[ph.stop].departJd != null) i = ph.stop;
-  if (i == null) return null;
+  if (i == null || m.stops[i + 1].arriveJd === m.stops[i].departJd) return null; // (joining or leaving a fleet is no trip)
   const leg = legData(o, i, ctx);
   const out = { to: nameOfStop(leg.toStop, ctx), profile: leg.profile, departJd: leg.t0, arriveJd: leg.t1, mode: leg.mode, leg };
   if (leg.profile === 'thrust') {

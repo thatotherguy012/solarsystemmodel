@@ -291,6 +291,22 @@ test('a fleet\'s past is changed: ships that left later leave from where it then
   assert.deepEqual(again.objects.map((o) => o.motion), res.objects.map((o) => o.motion));
 });
 
+test('a fleet that sails at the very moment others joined it takes them along; and one can join it at that moment', () => {
+  const list = [fleet('f', 'Second Fleet', at('mars')), fleet('g', 'Grey Squadron', orbit('mars', 20000)), ship('k', 'Kestrel', at('mars')), ship('l', 'Late', at('mars'))], c0 = context(list);
+  const l1 = F.joinFleet(list, ['g', 'k'], 'f', T, c0), c1 = context(l1), p = planCourse(by(l1, 'f'), { ref: 'jupiter' }, {}, T, c1);
+  const res = F.followFleets(l1.map((o) => (o.id === 'f' ? { ...o, motion: p.apply(true) } : o)), c1), c2 = context(res.objects);
+  assert.deepEqual([res.moved, res.missed], [[], []]);
+  for (const id of ['g', 'k']) assert.ok(apart(id, 'f', T + 9, c2) < EXACT);
+  assert.equal(F.whyNotJoin(by(res.objects, 'l'), by(res.objects, 'f'), T, c2), null, 'it is just leaving Mars');
+  assert.match(F.whyNotJoin(by(res.objects, 'l'), by(res.objects, 'f'), T + 0.01, c2), /is not where Second Fleet is/);
+  // sent away again a day later, at a moment when others leave it
+  const l3 = leave(res.objects, 'k', T + 3, c2), c3 = context(l3), q = planCourse(by(l3, 'f'), { ref: 'venus' }, {}, T + 3, c3);
+  const r2 = F.followFleets(l3.map((o) => (o.id === 'f' ? { ...o, motion: q.apply(true) } : o)), c3), c4 = context(r2.objects);
+  sound(c4);
+  assert.ok(apart('k', 'jupiter', T + 400, c4) < EXACT, 'it finishes the trip it was on');
+  assert.ok(apart('g', 'f', T + 40, c4) < EXACT);
+});
+
 test('nothing changes when the fleet is where it was: only what really changed is worked out again', () => {
   const f = fleet('f', 'Second Fleet', trip('earth', 5, { ref: 'mars', departStr: '+60' }, { ref: 'ceres' }));
   let list = [f, ship('k', 'Kestrel', inFleet('f'))];

@@ -7,9 +7,10 @@ import { checkTrips, dependentsOf, onProblems } from '../sim/custom.js';
 import { openModal, modalOpen, whenNoModal, h } from './modal.js';
 import { esc } from './format.js';
 
-/** "Alpha", "Alpha and Bravo", "Alpha, Bravo and Charlie" (in bold). */
+/** "Alpha", "Alpha and Bravo", "Alpha, Bravo and Charlie" (in bold); of a whole fleet the first few, and how many more. */
 const names = (list) => {
   const b = list.map((n) => `<b>${esc(n)}</b>`);
+  if (b.length > 8) return `${b.slice(0, 5).join(', ')} and ${b.length - 5} more`;
   return b.length < 3 ? b.join(' and ') : `${b.slice(0, -1).join(', ')} and ${b[b.length - 1]}`;
 };
 

@@ -35,6 +35,11 @@ import { initGlobePicker } from './ui/globePicker.js';
 import { initStoryFileUi } from './ui/storyFileUi.js';
 import { initHistoryUi } from './ui/historyUi.js';
 import { initSetAsideNotice } from './ui/setAside.js';
+import { initFactionPanel } from './ui/factionPanel.js';
+import { initFilterMenu } from './ui/filterMenu.js';
+import { initGroupNotices } from './ui/groupNotices.js';
+import { initPilePop } from './ui/pilePop.js';
+import { readPileId } from './scene/customObjects.js';
 
 initEphemeris(buildCatalog());
 
@@ -68,6 +73,13 @@ const app = {
    */
   pick(id, ev = null) {
     const s = store.get();
+    // A folded line in the view ("Navy ×32" at Earth) stands for many: a click opens the list of them. Where one place is
+    // wanted (a destination, something to measure to, something to look at) it means the world it stands at.
+    const pile = readPileId(id);
+    if (pile) {
+      if (!(s.globePick || s.beThere || s.command || s.measureArmed)) { app.piles?.open(id, ev); return; }
+      id = pile.at;
+    }
     // While a place is being picked on a globe, clicks belong to the picker. In "View from here" a click on something
     // in the sky turns the view to it: the selection and the followed object stay as they are, to be put back on leaving.
     if (s.globePick) return;
@@ -117,7 +129,7 @@ const app = {
 app.view = createRenderer(document.getElementById('canvas-host'), {
   onPick: (id, ev) => app.pick(id, ev),
   onEmptyClick: (ev) => app.emptyClick(ev),
-  onHover: (id, ev) => app.commands?.onHover(id, ev) ?? false,
+  onHover: (id, ev) => app.commands?.onHover(readPileId(id)?.at ?? id, ev) ?? false,
   // how much of the picture the inspector covers at the right edge (px): the words at the pointer keep clear of it
   coveredRight: () => { const r = document.getElementById('inspector').getBoundingClientRect(); return r.width > 60 ? window.innerWidth - r.left : 0; },
   // "View from here" could not stand at the place after all (the view has already gone back): say why
@@ -132,6 +144,10 @@ onTrajectoryUpdate(() => {
 app.panels = initPanels(app);
 app.sidebar = initSidebar(app);
 initTopbar(app);
+// Factions: the tab beside the object list; the filter "Show only …" in the top row
+app.factions = initFactionPanel(app);
+app.filter = initFilterMenu(app);
+app.piles = initPilePop(app);
 // Undo and redo: Ctrl+Z, Ctrl+Y, the pair of buttons in the top bar, and the Undo on the line after a change
 app.history = initHistoryUi(app);
 app.commands = initCommandBar(app);
@@ -145,6 +161,8 @@ initGlobePicker(app);
 app.beTherePanel = initBeTherePanel(app);
 // The story file (a real file of the user's, written after every save), the dated copies, and every failure to save
 app.storyFile = initStoryFileUi(app, stored);
+// Factions and older copies of the tool: a copy before they are first saved, and word of what was put back
+initGroupNotices(app);
 
 // ---- overlays: camera info + measurement banner
 const camInfo = document.getElementById('camera-info');

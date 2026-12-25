@@ -12,6 +12,7 @@ import { legData, legSpec, legArrival, nameOf, nameOfStop, positionOf, isWaypoin
 import { ballisticSummary, routeFlybys, thrustSummary } from './legPhysics.js';
 import { getBody, getPerturbers } from './ephemeris.js';
 import { computeTrips } from './trips.js';
+import { staysOf, groupsOf, isFleet } from './fleets.js';
 
 /** Milestone kinds with display labels (order = typical order along a leg). */
 export const MILESTONE_KINDS = {
@@ -23,6 +24,8 @@ export const MILESTONE_KINDS = {
   course: 'Course change',
   engines: 'Engines off',
   arrive: 'Arrival',
+  join: 'Joins a fleet',
+  leave: 'Leaves its fleet',
 };
 
 /** Samples per leg when searching straight / thrust legs for planetary approaches (refined afterwards). */
@@ -131,12 +134,18 @@ function sampledApproaches(obj, leg, ctx, tEnd = leg.t1) {
  * Derive the milestones of every custom object with a route.
  * @param {Object[]} objects custom objects
  * @param {import('./custom.js').CustomContext} ctx
+ * @param {(id:string, jd:number) => string} [colorOf] an object's colour on a date (default: its own)
  * @returns {Milestone[]} sorted by date
  */
-export function computeMilestones(objects, ctx) {
+export function computeMilestones(objects, ctx, colorOf = null) {
   const out = [];
   for (const o of objects) {
     const m = o.motion;
+    if (!isSetAside(o.id, ctx)) for (const b of staysOf(o)) {
+      const base = { objId: o.id, objName: o.name, color: o.color || '#ff8800', leg: b.stop ?? 0, bodyId: null, detail: '' }, fleet = nameOf(b.fleet, ctx), own = isFleet(o);
+      if (Number.isFinite(b.from)) out.push({ ...base, id: `${o.id}:join:${b.stop}`, kind: 'join', jd: b.from, title: own ? `${o.name} is attached to ${fleet}` : `${o.name} joins ${fleet}` });
+      if (Number.isFinite(b.until)) out.push({ ...base, id: `${o.id}:leave:${b.stop}`, kind: 'leave', jd: b.until, title: own ? `${o.name} is detached from ${fleet}` : `${o.name} leaves ${fleet}` });
+    }
     if (m?.kind !== 'route' || !Array.isArray(m.stops) || m.stops.length < 2) continue;
     if (isSetAside(o.id, ctx)) continue; // (no trip is worked out for an object that is set aside, so there is nothing to mark)
     try {
@@ -146,6 +155,7 @@ export function computeMilestones(objects, ctx) {
       if (import.meta.env?.DEV) console.warn('milestones:', o.name, err);
     }
   }
+  if (colorOf) for (const x of out) x.color = colorOf(x.objId, x.jd) ?? x.color;
   out.sort((a, b) => a.jd - b.jd || a.objName.localeCompare(b.objName));
   return out;
 }
@@ -163,7 +173,9 @@ function routeMilestones(o, ctx, out) {
     const A = m.stops[i], B = m.stops[i + 1];
     if (A.departJd == null || B.arriveJd == null || !(B.arriveJd > A.departJd)) continue;
     const leg = legData(o, i, ctx, 0);
-    const from = stopName(A, ctx), to = stopName(leg.toStop, ctx); // a cut leg keeps its original destination
+    // (the rest of the trip its fleet was on when it left it: only what happens from then on is its own)
+    const mine = leg.tStart ?? -Infinity, along = leg.tStart != null;
+    const from = stopName(along ? leg.fromStop : A, ctx), to = stopName(leg.toStop, ctx); // a cut leg keeps its original destination
     const ts = leg.profile === 'thrust' ? thrustSummary(leg) : null;
     const tArr = leg.cut ? leg.tEnd : ts && !ts.failed ? ts.arriveJd : leg.t1; // when the leg actually ends
     const T = tArr - leg.t0;
@@ -175,13 +187,13 @@ function routeMilestones(o, ctx, out) {
     // departures (not after a course change or into a drift: those have their own milestones)
     // (a stay with a ship that was deleted since is kept as two points with a straight line between: no milestones of its own)
     const stay = !!A.was && !!B.was && isWaypoint(A) && isWaypoint(B) && leg.profile === 'linear';
-    if (!leg.depFlyby && (!isWaypoint(A) || A.was) && leg.profile !== 'drift' && !stay) {
+    if (!along && !leg.depFlyby && (!isWaypoint(A) || A.was) && leg.profile !== 'drift' && !stay) {
       push('depart', i, leg.t0, `${o.name} departs ${from}`,
         `for ${to} · ${prof} · ${days(leg.cut ? leg.t1 - leg.t0 : T)} · ${dist(leg.D)}${sum ? ` · v∞ ${kms(sum.vinfDep)}, burn ${kms(sum.dep.dv)}` : ''}`, { bodyId: A.ref ?? null });
     }
 
     const flip = legFlipJd(leg);
-    if (flip != null && flip < tArr) {
+    if (flip != null && flip < tArr && flip >= mine) {
       const peak = ts && !ts.failed ? ts.peakSpeed : leg.vPeak;
       const arrive = ts && !ts.failed ? ts.arriveJd : leg.t1;
       push('flip', i, flip, `${o.name} flips (turnover)`, `${from} → ${to} · peak ${kms(peak)} · then decelerates for ${days(arrive - flip)}`);
@@ -203,6 +215,7 @@ function routeMilestones(o, ctx, out) {
       approaches = sa.filter((c) => c.distAu < 2 * c.soiAu && c.distAu >= c.radiusAu);
       impacts = sa.filter((c) => c.distAu < c.radiusAu);
     }
+    if (along) { approaches = approaches.filter((c) => c.jd >= mine); impacts = impacts.filter((c) => c.jd >= mine); }
     const impacted = new Set(impacts.map((x) => x.id));
     for (const c of approaches) {
       if (impacted.has(c.id)) continue;
@@ -261,7 +274,8 @@ const listeners = new Set();
 function recompute() {
   timer = null;
   const s = store.get();
-  current = computeMilestones(s.objects, s.ctx);
+  const groups = groupsOf(s);
+  current = computeMilestones(s.objects, s.ctx, (id, jd) => groups.at(jd).colorOf(id));
   trips = null;
   version++;
   for (const fn of listeners) {
@@ -281,7 +295,7 @@ function schedule() {
 export function startMilestones() {
   if (started) return;
   started = true;
-  store.subscribe((_s, changed) => { if (changed.includes('objects') || changed.includes('ctx')) schedule(); });
+  store.subscribe((_s, changed) => { if (changed.includes('objects') || changed.includes('ctx') || changed.includes('factions')) schedule(); });
   onTrajectoryUpdate(schedule);
   recompute();
 }
