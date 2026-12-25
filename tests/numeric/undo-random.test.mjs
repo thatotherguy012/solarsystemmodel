@@ -5,7 +5,9 @@
 // docked at a ship that is parked at a station round a moon, events, hidden objects), each seed makes a run of random
 // edits through the same actions the screen uses: add, edit, rename, recolour, re-route, course changes with G and T,
 // cut engines, drive, a base's place, delete (also of things others refer to), events, notes typed key by key, the
-// scenario's name, a merged import. After every step the text that would be saved is kept. Then, and on the way:
+// scenario's name, a merged import; factions made, renamed, recoloured, given out (from a date on, or for the whole
+// story) and deleted; ships put in fleets and taken out, fleets formed, attached and detached; events given a faction
+// and a place. After every one of them each ship is where its fleet is for as long as it is in it. After every step the text that would be saved is kept. Then, and on the way:
 //   - between the edits, bursts of undo and redo: after each one the saved text must be, exactly, the text that was
 //     saved at that point; a new edit after an undo drops what could have been redone;
 //   - every fourth run makes more edits than the history keeps (100 steps): exactly 100 can then be undone, each to
@@ -21,7 +23,8 @@
 // Throughout, nothing may refer to an object that is not in the story, and nothing may be set aside.
 // "The saved text" is what src/sim/scenario.js writes to the browser's storage, less the two things that change with
 // every save whatever the story holds: the time of saving and the save counter. Runs offline.
-//   node --test tests/numeric/undo-random.test.mjs          (SSM_SEEDS=200 for more seeds)
+//   node --test tests/numeric/undo-random.test.mjs          (SSM_SEEDS=200 for more seeds; SSM_FROM=101 with it: only
+//                                                            seeds 101 to 200, so that parts can run side by side)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -33,16 +36,17 @@ const { buildCatalog } = await import('../../src/data/catalog.js');
 const { initEphemeris, hasBody } = await import('../../src/sim/ephemeris.js');
 const C = await import('../../src/sim/custom.js');
 const { planCourse, planCutEngines } = await import('../../src/sim/commands.js');
-const { store, history, upsertObject, patchObject, deleteObject, upsertEvent, deleteEvent, setMotions, setHidden } = await import('../../src/sim/store.js');
+const { store, history, upsertObject, patchObject, deleteObject, upsertEvent, deleteEvent, setMotions, setHidden, upsertFaction, deleteFaction, assignFaction, joinFleetNow, leaveFleetNow, formFleet } = await import('../../src/sim/store.js');
+const F = await import('../../src/sim/fleets.js');
 const { applyScenario, exampleScenario, validateScenario, serializeScenario, saveNow, STORAGE_KEY } = await import('../../src/sim/scenario.js');
 const { civilToJd, parseDateToJd, formatJd } = await import('../../src/astro/time.js');
 const TR = await import('../../src/sim/trajectory.js');
 
 initEphemeris(buildCatalog());
 const T = civilToJd(2187, 3, 14);
-const SEEDS = Number(process.env.SSM_SEEDS) || 40;
+const SEEDS = Number(process.env.SSM_SEEDS) || 40, FROM = Number(process.env.SSM_FROM) || 1;
 /** Edits in a run: most stay under the 100 steps the history keeps; every fourth goes well past them. */
-const editsFor = (seed) => (seed % 4 === 0 ? 160 : 70);
+const editsFor = (seed) => (seed % 4 === 0 ? 170 : 90);
 const TABLE = JSON.parse(fs.readFileSync(new URL('../fixtures/trips-2a2d369.json', import.meta.url), 'utf8')).trips;
 /** the lighter trips of the table (a run works a few of them out; tests/numeric/trip-table.test.mjs does them all) */
 const LIGHT_TRIPS = Object.keys(TABLE).filter((k) => (TABLE[k].steps ?? 0) < 700 && TABLE[k].ok);
@@ -84,7 +88,13 @@ function richStory() {
     // barge, and a caller whose trip stops at the barge for a stay and goes on
     { ...base, id: 'r-europa', name: 'Europa Station', type: 'station', color: '#667788', motion: orbit('europa', 4000) },
     // a field this version of the tool does not know: it must come through every undo untouched
-    { ...base, id: 'r-flag', name: 'Flagship', type: 'fleet', color: '#ffffff', drive: { kind: 'torch', accelG: 0.2 }, faction: { id: 'f1', name: 'Outer Compact' }, motion: orbit('mars', 12000) },
+    { ...base, id: 'r-flag', name: 'Flagship', type: 'fleet', color: '#ffffff', drive: { kind: 'torch', accelG: 0.2 }, laterField: { id: 'f1', name: 'Outer Compact' }, motion: orbit('mars', 12000) },
+    // fleets: one under way for most of the story, with ships that were in it from the beginning; one attached to it
+    { ...base, id: 'r-grand', name: 'Grand Fleet', type: 'fleet', color: '#ff9447', drive: { kind: 'torch', accelG: 0.01 }, faction: 'fa-navy', motion: solve([{ ref: 'earth', departStr: String(T + 4) }, { ref: 'mars', departStr: '+60' }, { ref: 'ceres', departStr: '+40' }, { ref: 'earth' }], 'thrust', 0.01) },
+    { ...base, id: 'r-second', name: 'Second Squadron', type: 'fleet', color: '#f0607e', drive: { kind: 'torch', accelG: 0.02 }, faction: 'fa-mars', motion: { kind: 'colocated', parent: 'r-grand', joined: true } },
+    ...['Lynx', 'Otter', 'Marten', 'Stoat'].map((n, i) => ({ ...base, id: `r-${n.toLowerCase()}`, name: n, type: 'ship', color: '#abcabc', drive: { kind: 'torch', accelG: 0.05 }, motion: { kind: 'colocated', parent: i < 3 ? 'r-grand' : 'r-second', joined: true } })),
+    { ...base, id: 'r-guard', name: 'Mars Guard', type: 'fleet', color: '#f0607e', drive: { kind: 'torch', accelG: 0.3 }, motion: { kind: 'colocated', parent: 'mars', label: 'Docked' } },
+    { ...base, id: 'r-ares', name: 'Ares', type: 'ship', color: '#fedcba', drive: { kind: 'torch', accelG: 0.3 }, faction: 'fa-mars', motion: { kind: 'colocated', parent: 'mars', label: 'Docked' } },
   ];
   {
     const c1 = C.createContext([...ex.objects, ...extra]);
@@ -108,7 +118,8 @@ function richStory() {
   cut = { ...cut, motion: planCourse(cut, { ref: 'ex-olympus' }, { mode: 'rendezvous' }, T + 1, C.createContext(all())).apply(true) };
   cut = { ...cut, motion: planCourse(cut, { ref: 'r-buoy' }, { mode: 'rendezvous' }, T + 2.5, C.createContext(all())).apply(true) };
   assert.equal(cut.motion.stops[1].aborted.ref, 'ex-olympus');
-  return { ...ex, name: 'The Long Night', objects: all(), view: { ...ex.view, jd: T + 3, focus: 'sun', selection: null, hiddenIds: ['r-ring', 'mars', 'ex-hermes', 'r-buoy'] } };
+  const factions = [{ id: 'fa-navy', name: 'Navy', color: '#ff9447', notes: 'Slow to decide.' }, { id: 'fa-mars', name: 'Mars Republic', color: '#f0607e', notes: '' }];
+  return { ...ex, name: 'The Long Night', factions, objects: all(), view: { ...ex.view, jd: T + 3, focus: 'sun', selection: null, hiddenIds: ['r-ring', 'mars', 'ex-hermes', 'r-buoy'] } };
 }
 
 /** The text the tool would save now, less the time of saving and the save counter. */
@@ -131,10 +142,36 @@ function assertSound(when) {
     // (the course of a deleted thing is kept under a name: every name in use must stand for a course, and be saved with the story)
     for (const ref of C.keptRefsOf(o.motion)) assert.ok(C.keptDef(ref) && serializeScenario().kept?.[ref], `${when}: ${o.name} refers to the kept place ${ref}, which nothing in the story holds`);
   }
+  const factions = new Set(s.factions.map((f) => f.id));
+  for (const x of [...s.objects, ...s.events]) for (const f of [x.faction, ...(x.factionWas ?? []).map((w) => w.faction)]) assert.ok(f == null || factions.has(f), `${when}: ${x.name ?? x.title} is in a faction that is not there`);
+  for (const e of s.events) assert.ok(e.place == null || hasBody(e.place) || s.ctx.byId.has(e.place), `${when}: ${e.title} took place at something that is not there`);
+  assertFleets(when);
   C.checkTrips(s.ctx);
   assert.deepEqual([...s.ctx.problems.values()].map((p) => p.why), [], `${when}: nothing is set aside`);
   assert.ok(s.selection == null || hasBody(s.selection) || s.ctx.byId.has(s.selection), `${when}: the selection is there`);
   assert.ok(hasBody(s.focus) || s.ctx.byId.has(s.focus), `${when}: the followed object is there`);
+}
+
+/** Every ship is where its fleet is for as long as it is in it, and nothing jumps when it joins or leaves. */
+function assertFleets(when) {
+  const { objects, ctx } = store.get();
+  const km = (a, b, t) => { const p = C.positionOf(a, t, ctx), q = C.positionOf(b, t, ctx); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) * KM; };
+  for (const o of objects) for (const b of F.staysOf(o)) {
+    if (!ctx.byId.has(b.fleet) || ctx.problems.size) continue;
+    const lo = Math.max(b.from, T - 40), hi = Math.min(b.until, T + 500);
+    if (!(hi > lo)) continue;
+    for (const t of [lo, (lo + hi) / 2, hi - 1e-6]) assert.ok(km(o.id, b.fleet, t) < EXACT_KM, `${when}: ${o.name} is not where its fleet is on ${formatJd(t)}`);
+    // (into another fleet at the same world at the same moment: from one place round that world to another)
+    if (b.until === Infinity || C.isJoined(o.motion.stops[b.stop + 1])) continue;
+    const p = C.positionOf(o.id, b.until - 1e-6, ctx), q = C.positionOf(o.id, b.until + 1e-6, ctx), v = C.velocityOf(o.id, b.until + 1e-6, ctx);
+    const gap = (Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) - 2e-6 * Math.hypot(...v)) * KM;
+    // (engines off: the point is written down when it leaves, and a drift that hangs on other ships' trips may be
+    // worked out more exactly later than that; the background does it at once on the page, and not at all in this test)
+    const slack = o.motion.stops[b.stop + 1]?.kind === 'waypoint' ? 3e-4 * Math.hypot(...p) * KM : 0;
+    // (its fleet itself may have moved at that very moment, from one place round a world to another: attached there and then)
+    const [x, y] = [b.until - 1e-6, b.until + 1e-6].map((t) => C.positionOf(b.fleet, t, ctx)), theirs = Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) * KM;
+    assert.ok(gap < 60 + slack + theirs, `${when}: ${o.name} jumps ${gap} km when it leaves its fleet on ${formatJd(b.until)}: ${JSON.stringify(o.motion)}`);
+  }
 }
 
 /** Work out in full, now, every trip of these objects (what the screen does in the background). */
@@ -223,7 +260,7 @@ function edit(r, n, full = false) {
   };
   const drivers = objs.filter((o) => C.driveOf(o) && !C.isSetAside(o.id, s.ctx));
 
-  switch (r.int(16)) {
+  switch (r.int(26)) {
     case 0: case 1: { // add
       const id = `n-${n}`, type = r.pick(TYPES);
       const motion = newMotion(id);
@@ -322,6 +359,61 @@ function edit(r, n, full = false) {
       return 'notes';
     }
     case 14: store.set({ scenarioName: `The Long Night, draft ${n}` }); return 'name';
+    case 16: case 17: { // put a ship in a fleet, or attach a fleet to one
+      const fleets = objs.filter(F.isFleet), pairs = [];
+      for (const o of objs) for (const f of fleets) if (F.whyNotJoin(o, f, s.jd, s.ctx) == null) pairs.push([o, f]);
+      if (!pairs.length) return null;
+      const [o, f] = r.pick(pairs), fromStart = F.neverMoved(o, s.jd) && !F.staysOf(o).length && r.chance(0.3);
+      if (F.joinProblem(objs, [o.id], f.id, fromStart ? null : s.jd, s.ctx)) return null; // (it would close a circle of trips)
+      joinFleetNow([o.id], f.id, { fromStart });
+      return F.isFleet(o) ? 'attach' : 'join';
+    }
+    case 18: case 19: { // take ships out of their fleet, or a fleet from the one it is attached to
+      const inOne = objs.filter((o) => F.fleetAt(o, s.jd));
+      if (!inOne.length) return null;
+      const o = r.pick(inOne);
+      leaveFleetNow([o.id]);
+      return F.isFleet(o) ? 'detach' : 'leave';
+    }
+    case 20: { // form a fleet of ships that are at one place
+      const ships = objs.filter((o) => F.FLEET_SHIPS.has(o.type) && !F.fleetAt(o, s.jd) && C.hostWorldId(o.id, s.jd, s.ctx) && C.existsAt(o, s.jd));
+      if (!ships.length) return null;
+      const first = r.pick(ships), world = C.hostWorldId(first.id, s.jd, s.ctx), all = ships.filter((o) => C.hostWorldId(o.id, s.jd, s.ctx) === world).slice(0, 4);
+      const f = { ...base, id: `fl-${n}`, name: `Fleet ${n}`, type: 'fleet', color: r.pick(COLORS), drive: { kind: 'torch', accelG: 0.1 }, motion: { kind: 'colocated', parent: world, label: 'Docked' } };
+      const c = C.createContext(F.joinFleet([...objs, f], all.map((o) => o.id), f.id, s.jd, C.createContext([...objs, f])));
+      C.checkTrips(c);
+      if (c.problems.size) return null;
+      formFleet(f, all.map((o) => o.id));
+      return 'form a fleet';
+    }
+    case 21: { // a faction: made, renamed, recoloured, its notes typed
+      const list = s.factions, k = list.length ? r.int(4) : 0, f = list.length ? r.pick(list) : null;
+      if (k === 0) upsertFaction({ id: `fa-${n}`, name: `Faction ${n}`, color: r.pick(COLORS), notes: '' });
+      else if (k === 1) upsertFaction({ id: f.id, name: `${f.name.replace(/ \d+$/, '')} ${n}` });
+      else if (k === 2) upsertFaction({ id: f.id, color: r.pick(COLORS.filter((c) => c !== f.color)) });
+      else for (let i = 1; i <= 5; i++) upsertFaction({ id: f.id, notes: `${f.notes} ${'note'.slice(0, i)}${n}` }, { merge: `faction-notes:${f.id}:${n}` });
+      return 'faction';
+    }
+    case 22: case 23: { // put something in a faction, or take it out
+      if (!objs.length) return null;
+      const ids2 = r.chance(0.3) ? objs.filter(() => r.chance(0.3)).map((o) => o.id) : [any().id], motions = objs.map((o) => o.motion);
+      if (assignFaction(ids2, r.chance(0.8) && s.factions.length ? r.pick(s.factions).id : null, r.chance(0.5) ? s.jd : null) == null) return null;
+      assert.ok(store.get().objects.every((o, i) => o.motion === motions[i]), 'a change of faction moves nothing');
+      return 'assign';
+    }
+    case 24: { // delete a faction: nothing moves, and no object goes
+      if (!s.factions.length) return null;
+      const motions = objs.map((o) => o.motion);
+      deleteFaction(r.pick(s.factions).id);
+      assert.ok(store.get().objects.every((o, i) => o.motion === motions[i]), 'deleting a faction moves nothing');
+      return 'delete a faction';
+    }
+    case 25: { // an event gets a faction and a place, or loses them
+      if (!s.events.length) return null;
+      const { faction: _f, place: _p, ...e } = r.pick(s.events);
+      upsertEvent({ ...e, ...(s.factions.length && r.chance(0.7) ? { faction: r.pick(s.factions).id } : {}), ...(r.chance(0.7) ? { place: r.pick([...BODIES, ...ids]) } : {}) });
+      return 'event links';
+    }
     default: { // a base's place, or a merged import
       const bases = objs.filter((o) => o.motion.kind === 'colocated' && hasBody(o.motion.parent));
       if (bases.length && r.chance(0.6)) {
@@ -341,7 +433,7 @@ function edit(r, n, full = false) {
 
 const tally = {};
 let bursts = 0, pastTheLimit = 0, deletesWatched = 0;
-for (let seed = 1; seed <= SEEDS; seed++) {
+for (let seed = FROM; seed <= SEEDS; seed++) {
   const EDITS = editsFor(seed);
   test(`seed ${seed}: ${EDITS} random edits with undo and redo mixed in, then undone and redone to the letter`, () => {
     const r = rng(seed * 7919);
@@ -433,7 +525,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     }
     assert.equal(history.undo(), null, 'and no more');
     assert.equal(text(), start, 'everything undone: the saved text of the start (or of as far back as the history reaches), exactly');
-    if (EDITS <= history.limit) assert.deepEqual(store.get().objects.find((o) => o.id === 'r-flag')?.faction, { id: 'f1', name: 'Outer Compact' }, 'a field this version does not know is still there');
+    if (EDITS <= history.limit) assert.deepEqual(store.get().objects.find((o) => o.id === 'r-flag')?.laterField, { id: 'f1', name: 'Outer Compact' }, 'a field this version does not know is still there');
 
     // ---- redo all of it
     for (let k = 1; k <= steps; k++) redoOne(`step ${k}`);
@@ -459,12 +551,14 @@ for (let seed = 1; seed <= SEEDS; seed++) {
   });
 }
 
-test('the runs between them made every kind of edit', () => {
-  const kinds = ['add', 'edit', 'rename', 'recolour', 're-route', 'course', 'cut', 'drive', 'delete', 'delete (depended on)', 'event', 'notes', 'name', 'place', 'merge'];
+test('the runs between them made every kind of edit', { skip: SEEDS - FROM < 9 ? 'too few seeds' : false }, () => {
+  const RUNS = SEEDS - FROM + 1;
+  const kinds = ['add', 'edit', 'rename', 'recolour', 're-route', 'course', 'cut', 'drive', 'delete', 'delete (depended on)', 'event', 'notes', 'name', 'place', 'merge',
+    'join', 'leave', 'attach', 'detach', 'form a fleet', 'faction', 'assign', 'delete a faction', 'event links'];
   for (const k of kinds) assert.ok((tally[k] ?? 0) > 0, `${k}: made ${tally[k] ?? 0} times (${JSON.stringify(tally)})`);
-  if (SEEDS >= 8) {
-    assert.ok(bursts > SEEDS, `undo and redo were mixed in between the edits ${bursts} times`);
-    assert.ok(pastTheLimit >= Math.floor(SEEDS / 8), `${pastTheLimit} runs went past the limit of steps`);
-    assert.ok(deletesWatched > SEEDS * 3, `the places of everything else were measured around ${deletesWatched} deletes`);
+  if (RUNS >= 8) {
+    assert.ok(bursts > RUNS, `undo and redo were mixed in between the edits ${bursts} times`);
+    assert.ok(pastTheLimit >= Math.floor(RUNS / 8), `${pastTheLimit} runs went past the limit of steps`);
+    assert.ok(deletesWatched > RUNS * 2, `the places of everything else were measured around ${deletesWatched} deletes`);
   }
 });

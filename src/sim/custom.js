@@ -14,6 +14,10 @@
 // src/sim/dependants.js).
 // A stop's optional `leg` ({ profile, mode, accelG }) defines the leg arriving at it; otherwise the route's
 // `profile` / `accelG` apply (v1/v2 routes).
+// A ship in a fleet is a ship parked at that fleet: a stop with `ref` = the fleet and `joined: true`, from the date it
+// joined to the date it left (or `{ kind: 'colocated', parent: fleet, joined: true }`: in it from the beginning). A
+// fleet attached to another fleet is the same, one level up. `left: true` marks the place where one left its fleet;
+// `leg.along` the rest of the trip the fleet was on when one left it (see "fleets" below and src/sim/fleets.js).
 // Everything is heliocentric ecliptic J2000, AU, days, radians internally.
 import { AU_KM, DEG, GM_SUN, G0_M_S2, mS2ToAuDay2, auDay2ToMS2 } from '../astro/constants.js';
 import { vadd, vsub, vscale, vlen, vdist, vlerp, vcross, vnorm } from '../astro/vec3.js';
@@ -53,7 +57,8 @@ let versionCounter = 0;
 /**
  * @typedef {Object} CustomContext
  * @property {Map<string, Object>} byId   custom objects by id
- * @property {number} version            bumps whenever the object set changes (invalidates leg caches)
+ * @property {number} version            bumps whenever the object set changes
+ * @property {number} motionVersion      bumps only when a motion changes (what is remembered of trips is good for one of these)
  * @property {Map<string, string>} errors object id -> error message (cycles, missing references)
  * @property {Map<number, Map<string, number[]>>} posCache
  * @property {Map<string, Problem>} problems  the objects that are set aside (see below): object id -> why
@@ -83,11 +88,15 @@ let versionCounter = 0;
  * Create an evaluation context for a set of custom objects. The references between them are checked here, once,
  * without any arithmetic: see Problem.
  * @param {Object[]} objects
+ * @param {CustomContext|null} [prev] the context before a change: when no object's motion has changed (a name, a colour,
+ *   a faction, notes), every trip that has been worked out stays as it is, and is not looked at again
  * @returns {CustomContext}
  */
-export function createContext(objects) {
+export function createContext(objects, prev = null) {
+  const same = !!prev && !prev.problems.size && !prev.work?.length && sameMotions(prev.byId, objects);
+  const version = ++versionCounter;
   const ctx = {
-    byId: new Map(objects.map((o) => [o.id, o])), version: ++versionCounter, errors: new Map(), posCache: new Map(),
+    byId: new Map(objects.map((o) => [o.id, o])), version, motionVersion: same ? prev.motionVersion : version, errors: new Map(), posCache: same ? prev.posCache : new Map(),
     problems: new Map(), usedBy: new Map(), work: [], provisional: 0, tentative: 0,
     /** the kept places that carry a name in this story (see keptIdFor): name -> stand-in */
     kept: new Map(),
@@ -95,6 +104,14 @@ export function createContext(objects) {
   for (const o of objects) namedKept(o.motion, (id, g) => { if (g && !ctx.kept.has(id)) ctx.kept.set(id, g); });
   findProblems(ctx);
   return ctx;
+}
+
+/** Are these the same objects, in the same order, each with the very same motion? */
+function sameMotions(byId, objects) {
+  if (byId.size !== objects.length) return false;
+  let i = 0;
+  for (const o of byId.values()) { const x = objects[i++]; if (x.id !== o.id || x.motion !== o.motion) return false; }
+  return true;
 }
 
 /**
@@ -148,6 +165,7 @@ function spreadProblems(ctx) {
 /** "Ardent is placed at Bravo" / "Ardent's trip ends at Bravo": how object `a` depends on `bId`. */
 function linkText(a, bId, ctx) {
   const b = nameOf(bId, ctx), m = a?.motion || {}, name = a?.name ?? 'It';
+  if ((isJoined(m) && m.parent === bId) || (m.stops || []).some((s) => isJoined(s) && s.ref === bId)) return `${name} is ${a.type === 'fleet' ? 'attached to' : 'in'} ${b}`;
   if ((m.kind === 'orbit' || m.kind === 'colocated') && m.parent === bId) return `${name} is placed at ${b}`;
   if (m.kind === 'route') {
     const stops = m.stops || [];
@@ -305,6 +323,7 @@ export function checkTrips(ctx, ids = null) {
     const m = o.motion;
     if (m?.kind !== 'route' || !Array.isArray(m.stops) || !m.stops.length) continue;
     const times = [m.stops[0].departJd ?? m.stops[0].arriveJd, m.stops[m.stops.length - 1].arriveJd ?? m.stops[m.stops.length - 1].departJd];
+    for (const s of m.stops) if (isJoined(s)) times.push(s.arriveJd, s.departJd != null ? s.departJd - 1e-6 : null); // (a stay in a fleet: at both its ends)
     for (const t of times) if (Number.isFinite(t) && !ctx.problems.has(o.id)) customPosition(o, t, ctx, 0);
     for (let i = 0; i < m.stops.length - 1 && !ctx.problems.has(o.id); i++) {
       if (m.stops[i].departJd == null || m.stops[i + 1].arriveJd == null) continue;
@@ -412,6 +431,57 @@ export function driveOf(obj) {
 
 export const isWaypoint = (s) => s?.kind === 'waypoint';
 export const isHold = (s) => s?.kind === 'hold';
+
+// ------------------------------------------------------------------ fleets
+//
+// What the working out of positions needs to know of fleets: which stops are stays in one, and what a fleet is doing at
+// a date, seen through the fleets it may itself be attached to. Everything else about them is in src/sim/fleets.js.
+
+/** Is this motion, or this stop, a stay in a fleet (a ship's), or with a fleet (an attached fleet's)? */
+export const isJoined = (x) => !!x && x.joined === true && !!(x.ref || x.parent);
+
+/**
+ * What the thing that carries `id` is doing at a date: the fleet itself, or the one it is attached to, and so on up.
+ * @returns {{kind:'leg', obj:Object, leg:number} | {kind:'drift', obj:Object} | {kind:'place', obj:Object, stop:Object|null} | null}
+ *   leg: under way on that leg of obj's route; drift: its engines are off; place: at rest (stop: the stop of its route it
+ *   is at, null when it has no route); null: it has no place
+ */
+export function carrierAt(id, jd, ctx, depth = 0) {
+  const o = objectOf(id, ctx);
+  if (!o || depth > CHAIN_LIMIT || isSetAside(o.id, ctx)) return null;
+  const m = o.motion || {};
+  if (m.kind !== 'route') return isJoined(m) ? carrierAt(m.parent, jd, ctx, depth + 1) : { kind: 'place', obj: o, stop: null };
+  const ph = routePhase(m, jd);
+  if (ph.kind === 'invalid') return null;
+  if (ph.kind === 'transit') return legSpec(m, ph.leg).profile === 'drift' ? { kind: 'drift', obj: o } : { kind: 'leg', obj: o, leg: ph.leg };
+  const s = m.stops[ph.stop];
+  if (isJoined(s)) return carrierAt(s.ref, jd, ctx, depth + 1);
+  if (ph.kind === 'arrived' && terminalDrift(o, ctx, depth)) return { kind: 'drift', obj: o };
+  return { kind: 'place', obj: o, stop: s };
+}
+
+/** Do two stops name the same place (whatever their dates)? */
+function samePlaceStop(a, b) {
+  if (!a || !b) return false;
+  if (a.ref || b.ref) return a.ref === b.ref;
+  if ((a.kind ?? null) !== (b.kind ?? null) || (a.keptId ?? null) !== (b.keptId ?? null)) return false;
+  return a.keptId ? true : JSON.stringify([a.x, a.y, a.z, a.motion ?? null]) === JSON.stringify([b.x, b.y, b.z, b.motion ?? null]);
+}
+
+/**
+ * The leg that a leg marked `along` is the rest of: the trip the fleet was on when the ship left it from stop A, bound
+ * for B. Null when the fleet was not on such a trip at that moment (its course has been changed since): the leg is then
+ * worked out as any other, from where the fleet was.
+ */
+export function alongLeg(A, B, ctx) {
+  const id = A?.ref && !hasBody(A.ref) ? A.ref : isKeptPlace(A) ? A.keptId ?? null : null;
+  if (!id || A.departJd == null || !B?.leg?.along) return null;
+  const c = carrierAt(id, A.departJd, ctx);
+  if (c?.kind !== 'leg') return null;
+  const m = c.obj.motion, end = m.stops[c.leg + 1].aborted ?? m.stops[c.leg + 1];
+  const theirs = legSpec(m, c.leg);
+  return samePlaceStop(end, B) && theirs.profile === B.leg.profile && theirs.mode === (B.leg.mode ?? 'rendezvous') && (theirs.accelG ?? null) === (B.leg.accelG ?? null) ? c : null;
+}
 
 // ------------------------------------------------------------------ stand-ins for deleted objects
 //
@@ -724,7 +794,7 @@ export function stopPerturberId(stop, ctx) {
 /** True when stop i of a route is a zero-dwell intermediate stop (arrival == departure) at a body: a flyby. */
 export function isFlybyStop(stops, i) {
   const s = stops?.[i];
-  return !!s && !isWaypoint(s) && (!isHold(s) || isKeptPlace(s)) && i > 0 && i < stops.length - 1 && s.arriveJd != null && s.arriveJd === s.departJd;
+  return !!s && !s.left && !isWaypoint(s) && (!isHold(s) || isKeptPlace(s)) && i > 0 && i < stops.length - 1 && s.arriveJd != null && s.arriveJd === s.departJd;
 }
 
 /**
@@ -838,7 +908,7 @@ export function legData(obj, i, ctx, depth = 0) {
   const spec = legSpec(m, i);
   const dynamic = spec.profile === 'drift' || stopDynamic(A, ctx) || stopDynamic(B, ctx);
   const prevKey = spec.profile === 'drift' && i > 0 ? JSON.stringify(m.stops[i - 1]) + JSON.stringify(legSpec(m, i - 1)) : '';
-  const key = `${ctx.version}|${dynamic ? trajGeneration() : ''}|${JSON.stringify(spec)}|${m.stops.length}|${JSON.stringify(A)}|${JSON.stringify(Bcut)}|${prevKey}`;
+  const key = `${ctx.motionVersion}|${dynamic ? trajGeneration() : ''}|${JSON.stringify(spec)}|${m.stops.length}|${JSON.stringify(A)}|${JSON.stringify(Bcut)}|${prevKey}`;
   const ck = `${obj.id}#${i}`;
   const c = legCache.get(ck);
   if (c && c.key === key) return c.data;
@@ -1062,6 +1132,13 @@ function workOutLeg(obj, i, ctx, depth, spec) {
   const A = m.stops[i], Bcut = m.stops[i + 1];
   const B = Bcut.aborted ?? Bcut;
   const t0 = A.departJd, tEnd = Bcut.arriveJd, t1 = B.arriveJd ?? tEnd;
+  // The rest of the trip its fleet was on: that very leg, from its own beginning, so that the ship goes on exactly where
+  // the fleet does. (`tStart`: from when on it is this ship's.) Only a ship that left a fleet under way has such a leg.
+  const fleet = B.leg?.along ? alongLeg(A, B, ctx) : null;
+  if (fleet) {
+    const leg = legData(fleet.obj, fleet.leg, ctx, depth + 1);
+    if (!leg.setAside) return { ...leg, i, tEnd, cut: !!Bcut.aborted, cutStop: Bcut.aborted ? Bcut : null, arrFlyby: isFlybyStop(m.stops, i + 1), tStart: t0, alongOf: fleet.obj.id, trajGroup: obj.trajGroup ?? 'route' };
+  }
   const endpointIds = [...new Set([stopPerturberId(A, ctx), stopPerturberId(B, ctx)].filter(Boolean))];
   const data = {
     i, t0, t1, tEnd, T: t1 - t0, P0: null, V0: null, P1: null, D: NaN, profile: spec.profile, mode: spec.mode, accelG: spec.accelG,
@@ -1200,6 +1277,26 @@ export function driftState(src, jd) {
   return propagateUniversal(src.r, src.v, jd - src.t, GM_SUN);
 }
 
+/**
+ * Work out now, in full, how an object with its engines off is moving at a date (its trip up to there, and the drift):
+ * for a place that is about to be written down as a point. (The background would do it a moment later, and the point
+ * written from the rougher first answer would lie beside the path.)
+ */
+export function settleDrift(o, jd, ctx) {
+  const m = o.motion;
+  if (m?.kind !== 'route') return;
+  for (let i = 0; i < m.stops.length - 1; i++) {
+    if (m.stops[i].departJd == null || !(m.stops[i + 1].arriveJd > m.stops[i].departJd) || m.stops[i].departJd > jd) continue;
+    const leg = legData(o, i, ctx);
+    if (leg.thrustParams) computeTrajectoryNow('thrust', leg.thrustParams);
+    if (leg.nbodyParams) computeTrajectoryNow('ballistic', leg.nbodyParams);
+    if (leg.driftParams) computeTrajectoryNow('drift', leg.driftParams);
+  }
+  ctx.posCache.clear();
+  const src = terminalDrift(o, ctx);
+  if (src?.r) { computeTrajectoryNow('drift', driftParamsOf(src)); ctx.posCache.clear(); }
+}
+
 /** End state { r, v, t } of an intercept-capable leg (thrust or ballistic), or null. */
 export function legEndState(leg) {
   if (leg.profile === 'thrust') {
@@ -1249,7 +1346,7 @@ export function terminalDrift(obj, ctx, depth = 0) {
   const m = obj?.motion;
   const n = m?.stops?.length ?? 0;
   if (m?.kind !== 'route' || n < 1 || isSetAside(obj.id, ctx)) return null;
-  const sig = `${ctx.version}|${trajGeneration()}`;
+  const sig = `${ctx.motionVersion}|${trajGeneration()}`;
   const c = driftCache.get(obj);
   if (c && c.sig === sig && c.motion === m) return c.src;
   const last = m.stops[n - 1];
@@ -1326,6 +1423,7 @@ export function routePhase(m, jd) {
     if (A.departJd == null) return { kind: 'parked', stop: i };
     if (jd < A.departJd) return { kind: 'parked', stop: i };
     if (B.arriveJd == null) return { kind: 'parked', stop: i };
+    if (B.arriveJd === A.departJd) continue; // (a leg of no length, as on joining or leaving a fleet: it is at the next stop at once)
     // at the instant of a zero-dwell intermediate stop (course change, flyby) the ship is already on the next leg
     const passThrough = i + 1 < n - 1 && B.departJd === B.arriveJd;
     if (jd < B.arriveJd || (jd === B.arriveJd && !passThrough)) return { kind: 'transit', leg: i };
@@ -1558,7 +1656,7 @@ export function customPath(obj, ctx, samples = 256) {
     const A = m.stops[i], B = m.stops[i + 1];
     if (A.departJd == null || B.arriveJd == null || !(B.arriveJd > A.departJd)) continue;
     const leg = legData(obj, i, ctx, 0);
-    const tA = leg.t0;
+    const tA = leg.tStart ?? leg.t0;
     let tB = leg.tEnd;
     let extra = [];
     let nbody = null;
@@ -1661,7 +1759,7 @@ export function resolveRoute(draft, ctx, parseDateToJd) {
     if (d.raw) {
       // course-change waypoint or start hold, recorded by a command: kept as is
       const stop = structuredClone(d.raw);
-      if (isHold(stop) && i > 0 && !stop.was) errors.push(`${label}: the start position can only be the first stop.`);
+      if (isHold(stop) && i > 0 && !stop.was && !stop.left) errors.push(`${label}: the start position can only be the first stop.`);
       const t = stop.arriveJd ?? stop.departJd;
       if (t != null && prevTime != null && !(t >= prevTime)) errors.push(`${label}: this course change (${nameOfStop(stop, ctx)}) happens before the previous time; remove it or fix the earlier times.`);
       prevTime = stop.departJd ?? stop.arriveJd ?? prevTime;
@@ -1781,15 +1879,15 @@ export function motionSummary(obj, ctx) {
   const m = obj.motion || {};
   switch (m.kind) {
     case 'orbit': return atKeptPlace(m) ? `A fixed distance from ${parentName(m, ctx)}` : `Orbit about ${parentName(m, ctx)}`;
-    case 'colocated': return `${m.label ? m.label + ' — ' : ''}${atPlace(parentName(m, ctx))}`;
+    case 'colocated': return isJoined(m) ? `${obj.type === 'fleet' ? 'With' : 'In'} ${parentName(m, ctx)}` : `${m.label ? m.label + ' — ' : ''}${atPlace(parentName(m, ctx))}`;
     case 'lagrange': return `${nameOf(m.primary, ctx)}–${nameOf(m.secondary, ctx)} ${m.point}`;
     case 'fixed': return 'Fixed heliocentric point';
     case 'route': {
       const profiles = new Set();
-      for (let i = 0; i < m.stops.length - 1; i++) profiles.add(PROFILE_LABEL[legSpec(m, i).profile] ?? legSpec(m, i).profile);
+      for (let i = 0; i < m.stops.length - 1; i++) if (m.stops[i + 1].arriveJd == null || m.stops[i + 1].arriveJd !== m.stops[i].departJd) profiles.add(PROFILE_LABEL[legSpec(m, i).profile] ?? legSpec(m, i).profile);
       const prof = [...profiles].join(' + ') || PROFILE_LABEL[m.profile] || m.profile;
       const accel = m.profile === 'brachistochrone' && m.accelG && profiles.size === 1 ? `, ${m.accelG} g` : '';
-      return `Route (${prof}${accel}): ${m.stops.map((s) => (s.ref ? nameOf(s.ref, ctx) : s.was ? nameOfStop(s, ctx) : isWaypoint(s) ? '(course change)' : isHold(s) ? 'start' : 'point')).join(' → ')}`;
+      return `Route (${prof}${accel}): ${m.stops.filter((s, i) => !(s.left && m.stops[i + 1])).map((s) => (isJoined(s) ? `with ${nameOf(s.ref, ctx)}` : s.ref ? nameOf(s.ref, ctx) : s.was ? nameOfStop(s, ctx) : isWaypoint(s) ? '(course change)' : isHold(s) ? 'start' : 'point')).join(' → ')}`;
     }
     default: return 'Unknown motion';
   }

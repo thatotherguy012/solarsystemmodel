@@ -30,13 +30,19 @@
 // refers to the thing being deleted now, it is written again under a new name, and whatever used the old name is
 // given the new one.
 //
+// A FLEET is a special case of the first line. Its ships were parked at it (src/sim/fleets.js): each makes the fleet's
+// trips as its own, with the same dates, so that it is not "where the fleet was" but a ship with trips. (A fleet that was
+// attached to it does the same.) It is the same place at every date; where that cannot be written down as trips, the
+// rule above holds as for any other thing.
+//
 // One case is different. A thing that is SET ASIDE has no place (it refers to something that is gone, or goes round
 // in a circle), so there is no motion to keep. What referred to it is left with no place either: it is, and stays,
 // set aside, with nothing pointing at the deleted thing.
 import {
   isHold, isSetAside, nameOf, parentName, routePhase, referencedIds, directRefs, positionOf, checkTrips, DRIVE_TYPES,
-  keptRefsOf, keptDef, defineKept, keptName, isKeptId,
+  keptRefsOf, keptDef, defineKept, keptName, isKeptId, isJoined, carrierAt,
 } from './custom.js';
+import { onItsOwn, isFleet, staysOf } from './fleets.js';
 
 const clone = (x) => structuredClone(x);
 const isPlaced = (m) => m?.kind === 'orbit' || m?.kind === 'colocated';
@@ -50,6 +56,7 @@ const alone = (s) => ({ kind: 'route', stops: [{ ...s, aborted: undefined }] });
  * How one object refers to another.
  *   placed      docked at it, placed on it                 circles    keeps a fixed distance from it
  *   starts / stops / ends   a trip that starts from it, stops at it, ends at it (`stop`: the stop's index)
+ *   member      a ship in it, or a fleet attached to it (`now`: also at the date asked about)
  *   was-bound   a leg cut short had been on its way to it
  *   kept        through the kept place of something deleted earlier, whose own course involved it
  * @typedef {{how:'placed'|'circles'|'starts'|'stops'|'ends'|'was-bound'|'kept', stop?:number}} Link
@@ -65,14 +72,15 @@ export function dependantsOf(id, ctx) {
   for (const o of ctx.byId.values()) {
     if (o.id === id) continue;
     const m = o.motion || {}, links = [];
-    if (isPlaced(m) && m.parent === id) links.push({ how: m.kind === 'orbit' ? 'circles' : 'placed' });
+    if (staysOf(o).some((b) => b.fleet === id)) links.push({ how: 'member' });
+    if (isPlaced(m) && m.parent === id && !isJoined(m)) links.push({ how: m.kind === 'orbit' ? 'circles' : 'placed' });
     else if (isPlaced(m) && !m.parent && refers(m, id)) links.push({ how: 'kept' });
     if (m.kind === 'route') {
       const n = (m.stops || []).length;
       (m.stops || []).forEach((s, i) => {
         // (the place a trip started from, as a command wrote it: the object's own motion then, docked at this one)
         const at = (x) => !!x && (x.ref === id || (isHold(x) && !x.was && isPlaced(x.motion) && x.motion.parent === id));
-        if (at(s)) links.push({ how: i === 0 ? 'starts' : i === n - 1 ? 'ends' : 'stops', stop: i });
+        if (isJoined(s) && s.ref === id) { /* said once, above */ } else if (at(s)) links.push({ how: i === 0 ? 'starts' : i === n - 1 ? 'ends' : 'stops', stop: i });
         else if (isHold(s) && refers(alone(s), id)) links.push({ how: 'kept', stop: i });
         if (at(s.aborted)) links.push({ how: 'was-bound', stop: i });
         else if (isHold(s.aborted) && refers(alone(s.aborted), id)) links.push({ how: 'kept', stop: i });
@@ -105,10 +113,27 @@ export function describeDeletion(id, ctx, jd) {
   if (!X) return [];
   const hasTrip = X.motion?.kind === 'route';
   const lost = noPlaceToKeep(X, ctx);
-  return dependantsOf(id, ctx).map(({ obj: o, links }) => {
+  const all = dependantsOf(id, ctx), out = [];
+  // the ships of a fleet are one line, however many; each fleet attached to it has its own
+  const ships = all.filter((d) => !isFleet(d.obj) && d.links[0].how === 'member' && d.links.length === 1).map((d) => d.obj);
+  if (ships.length) {
+    const names = ships.map((o) => o.name), n = names.length;
+    const who = n === 1 ? names[0] : `${n} ships (${n <= 6 ? names.join(', ') : `${names.slice(0, 5).join(', ')} and ${n - 5} more`})`;
+    const then = lost ? `${n === 1 ? 'has' : 'have'} no place either: ${X.name} is set aside. ${n === 1 ? 'It stays' : 'They stay'} set aside until you edit ${n === 1 ? 'it' : 'them'}`
+      : hasTrip ? `${n === 1 ? 'stays, as a ship' : 'stay, each as a ship'} on its own, with the trips and dates it had in the fleet` : `${n === 1 ? 'stays' : 'stay'} where ${n === 1 ? 'it is, as a ship' : 'they are, each as a ship'} on its own`;
+    out.push({ id: ships[0].id, ids: ships.map((o) => o.id), name: who, text: `${then}${X.faction || X.factionWas ? ', in the faction of the fleet' : ''}.` });
+  }
+  const others = all.filter((d) => !ships.includes(d.obj));
+  return [...out, ...others.map(({ obj: o, links }) => {
     const own = `as ${KIND_WORD[o.type] ?? 'a thing'} on its own`;
     const parts = [];
     for (const l of links) {
+      if (l.how === 'member') {
+        const what = isFleet(o) ? 'is attached to it' : 'is a ship of it', root = carrierAt(id, jd, ctx)?.obj, on = isFleet(o) && root && root.id !== id && isFleet(root) ? root : null;
+        parts.push(lost ? `${what}: ${X.name} has no place itself (it is set aside), so ${o.name} will have none either and stays set aside until you edit it`
+          : `${what}: it goes on ${hasTrip ? 'with the same trips and dates' : 'where it is'}, on its own${isFleet(o) ? on ? `, and stays with ${on.name}, to which ${X.name} is attached` : ', and is no longer attached to anything' : ''}`);
+        continue;
+      }
       const fact = l.how === 'placed' ? (DRIVE_TYPES.has(o.type) ? 'is docked at it' : 'is placed at it')
         : l.how === 'circles' ? 'keeps a fixed distance from it'
           : l.how === 'starts' ? 'has a trip that starts from it'
@@ -134,7 +159,7 @@ export function describeDeletion(id, ctx, jd) {
       parts.push(`${fact}: ${then}`);
     }
     return { id: o.id, name: o.name, text: `${parts.join('; ')}.` };
-  });
+  })];
 }
 
 /** " and is on its way there now", when it is. */
@@ -200,7 +225,7 @@ function motionWithout(m, X, K, where) {
   if (!m) return m;
   if (isPlaced(m)) {
     if (m.parent === X.id) {
-      if (!K.nameX) return { ...withoutKeys(m, ['parentMotion', 'parentKeptId']), parent: null, parentWas: m.parentWas ?? X.name };
+      if (!K.nameX) return { ...withoutKeys(m, ['parentMotion', 'parentKeptId', 'joined']), parent: null, parentWas: m.parentWas ?? X.name };
       // docked at it: its motion, whole. (Where X's own course came back to X, through the kept course of something
       // deleted earlier, that course now says "where X was": which is where this object is.)
       if (m.kind === 'colocated') return clone(keptDef(K.nameX).motion);
@@ -227,7 +252,7 @@ function motionWithout(m, X, K, where) {
  * file.
  */
 function keptPlace(s, motion, was, at = null, keptId = null) {
-  const { ref: _r, kind: _k, motion: _m, x: _x, y: _y, z: _z, keptId: _n, ...rest } = s;
+  const { ref: _r, kind: _k, motion: _m, x: _x, y: _y, z: _z, keptId: _n, joined: _j, ...rest } = s;
   const point = Array.isArray(at) && at.length === 3 && at.every(Number.isFinite) ? { x: at[0], y: at[1], z: at[2] } : {};
   return { ...rest, ref: null, kind: 'hold', ...(motion ? { motion } : {}), was: s.was ?? was, ...(keptId ? { keptId } : {}), ...point };
 }
@@ -262,9 +287,12 @@ function stopWithout(s, X, K, where) {
  */
 export function withoutObject(id, objects, ctx) {
   const X = ctx.byId.get(id);
-  const rest = objects.filter((o) => o.id !== id);
+  let rest = objects.filter((o) => o.id !== id);
   if (!X) return { objects: rest, changed: [] };
   const raw = noPlaceToKeep(X, ctx) ? null : slimMotion(X.motion);
+  // its ships, and fleets attached to it, make its trips as their own from here on
+  const onOwn = new Set();
+  if (raw && isFleet(X)) rest = rest.map((o) => { const x = onItsOwn(o, X, ctx); if (x !== o) onOwn.add(o.id); return x; });
   // The name X's motion is kept under says all that the kept motion depends on: the same name is the same motion, in
   // every version of the story.
   const nameX = raw ? keptName(`${id}|${X.name}|${JSON.stringify(raw)}`) : null;
@@ -274,7 +302,7 @@ export function withoutObject(id, objects, ctx) {
   // course may come back to X through them.
   const rename = new Map();
   const inUse = new Set();
-  for (const o of objects) for (const n of keptRefsOf(o.motion)) inUse.add(n);
+  for (const o of [X, ...rest]) for (const n of keptRefsOf(o.motion)) inUse.add(n);
   for (const n of inUse) {
     const g = keptDef(n);
     if (g && refers(g.motion, id)) rename.set(n, keptName(`${n}|${nameX ?? id}|${X.name}`));
@@ -289,8 +317,9 @@ export function withoutObject(id, objects, ctx) {
   };
   const changed = [];
   const out = rest.map((o) => {
+    if (onOwn.has(o.id)) changed.push(o.id);
     if (!refers(o.motion, id)) return o;
-    changed.push(o.id);
+    if (!onOwn.has(o.id)) changed.push(o.id);
     return { ...o, motion: slimMotion(motionWithout(o.motion, X, K, where)) };
   });
   return { objects: out, changed };

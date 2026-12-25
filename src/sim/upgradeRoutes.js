@@ -2,7 +2,7 @@
 // worked out again, what is different afterwards, and which stops an earlier version of this tool had squeezed to
 // nothing. Nothing here touches the browser. Used by src/sim/migrate.js.
 import { hasBody, getBody, allBodies } from './ephemeris.js';
-import { legSpec, legData, legState, isWaypoint, isHold, nameOfStop, solveThrustLegNow, solveBrachistochroneTime, MAX_DEPTH, stopStandIn } from './custom.js';
+import { legSpec, legData, legState, isWaypoint, isHold, nameOfStop, solveThrustLegNow, solveBrachistochroneTime, MAX_DEPTH, stopStandIn, alongLeg } from './custom.js';
 import { computeTrajectoryNow } from './trajectory.js';
 import { AU_KM } from '../astro/constants.js';
 
@@ -61,6 +61,9 @@ export function firstLeg(obj, ctx, test) {
 
 /** The arrival the tool itself works out for the leg from A to B; null when its date is fixed (a coasting trip, a typed one). */
 function solvedArrival(A, B, spec, ctx) {
+  // (the rest of the trip its fleet was on: it arrives when the fleet was to arrive)
+  const fleet = B.leg?.along ? alongLeg(A, B, ctx) : null;
+  if (fleet) { const end = fleet.obj.motion.stops[fleet.leg + 1]; return (end.aborted ?? end).arriveJd ?? null; }
   if (spec.profile === 'thrust') {
     const res = solveThrustLegNow(A, B, A.departJd, spec, ctx);
     return res.ok && Number.isFinite(res.arriveJd) ? res.arriveJd : null;

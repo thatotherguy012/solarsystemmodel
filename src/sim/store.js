@@ -2,6 +2,7 @@
 import { createContext, isSetAside, referencedIds, hostWorldId } from './custom.js';
 import { createHistory } from './history.js';
 import { withoutObject } from './dependants.js';
+import { groupsNow, joinFleet, leaveFleet, leftByCourse, followFleets, setFactionOf, withoutFaction, isFleet } from './fleets.js';
 import { hasBody } from './ephemeris.js';
 import { nowJd } from '../astro/time.js';
 import { EDITION } from '../edition.js';
@@ -55,7 +56,10 @@ function loadDetail() {
  * @property {boolean} measureArmed next pick sets measure endpoint b
  * @property {Object[]} objects     custom objects (§5)
  * @property {import('./custom.js').CustomContext} ctx evaluation context derived from objects
- * @property {Object[]} events      story events { id, jd, title, notes, color }
+ * @property {Object[]} events      story events { id, jd, title, notes, color, faction?, place? }
+ * @property {Object[]} factions    { id, name, color, notes }, in his order (src/sim/factions.js)
+ * @property {{kind:'faction'|'tag'|'place', id:string|null}|null} filter  "Show only …": what the list, the view and the
+ *                                  timeline are narrowed to (src/sim/filter.js); a way of looking, never saved
  * @property {string} scenarioName
  * @property {string} search        object-browser filter text
  * @property {number|null} cameraDistance last known camera distance (AU), persisted in the scenario view
@@ -106,7 +110,7 @@ function createStore(initial) {
       const changed = [];
       for (const k of Object.keys(patch)) if (state[k] !== patch[k]) changed.push(k);
       if (!changed.length) return;
-      if (patch.objects && patch.objects !== state.objects && !patch.ctx) patch = { ...patch, ctx: createContext(patch.objects) };
+      if (patch.objects && patch.objects !== state.objects && !patch.ctx) patch = { ...patch, ctx: createContext(patch.objects, state.ctx) };
       if (patch.ctx && !changed.includes('ctx')) changed.push('ctx');
       state = { ...state, ...patch };
       for (const fn of subs) fn(state, changed);
@@ -144,6 +148,8 @@ export const store = createStore({
   objects: [],
   ctx: createContext([]),
   events: [],
+  factions: [],
+  filter: null,
   scenarioName: 'Untitled scenario',
   search: '',
   cameraDistance: null,
@@ -185,6 +191,7 @@ export function dropStaleReferences(before = null) {
   if (s.multiSelection.some((id) => !there(id))) patch.multiSelection = s.multiSelection.filter(there);
   if (s.focus !== 'sun' && !there(s.focus)) patch.focus = before ? afterFollowing(s.focus, s.jd, before.ctx) : 'sun';
   if (s.measure && ((s.measure.a && !there(s.measure.a)) || (s.measure.b && !there(s.measure.b)))) { patch.measure = null; patch.measureArmed = false; }
+  if (s.filter && ((s.filter.kind === 'faction' && s.filter.id != null && !s.factions.some((f) => f.id === s.filter.id)) || (s.filter.kind === 'place' && !there(s.filter.id)))) patch.filter = null;
   if (Object.keys(patch).length) store.set(quietly(patch));
 }
 
@@ -390,11 +397,25 @@ export function letGoOfSetAside() {
 /** Are two records the same but for one field? */
 const sameBut = (a, b, key) => JSON.stringify({ ...a, [key]: null }) === JSON.stringify({ ...b, [key]: null });
 
+// ---- what a change of a fleet's course means for ships that join or leave it later (src/sim/fleets.js, followFleets)
+
+/** What the last change did to other ships: { moved, missed } (see followFleets), for the line that says so. */
+let news = null;
+/** What the last change did to ships that join or leave a fleet later: { moved: [ids], missed: [{ id, fleet, jd }] }, once. */
+export function takeFleetNews() { const n = news; news = null; return n; }
+/** The list with those ships brought up to date (no time is spent when nothing joins or leaves a fleet on a date). */
+function followed(next) {
+  news = null;
+  const r = followFleets(next, store.get().ctx);
+  if (r.moved.length || r.missed.length) news = { moved: r.moved, missed: r.missed };
+  return r.objects;
+}
+
 /** Insert or replace a custom object. */
 export function upsertObject(obj) {
   const list = store.get().objects;
   const i = list.findIndex((o) => o.id === obj.id);
-  const next = i >= 0 ? list.map((o) => (o.id === obj.id ? obj : o)) : [...list, obj];
+  const next = followed(i >= 0 ? list.map((o) => (o.id === obj.id ? obj : o)) : [...list, obj]);
   // (a step that renames says both names: after undoing it, "edit <the new name>" named something no longer there)
   const was = i >= 0 ? list[i].name : null;
   const label = i < 0 ? `add ${obj.name}` : was === obj.name ? `edit ${obj.name}`
@@ -414,16 +435,87 @@ export function patchObject(id, patch, { label = null, merge = null } = {}) {
   return history.step(label ?? `change ${o.name}`, () => store.set({ objects: list.map((x) => (x.id === id ? { ...x, ...patch } : x)) }), { merge });
 }
 
-/** Give several objects a new motion (a course) as one step. `changes`: [{ id, motion }]. */
+/**
+ * Give several objects a new motion (a course) as one step. `changes`: [{ id, motion }]. One that was in a fleet, or
+ * attached to one, has left it by that: it stays in the fleet's faction.
+ */
 export function setMotions(changes, label) {
-  const list = store.get().objects;
+  const s = store.get(), list = s.objects, now = groupsNow(s);
   // Nothing is ever written that refers to something not in the story: such a course is left out, whoever hands it
   // in. (A course kept from before, put back after the station it started from had been deleted, once did this.)
   const there = new Set(list.map((o) => o.id));
   const sound = changes.filter((c) => referencedIds({ motion: c.motion }).every((id) => id == null || id === '' || hasBody(id) || there.has(id)));
   if (!sound.length) return null;
   const byId = new Map(sound.map((c) => [c.id, c.motion]));
-  return history.step(label, () => store.set({ objects: list.map((o) => (byId.has(o.id) ? { ...o, motion: byId.get(o.id) } : o)) }));
+  const next = followed(list.map((o) => (byId.has(o.id) ? leftByCourse(o, byId.get(o.id), s.jd, now.factionOf(o.id)) : o)));
+  return history.step(label, () => store.set({ objects: next }));
+}
+
+// ---- factions
+
+const nameList = (names, what) => (names.length === 1 ? names[0] : `${names.length} ${what}`);
+const namesOf = (ids) => { const { byId } = store.get().ctx; return ids.map((id) => byId.get(id)?.name).filter(Boolean); };
+
+/** Make a faction, or change one ({ id, name, color, notes }). `merge`: steps with the same key that follow one another are one. */
+export function upsertFaction(f, { merge = null, relabel = false } = {}) {
+  const list = store.get().factions, old = list.find((x) => x.id === f.id);
+  const next = old ? list.map((x) => (x.id === f.id ? { ...old, ...f } : x)) : [...list, { color: '#9aa6b8', notes: '', ...f }];
+  const now = next.find((x) => x.id === f.id);
+  const label = !old ? `make the faction ${now.name}` : old.name !== now.name ? `rename the faction ${old.name} to ${now.name}`
+    : old.color !== now.color ? `change the colour of ${now.name}` : old.notes !== now.notes ? `notes of ${now.name}` : `change ${now.name}`;
+  return history.step(label, () => store.set({ factions: next }), { merge, relabel });
+}
+
+/** Delete a faction. Its members and its events stay as they are, in no faction. */
+export function deleteFaction(id) {
+  const s = store.get(), f = s.factions.find((x) => x.id === id);
+  if (!f) return null;
+  const objects = s.objects.map((o) => withoutFaction(o, id));
+  const events = s.events.map((e) => { if (e.faction !== id) return e; const { faction: _f, ...rest } = e; return rest; });
+  const filter = s.filter?.kind === 'faction' && s.filter.id === id ? null : s.filter;
+  return history.step(`delete the faction ${f.name}`, () => store.set({ factions: s.factions.filter((x) => x.id !== id), objects, events, filter }));
+}
+
+/**
+ * Put objects in a faction (null: in none). A ship that is in a fleet has the fleet's: it is left out.
+ * @param {number|null} [fromJd] from this date on; null: for the whole story
+ */
+export function assignFaction(ids, faction, fromJd = null) {
+  const s = store.get(), g = groupsNow(s), set = new Set(ids.filter((id) => { const o = s.ctx.byId.get(id); return o && (isFleet(o) || !g.fleetOf(id)); }));
+  if (!set.size) return null;
+  const f = s.factions.find((x) => x.id === faction), who = nameList(namesOf([...set]), 'objects');
+  const next = s.objects.map((o) => (set.has(o.id) ? setFactionOf(o, f ? f.id : null, fromJd) : o));
+  return history.step(f ? `put ${who} in ${f.name}` : `take ${who} out of ${set.size === 1 ? 'its faction' : 'their factions'}`, () => store.set({ objects: next }));
+}
+
+// ---- fleets (the rules are in src/sim/fleets.js; whether something can join is asked there first: whyNotJoin)
+
+/** Put ships in a fleet, or attach fleets to it, on the clock's date, or from the beginning. */
+export function joinFleetNow(ids, fleetId, { fromStart = false } = {}) {
+  const s = store.get(), fleet = s.ctx.byId.get(fleetId);
+  if (!fleet || !ids.length) return null;
+  const attach = ids.every((id) => isFleet(s.ctx.byId.get(id)));
+  const next = followed(joinFleet(s.objects, ids, fleetId, fromStart ? null : s.jd, s.ctx)), who = nameList(namesOf(ids), attach ? 'fleets' : 'ships');
+  return history.step(attach ? `attach ${who} to ${fleet.name}` : `put ${who} in ${fleet.name}`, () => store.set({ objects: next }));
+}
+
+/** Take ships out of their fleet, or fleets from the one they are attached to, on the clock's date. */
+export function leaveFleetNow(ids) {
+  const s = store.get(), g = groupsNow(s), list = ids.filter((id) => g.fleetOf(id));
+  if (!list.length) return null;
+  const from = s.ctx.byId.get(g.fleetOf(list[0]));
+  const next = followed(leaveFleet(s.objects, list, s.jd, s.ctx, (id) => g.factionOf(id)));
+  return history.step(`detach ${nameList(namesOf(list), list.every((id) => isFleet(s.ctx.byId.get(id))) ? 'fleets' : 'ships')} from ${from?.name ?? 'the fleet'}`, () => store.set({ objects: next }));
+}
+
+/**
+ * Make a fleet of ships that are at one place. It begins there, on the clock's date or from the beginning.
+ * @param {Object} fleet the new fleet, with its place (`motion`)
+ */
+export function formFleet(fleet, ids, { fromStart = false } = {}) {
+  const s = store.get(), all = [...s.objects, fromStart ? fleet : { ...fleet, existsFromJd: s.jd }];
+  const next = joinFleet(all, ids, fleet.id, fromStart ? null : s.jd, createContext(all));
+  return history.step(`make the fleet ${fleet.name}`, () => store.set({ objects: next }));
 }
 
 /**
@@ -436,6 +528,9 @@ export function deleteObject(id) {
   const o = s.ctx.byId.get(id);
   if (!o) return null;
   const patch = { objects: withoutObject(id, s.objects, s.ctx).objects };
+  // (an event that took place at it has no place any more)
+  if (s.events.some((e) => e.place === id)) patch.events = s.events.map((e) => { if (e.place !== id) return e; const { place: _p, ...rest } = e; return rest; });
+  if (s.filter?.kind === 'place' && s.filter.id === id) patch.filter = null;
   if (s.selection === id) patch.selection = null;
   if (s.multiSelection.includes(id)) patch.multiSelection = s.multiSelection.filter((x) => x !== id);
   if (s.focus === id) patch.focus = afterFollowing(id, s.jd, s.ctx); // (from where the camera is: see quietly)

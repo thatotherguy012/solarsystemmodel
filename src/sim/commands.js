@@ -7,6 +7,7 @@
 //                              destination as `aborted`, so the flown part of the leg is unchanged)
 //   drifting (engines off)  -> the drift so far becomes a 'drift' leg into a waypoint snapshot
 //   not on a route          -> a 'hold' first stop keeps the old motion (orbit, Lagrange point, …) until t_now
+//   in a fleet              -> it leaves the fleet at t_now, from where the fleet is (src/sim/fleets.js)
 import { GM_SUN, G0_M_S2, auDay2ToMS2 } from '../astro/constants.js';
 import { vsub, vlen } from '../astro/vec3.js';
 import { lambert, propagateUniversal } from '../astro/lambert.js';
@@ -15,9 +16,10 @@ import { hasBody } from './ephemeris.js';
 import { computeTrajectoryNow } from './trajectory.js';
 import {
   routePhase, routeState, terminalDrift, legData, isWaypoint, stopStateOf, stopTargetFn, stopFrameVelocity, stopPerturberId,
-  thrustSetup, driveOf, nameOf, customPosition, velocityOf, DEFAULT_ACCEL_G, problemOf, problemIfSaved,
+  thrustSetup, driveOf, nameOf, customPosition, velocityOf, DEFAULT_ACCEL_G, problemOf, problemIfSaved, carrierAt,
 } from './custom.js';
 import { endBurn, solutionPeakSpeed } from './legPhysics.js';
+import { leaveForCourse, stayAt } from './fleets.js';
 
 const clone = (x) => structuredClone(x);
 
@@ -43,6 +45,12 @@ function plannedStop(B) {
  */
 export function courseBase(obj, jd, ctx, opt = {}) {
   const m = obj.motion || {};
+  const left = leaveForCourse(obj, jd, ctx);
+  if (left) {
+    const dep = left[left.length - 1], state = { r: customPosition(obj, jd, ctx), v: velocityOf(obj.id, jd, ctx) };
+    if (opt.forceWaypoint) { const wp = waypointAt(state, jd, { leg: { profile: 'drift' } }); return { stops: [...left, wp], dep: wp, state, phase: 'fleet' }; }
+    return { stops: left, dep, state: stopStateOf(dep, jd, ctx, 0, obj.id), phase: 'fleet' };
+  }
   if (m.kind !== 'route' || !m.stops?.length) {
     const st = { r: customPosition(obj, jd, ctx), v: velocityOf(obj.id, jd, ctx) };
     if (opt.forceWaypoint) {
@@ -236,6 +244,15 @@ function newRouteMotion(obj, stops, dest, drive) {
  */
 export function planCutEngines(obj, jd, ctx) {
   const m = obj.motion;
+  // (a ship of a fleet under way, or a fleet that travels with another: it stays behind with its engines off)
+  const stay = stayAt(obj, jd);
+  if (stay) {
+    const c = carrierAt(stay.fleet, jd, ctx);
+    if (c?.kind === 'drift') return { ok: false, reason: `${obj.name}'s engines are already off` };
+    if (c?.kind !== 'leg') return { ok: false, reason: `${obj.name} is not under way: ${nameOf(stay.fleet, ctx)} is at rest` };
+    const base = courseBase(obj, jd, ctx, { forceWaypoint: true }), drive = driveOf(obj);
+    return { ok: true, motion: { ...(m.kind === 'route' ? m : { kind: 'route', profile: 'thrust', accelG: drive?.accelG ?? DEFAULT_ACCEL_G }), stops: base.stops }, speed: vlen(base.state.v) };
+  }
   if (m?.kind !== 'route') return { ok: false, reason: `${obj.name} is not under way (no route)` };
   const ph = routePhase(m, jd);
   if (ph.kind !== 'transit') {

@@ -2,6 +2,7 @@
 import { store, newId, DEFAULT_TOGGLES, history } from './store.js';
 import { createContext, resolveRoute, MOTION_KINDS, OBJECT_TYPES } from './custom.js';
 import { adoptKept, keptTable, remapKept } from './dependants.js';
+import { readFactions, objectFactions, eventLinks, mergeFactions, remapFactions, keepRecord, recoverFactions, noteRecovered } from './factions.js';
 import { nowJd, parseDateToJd } from '../astro/time.js';
 import {
   EPHEMERIS_VERSION, UPGRADE_RULES, backupBeforeScenic, backupBeforeStops, keptStories, stopsChecked, markStopsChecked, migrateScenario, setMigrationReport, rememberUpgrade, lastUpgrade,
@@ -109,6 +110,8 @@ export function serializeScenario(state = store.get()) {
     // the motions kept for deleted objects, each once, by the names the objects use (optional field: src/sim/dependants.js)
     ...keptTable(state.objects),
     events: state.events,
+    // (optional: a scenario without factions is written as it always was; src/sim/factions.js)
+    ...(state.factions?.length ? { factions: state.factions } : {}),
     view: {
       // "View from here" borrows the clock, the selection and the followed object. What is saved is what "Leave"
       // would put back, so closing or reloading the page inside the view does not move the story date.
@@ -136,6 +139,7 @@ export function validateScenario(doc) {
   if (!Array.isArray(doc.objects)) errors.push('"objects" must be an array.');
   if (doc.events !== undefined && !Array.isArray(doc.events)) errors.push('"events" must be an array.');
   if (errors.length) return { ok: false, errors };
+  const factions = readFactions(doc), known = new Set(factions.map((f) => f.id));
   const objects = [];
   doc.objects.forEach((o, i) => {
     if (!o || typeof o !== 'object') { errors.push(`objects[${i}] is not an object.`); return; }
@@ -149,19 +153,20 @@ export function validateScenario(doc) {
       existsUntilJd: Number.isFinite(o.existsUntilJd) ? o.existsUntilJd : null,
       showPath: o.showPath !== false, motion: o.motion,
       ...(validDrive(o.drive) ? { drive: validDrive(o.drive) } : {}),
+      ...objectFactions(o, known),
     });
   });
   const events = [];
   (doc.events ?? []).forEach((e, i) => {
     if (!e || !Number.isFinite(e.jd)) { errors.push(`events[${i}] has no numeric jd.`); return; }
-    events.push({ id: String(e.id ?? newId()), jd: e.jd, title: String(e.title ?? 'Event'), notes: String(e.notes ?? ''), color: typeof e.color === 'string' ? e.color : '#ffcc66' });
+    events.push({ id: String(e.id ?? newId()), jd: e.jd, title: String(e.title ?? 'Event'), notes: String(e.notes ?? ''), color: typeof e.color === 'string' ? e.color : '#ffcc66', ...eventLinks(e, known) });
   });
   return {
     ok: true, errors,
     scenario: {
       version: SCENARIO_VERSION, ephemeris: Number(doc.ephemeris) >= 1 ? Math.floor(Number(doc.ephemeris)) : 1,
       upgrade: Number(doc.upgrade) >= 1 ? Math.floor(Number(doc.upgrade)) : 1,
-      name: String(doc.name ?? 'Imported scenario'), objects: adoptKept(objects, doc.kept), events, view: doc.view ?? null,
+      name: String(doc.name ?? 'Imported scenario'), objects: adoptKept(objects, doc.kept), events, factions, view: doc.view ?? null,
       story: storyOf(doc), fileBase: baseOf(doc.fileBase),
     },
   };
@@ -202,9 +207,10 @@ export function applyScenario(sc, mode = 'replace') {
     const used = new Set([...s.objects.map((o) => o.id), ...s.events.map((e) => e.id)]);
     const map = new Map();
     for (const o of sc.objects) if (used.has(o.id)) map.set(o.id, newId());
-    const objects = sc.objects.map((o) => ({ ...o, id: map.get(o.id) ?? o.id, motion: remapKept(remapRefs(o.motion, map), map) }));
-    const events = sc.events.map((e) => (used.has(e.id) ? { ...e, id: newId() } : e));
-    store.set({ objects: [...s.objects, ...objects], events: [...s.events, ...events].sort((a, b) => a.jd - b.jd) });
+    const both = mergeFactions(s.factions, sc.factions ?? [], newId);
+    const objects = sc.objects.map((o) => remapFactions({ ...o, id: map.get(o.id) ?? o.id, motion: remapKept(remapRefs(o.motion, map), map) }, both.map));
+    const events = sc.events.map((e) => remapFactions({ ...e, ...(used.has(e.id) ? { id: newId() } : {}), ...(e.place && map.has(e.place) ? { place: map.get(e.place) } : {}) }, both.map));
+    store.set({ objects: [...s.objects, ...objects], events: [...s.events, ...events].sort((a, b) => a.jd - b.jd), ...(both.factions.length !== s.factions.length ? { factions: both.factions } : {}) });
     return;
   }
   const v = sc.view || {};
@@ -221,6 +227,8 @@ export function applyScenario(sc, mode = 'replace') {
     objects,
     ctx: createContext(objects),
     events: [...sc.events].sort((a, b) => a.jd - b.jd),
+    factions: sc.factions ?? [],
+    filter: null,
     jd: Number.isFinite(v.jd) ? v.jd : s.jd,
     focus: typeof v.focus === 'string' ? v.focus : 'sun',
     selection: typeof v.selection === 'string' ? v.selection : null,
@@ -295,6 +303,9 @@ export function loadStored() {
   const adopt = () => { identity = { ...found }; fileBase = base; };
   try {
     let sc = res.scenario;
+    // an older copy of the tool has saved it since, and dropped the factions: they are put back
+    const back = recoverFactions(doc, sc);
+    if (back) { sc = back.scenario; noteRecovered(back.report); }
     // the kept texts, read before anything new is kept: what each stop was before an earlier version squeezed it
     const evidence = sc.upgrade < UPGRADE_RULES && !stopsChecked() ? keptStories() : [];
     const due = sc.ephemeris < EPHEMERIS_VERSION;
@@ -378,11 +389,12 @@ export function saveNow() {
   const text = JSON.stringify(fileBase ? { ...doc, fileBase } : doc);
   let ok = true, error = null;
   try { localStorage.setItem(STORAGE_KEY, text); seenText = text; } catch (err) { ok = false; error = err; }
+  if (ok) keepRecord(doc);
   tell({ ok, error, doc, stamp: { ...identity } });
   return ok;
 }
 
-const SAVE_KEYS = new Set(['objects', 'events', 'jd', 'focus', 'selection', 'toggles', 'markerPx', 'scenarioName', 'cameraDistance',
+const SAVE_KEYS = new Set(['objects', 'events', 'factions', 'jd', 'focus', 'selection', 'toggles', 'markerPx', 'scenarioName', 'cameraDistance',
   'hiddenIds', 'sidebarCollapsed', 'inspectorCollapsed', 'timelineSpan']);
 
 /** Debounced (500 ms, max wait 3 s) autosave on any persisted change. */

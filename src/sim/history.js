@@ -1,7 +1,7 @@
 // Undo and redo for the story: one history, kept in memory for the visit.
 //
 // A STEP is one change to the story as the user made it: the story before and the story after. "The story" is the
-// objects, the events and the scenario's name, and nothing else: the clock, the camera, the selection, the look and
+// objects, the events, the factions and the scenario's name, and nothing else: the clock, the camera, the selection, the look and
 // the layers are ways of looking, and undo does not step through them. One thing follows from a step all the same:
 // when a step takes the selected, followed or measured object away, the opposite step, bringing it back, selects,
 // follows and measures it again (see "what a step takes from the view" below). The camera's own place is never kept.
@@ -14,12 +14,13 @@
 // code that made it gave it a name (see createHistory's subscription). Undoing and redoing go through the store too,
 // so they are saved, and written to the story file, by the normal path.
 //
-// This module knows nothing of the store's shape beyond those three keys, `hiddenIds` and the names of the view's
+// This module knows nothing of the store's shape beyond those four keys, `hiddenIds` and the names of the view's
 // keys it is given (`viewKeys`); src/sim/store.js creates the one history of the app.
 
-const STORY_KEYS = ['objects', 'events', 'scenarioName'];
+const STORY_KEYS = ['objects', 'events', 'factions', 'scenarioName'];
 
-const snap = (s) => ({ objects: s.objects, events: s.events, scenarioName: s.scenarioName });
+const NONE = [];
+const snap = (s) => ({ objects: s.objects, events: s.events, ...(s.factions ? { factions: s.factions } : {}), scenarioName: s.scenarioName });
 
 /** Do two lists hold the same things in the same order? (Same reference, or the same text.) */
 function sameList(a, b) {
@@ -28,7 +29,7 @@ function sameList(a, b) {
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i] && JSON.stringify(a[i]) !== JSON.stringify(b[i])) return false;
   return true;
 }
-const sameStory = (a, b) => a.scenarioName === b.scenarioName && sameList(a.objects, b.objects) && sameList(a.events, b.events);
+const sameStory = (a, b) => a.scenarioName === b.scenarioName && sameList(a.objects, b.objects) && sameList(a.events, b.events) && sameList(a.factions ?? NONE, b.factions ?? NONE);
 
 /** A name for a change that came without one: "add Kestrel", "delete event “Launch”", "rename the scenario". */
 export function describeChange(before, after) {
@@ -39,13 +40,16 @@ export function describeChange(before, after) {
     const n = added.length + removed.length + changed.length;
     if (!n) return null;
     if (n === 1) return added.length ? `add ${word}${nameOf(added[0])}` : removed.length ? `delete ${word}${nameOf(removed[0])}` : `change ${word}${nameOf(changed[0])}`;
-    if (added.length === n) return `add ${n} ${word ? 'events' : 'objects'}`;
-    if (removed.length === n) return `delete ${n} ${word ? 'events' : 'objects'}`;
-    return `change ${n} ${word ? 'events' : 'objects'}`;
+    const many = word ? `${word.trim()}s` : 'objects';
+    if (added.length === n) return `add ${n} ${many}`;
+    if (removed.length === n) return `delete ${n} ${many}`;
+    return `change ${n} ${many}`;
   };
   const o = diff(before.objects, after.objects, '', (x) => x.name ?? 'an object');
   const e = diff(before.events, after.events, 'event ', (x) => `“${x.title ?? 'Event'}”`);
+  const f = diff(before.factions ?? NONE, after.factions ?? NONE, 'faction ', (x) => x.name ?? 'a faction');
   if (o && e) return 'change objects and events';
+  if (f) return f; // (its members change with it)
   if (o || e) return o || e;
   return before.scenarioName !== after.scenarioName ? 'rename the scenario' : 'change';
 }
@@ -126,7 +130,7 @@ export function createHistory(store, { limit = 100, cleanUp = null, viewKeys = [
     applying = true;
     const view0 = viewOf(), state0 = store.get();
     try {
-      const patch = { objects: target.objects, events: target.events, scenarioName: target.scenarioName };
+      const patch = { objects: target.objects, events: target.events, ...(target.factions ? { factions: target.factions } : {}), scenarioName: target.scenarioName };
       if (st.unhid?.length) {
         // an object that was hidden when it was deleted comes back hidden, where it was in the list
         let hidden = store.get().hiddenIds.filter((id) => !st.unhid.some((u) => u.id === id));
@@ -206,7 +210,7 @@ export function createHistory(store, { limit = 100, cleanUp = null, viewKeys = [
     has: (id) => id != null && done.some((st) => st.id === id),
     /** The step Undo ('undo') or Redo ('redo') would take next, or null: { label, before, after } (the story either side of it). */
     peek: (kind = 'undo') => { const st = kind === 'redo' ? undone[undone.length - 1] : done[done.length - 1]; return st ? { label: st.label, before: st.before, after: st.after } : null; },
-    /** The story before the step with this id, or null: { objects, events, scenarioName }. */
+    /** The story before the step with this id, or null: { objects, events, factions, scenarioName }. */
     before: (id) => done.find((st) => st.id === id)?.before ?? null,
     /** How many steps can be undone, and redone. */
     size: () => ({ undo: done.length, redo: undone.length }),
