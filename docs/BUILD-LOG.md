@@ -2623,3 +2623,86 @@ Copied from the runs, all on the final code, one after the other, while other wo
 
 - `storyFileUi.js` still says "Scenario ▾" in twelve lines.
 - The click-through tests were not run in Edge or Firefox. No check by hand in a visible window.
+
+## Factions and fleets (2026-12-24)
+
+The owner writes wars. With 150 ships the list, the names in the view and the timeline were unreadable: a list of 169 lines, 32 names on
+top of each other at Earth, one lane for each ship. He answered five questions and chose layout A with a folding timeline; his word is
+"faction". What was built, and how it hangs together, is in DESIGN.md under the same heading; this is what is worth knowing beside it.
+
+### Decisions
+
+- **A ship in a fleet is saved as a ship parked at it**, with one word more ("joined"). That is why positions, deleting, undo and older
+  versions of the tool needed no second set of rules, and why an older version shows every ship in its place.
+- **A change of faction asks since when; a first faction does not.** Nothing is highlighted in that question, so that Enter does not
+  decide it. What was before is kept beside it and can be changed later without typing anything again.
+- **Detaching.** A ship detached while its fleet is parked stays there. Detached under way it finishes that trip, on the same path to
+  the metre, and stays at the end. A ship of a fleet that is sent somewhere leaves the fleet without a question; a line says so, with Undo.
+- **When a fleet's past is changed** the ships that join or leave it later are brought up to date in the same step. Where that is
+  impossible (the fleet is no longer there on the date a ship was to join it) the ship stays where it was, and a line names it.
+- **The colour of a faction replaces a thing's own colour on screen and never in the file.**
+- **The filter is a way of looking**: not saved, no step of undo, and always said in the top row while it is on.
+- **On a folded lane** trips and impacts show; flips, flybys, close approaches and new courses show on opened lanes only.
+- **Only fleets under way are drawn with their trip** when there are many; what is selected shows its whole path, a fleet that is not selected its present trip.
+
+### Found and put right on the way
+
+- A fleet leaving a world at the very moment another was attached to it left the other behind: "just leaving" now counts as there.
+- A stay could close a circle at one of its ends only, which the check for circles did not look at.
+- The marks of all 169 objects were built at the start; they are built when first in sight, and only one for a fleet.
+- A rename worked every trip out again. It works out none now.
+- The panel's table of distances, the sky of "View from here" and the light-lag view would have named each ship of a fleet at the same place: they name the fleet.
+- **Rare tangles, found by 525 random stories** (the suite runs 40; each makes 90 or 170 random changes and takes them back). About one in twelve of the first hundred
+  beyond the suite's own had a fault, and all of these are put right, each with a test: a deleted fleet that had flown through its target and
+  drifts on; a ship that left at the very moment its fleet set out; a ship that could no longer reach its next fleet in time; a
+  fleet sent to a ship that leaves it only later (now refused, with the reason); a trip to a ship that changed by a few
+  kilometres when that ship joined a fleet where it was; a fleet made of ships that others were bound for. Beside that,
+  deleting a fleet now compares each ship's course before and after, and keeps the fleet's own course where they differ.
+- The last line for the story file is not done here: a new name, colour or note of a faction does not yet count as a new version of
+  the story in a story file (it is in the browser within seconds and in the file within a minute). That belongs to the next piece of work.
+
+### Older versions
+
+The war, with a fleet attached, a ship that joined on a date, one detached under way and a fleet that changed its faction, was saved by this version, opened,
+changed and saved by six older builds, and opened here again. All six showed 169 objects and 41 events, none set aside. In four of them every object was where
+this version has it on five dates (to the kilometre). The two oldest draw the small worlds, or those and the moons, where they
+used to be, so trips to them differ there as they always did; in the oldest, which has no hook for tests, six objects were compared on one date. All six dropped the
+factions, the faction of each object and event, and the places of events; the fleets kept their ships. Opened here again, all was put back
+from the record in the browser, with a line that says so, and nothing came back different.
+
+### Checked
+
+All on the final code, one group after the other:
+
+| Run | Result |
+|---|---|
+| `npm run validate` | exit 0 |
+| Unit tests, in six parts side by side | 476 pass, 0 fail |
+| The random test beyond the suite | stories 1 to 525, each run since the last change of the rules, 0 fail |
+| Click-through, from disk (`file`) | 187 passed, **1 failed**, 11.0 min; see below |
+| Click-through, full edition with test maps (`full`) | 9 passed, 3.0 min |
+| Click-through, from the source files (`dev`) | 187 passed, 1 skipped there on purpose, 11.9 min |
+| `npm run test:real` (Edge, GTX 1080, 1536 x 730 at 125 %, headless) | 12 passed, 1 skipped on purpose (the story file), 1.3 min, a full edition built with `--no-story-file` outside the project |
+| Random clicking for a minute at a time, with undo and redo | about 7,400 actions in nine runs, 0 errors of the page; 2,300 of them, in three runs, on the final code |
+
+- **The one that failed**: "a story upgraded by the first build with a story file …" shows its message again after a reload. It passed alone and in the `dev` run. What
+  happens was looked at directly: after the reload the browser hands the page an **empty** store, so that nothing the page had written is
+  there, and the test then plants its story afresh. The light edition of `b664902` does the same: over all repeats, with four browsers at once, 27 of 232
+  there and 37 of 232 here; in the longest single comparison, 15 of 92 there and 12 of 92 here. How long the page had been open made no
+  difference (2.5 to 9 seconds). These are brand-new browser profiles on a busy computer. Whether it can happen in a profile in daily use was not
+  looked at. A story file is not touched by it.
+- **Share of the window left for the picture** (1536 x 730 at 125 %, before and after): a small story 91.7 → 91.9 with nothing open, 78.1 → 78.4 with the list, 81.0 → 81.2
+  with the timeline, 78.6 → 79.4 with a fleet selected; the war 91.2 → 91.4, 77.6 → 77.9, 68.2 → 76.3, 75.2 → 75.5. The faction panel takes exactly the place of the
+  list. In the war the timeline with one faction and one fleet opened leaves 68.3.
+- **Speed**, milliseconds to the next picture, the war before and after: select 23 → 20, step the date 21 → 15, rename 34 → 16, open the list 43 → 20, open the
+  timeline 25 → 13. With a small story: 17 → 12, 19 → 14, 12 → 15, 25 → 19, 20 → 14. 56 pictures a second or more while time runs. (Single
+  measurements on a computer that was doing other things: a few milliseconds mean nothing.)
+- **Narrow windows**: 960 x 600, 1100 x 600 and 1250 x 640 with the list, a fleet, the filter and the opened timeline together: every button can be clicked.
+
+**Size:** light edition 2,918,724 bytes (limit 3 MB).
+
+### Known, and not done
+
+- The line in `src/sim/storyRules.js` (above).
+- With a small story one picture of about 0.7 seconds comes when time is first started; the build before has it too.
+- Not run in Firefox. No check by hand in a visible window.

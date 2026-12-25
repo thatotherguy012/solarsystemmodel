@@ -406,7 +406,8 @@ bases, probes. Each is in one faction at most.
 - **Sending a ship of a fleet somewhere** (Go to, Intercept, Set course…) detaches it without a question. A line says that it
   has left its fleet, with **Undo**.
 - When the fleet's past is changed, its ships are brought up to date in the same step. A ship that can no longer join on its date, because the fleet is
-  no longer there, stays where it was, and a line says so.
+  no longer there or the ship itself is still under way, stays where it is, and a line says so. A fleet cannot be sent to a ship that leaves it
+  only later: that is refused, with the reason.
 
 **Fleets that travel together.** Select a fleet at the same place as another and choose **Attach…**. The two then travel as one
 until you detach them; the fleet you chose sets the course, and each stays a fleet of its own with its name, its faction
