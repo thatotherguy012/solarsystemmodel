@@ -1,30 +1,6 @@
-/* Story tools: auto milestones on the timeline, the situation report dialog, the light-lag view. */
+/* Story tools: the milestones in the Events dialog, the situation report dialog, the light-lag view. (The timeline: styles-timeline.css.) */
 
-/* ------------------------------------------------------------------ timeline milestones */
-.tl-strip.has-ms { height: 50px; }
-.tl-ms-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; border-radius: var(--radius); }
-.tl-ms {
-  position: absolute; top: 26px; width: 7px; height: 10px; margin-left: -3.5px; padding: 0;
-  border: 1.5px solid var(--c); border-radius: 1px; background: rgba(11, 14, 20, 0.55);
-  cursor: pointer; pointer-events: auto; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
-}
-.tl-ms[data-kind='flip'] { width: 8px; height: 8px; margin-left: -4px; top: 27px; transform: rotate(45deg); border-radius: 0; }
-.tl-ms[data-kind='flyby'] { width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; }
-.tl-ms[data-kind='approach'] { width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; border-style: dotted; border-width: 2px; }
-.tl-ms[data-kind='impact'] { width: 9px; height: 9px; margin-left: -4.5px; border-radius: 50%; box-shadow: 0 0 0 1.5px #ff4d4d, 0 0 6px #ff4d4d; }
-.tl-ms[data-kind='course'] { width: 8px; height: 8px; margin-left: -4px; top: 27px; transform: rotate(45deg); border-radius: 0; border-style: dashed; }
-.tl-ms[data-kind='engines'] { border-style: dashed; height: 8px; top: 27px; }
-.tl-ms:hover, .tl-ms:focus-visible { background: var(--c); outline: none; box-shadow: 0 0 0 1px #fff; }
-.tl-ms[data-kind='flip']:hover, .tl-ms[data-kind='flip']:focus-visible { transform: rotate(45deg) scale(1.15); }
-.tl-ms-toggle { flex: none; }
-.tl-ms-toggle[aria-pressed='false'] { color: var(--muted); }
-.tl-ms-toggle .ms-icon { display: none; }
-/* narrow timeline column (e.g. 1251-1450 px windows): icon-only toggle so the button row does not overflow */
-.timeline { container: ssm-timeline / inline-size; }
-@container ssm-timeline (max-width: 550px) {
-  .tl-ms-toggle .ms-icon { display: inline; }
-  .tl-ms-toggle .ms-label { display: none; }
-}
+/* ------------------------------------------------------------------ the sign of a milestone in the Events dialog */
 .tl-ms-swatch {
   display: inline-block; width: 7px; height: 10px; margin: 0 5px -1px 0; border: 1.5px solid var(--c); border-radius: 1px;
   vertical-align: baseline; box-sizing: border-box;
@@ -71,9 +47,11 @@ dialog.modal.report-modal { width: min(1180px, 97vw); height: min(820px, 92vh); 
 }
 
 /* ------------------------------------------------------------------ light-lag view */
-.ll-chips { align-items: center; }
-.ll-chips .chip[data-ll='main'][aria-pressed='true'] { background: rgba(255, 170, 80, 0.16); border-color: rgba(255, 170, 80, 0.5); color: #ffe2bf; }
-.ll-caption { font-size: 11.5px; color: var(--text-2); padding: 0 8px 0 2px; white-space: nowrap; }
+.ll-chips { border-top: 1px solid var(--hair); margin-top: 5px; padding-top: 5px; }
+.ll-chips .chip[data-ll='main'][aria-pressed='true']::before { background: #ffaa50; border-color: #ffaa50; }
+.ll-caption { font-size: 11.5px; color: var(--text-2); padding: 1px 8px 4px 28px; }
+/* the light-lag view is on: a dot on "Layers", whose list may be closed */
+#layers-menu-btn.ll-on::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #ffaa50; }
 .ll-caption.warn { color: var(--warn); }
 .label.ll-label {
   pointer-events: auto; cursor: default; font-size: 10.5px; font-weight: 500; padding: 0 4px; border-radius: 3px;

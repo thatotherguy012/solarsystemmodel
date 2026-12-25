@@ -2,7 +2,7 @@
 // owner's window size, in both looks, nothing of it lies over a control of the top bar or of the view's toolbar, the
 // line is one line high, and the label's words are whole. (The light edition has the same checks in story-file.spec.js;
 // the real full edition, with its real maps, in tests/real/.)
-import { test, expect, openApp, reloadApp } from './helpers.js';
+import { test, expect, openApp, reloadApp, renameScenario } from './helpers.js';
 import { installPretendDisk } from './fake-disk.js';
 
 const FILE = '/docs/The Long Dark Between the Worlds, book two.solarsystem.json';
@@ -55,9 +55,7 @@ test('M6 full edition, both looks: the waiting label and the line for a failed s
 
   // a save that fails: one line, over no control, in either look
   disk.failWrite = 'InvalidStateError';
-  await page.locator('#scenario-name').click();
-  await page.locator('.scenario-name-input').fill('While it is locked');
-  await page.locator('.scenario-name-input').press('Enter');
+  await renameScenario(page, 'While it is locked');
   await expect(page.locator('#story-line')).toBeVisible();
   expect(await label(page)).toMatch(/^The Long Da….*book two · NOT saved$/);
   for (const look of ['scenic', 'chart']) {

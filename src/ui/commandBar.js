@@ -121,7 +121,7 @@ export function initCommandBar(app) {
     runCommand(c, ev.target.closest('[data-c]'));
   });
 
-  /** Run a command button (also used by the inspector's mirrored buttons). */
+  /** Run a command button. */
   function runCommand(c, anchorEl) {
     if (c === 'cancel') cancel();
     else if (c === 'goto') start('goto');

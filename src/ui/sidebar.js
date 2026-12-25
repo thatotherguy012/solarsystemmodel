@@ -1,9 +1,12 @@
-// Left sidebar: object browser with collapsible groups, moons nested under planets, search filter, and per-object
-// visibility (eye toggles; hiding a planet also hides its moons; groups have show all / hide all). §8.
+// The object list: a sheet on the left (opened and closed by src/ui/panels.js) with collapsible groups, moons nested
+// under planets, the search filter on top, and per-object visibility (eye toggles; hiding a planet also hides its
+// moons; groups have show all / hide all). The user's own objects say at the right where they are ("Mars", "→ Ceres");
+// the pencil, the bin and the eye take that place on the row under the mouse and on the selected row. §8.
 import { store, hiddenSetOf, setHidden, toggleHidden } from '../sim/store.js';
 import { allBodies, moonsOf, getBody } from '../sim/ephemeris.js';
 import { TYPE_GLYPHS, existsAt, nameOf, problemOf, onProblems } from '../sim/custom.js';
 import { askDeleteObject } from './deleteObject.js';
+import { whereShort } from './status.js';
 import { esc } from './format.js';
 
 const EYE_PATH = 'M1.2 8S3.7 3.3 8 3.3 14.8 8 14.8 8 12.3 12.7 8 12.7 1.2 8 1.2 8Z';
@@ -11,7 +14,7 @@ const EYE = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
 const EYE_OFF = `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="${EYE_PATH}" fill="none" stroke="currentColor" stroke-width="1.3" opacity="0.6"/><path d="M2.6 13.4 13.4 2.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
 
 const GROUPS = [
-  { key: 'custom', title: 'Custom objects' },
+  { key: 'custom', title: 'Your objects' },
   { key: 'planets', title: 'Sun & planets', types: ['star', 'planet'] },
   { key: 'dwarf', title: 'Dwarf planets', types: ['dwarf'] },
   { key: 'asteroids', title: 'Asteroids', types: ['asteroid', 'trojan'] },
@@ -46,7 +49,7 @@ export function initSidebar(app) {
           <span class="dot" style="background:${b.color}"></span>
           <span class="row-name">${esc(b.name)}</span>${extra}
           ${hasMoons ? `<span class="row-count">${moons.length}</span>` : ''}
-          ${eyeBtn(b.id)}
+          <span class="row-tools">${eyeBtn(b.id)}</span>
         </div>
         ${hasMoons ? `<div class="children" ${exp ? '' : 'hidden'}>${moons.map((m) => bodyRow(getBody(m), depth + 1)).join('')}</div>` : ''}
       </div>`;
@@ -61,11 +64,11 @@ export function initSidebar(app) {
           <span class="dot" style="background:${esc(o.color)}"></span>
           <span class="glyph" style="color:${esc(o.color)}">${TYPE_GLYPHS[o.type] ?? '●'}</span>
           <span class="row-name">${esc(o.name)}</span><span class="row-warn" hidden>⚠</span>
-          <span class="row-actions">
+          <span class="row-where"></span>
+          <span class="row-tools"><span class="row-actions">
             <button class="icon-btn small" data-edit="${esc(o.id)}" title="Edit" aria-label="Edit ${esc(o.name)}">✎</button>
             <button class="icon-btn small" data-del="${esc(o.id)}" title="Delete" aria-label="Delete ${esc(o.name)}">🗑</button>
-          </span>
-          ${eyeBtn(o.id)}
+          </span>${eyeBtn(o.id)}</span>
         </div>
       </div>`).join('');
   }
@@ -207,9 +210,17 @@ export function initSidebar(app) {
     }
   }
 
+  /** What changes with the date: whether each of the user's objects exists yet, and where it is. */
   function updateExistence() {
-    const { objects, jd } = store.get();
-    for (const o of objects) rows.get(o.id)?.classList.toggle('inactive', !existsAt(o, jd));
+    const { objects, jd, ctx, sidebarCollapsed } = store.get();
+    if (sidebarCollapsed) return; // (nobody sees it; done when the list is opened)
+    for (const o of objects) {
+      const r = rows.get(o.id);
+      if (!r) continue;
+      r.classList.toggle('inactive', !existsAt(o, jd));
+      const w = r.querySelector('.row-where'), text = whereShort(o, jd, ctx);
+      if (w && w.textContent !== text) w.textContent = text;
+    }
   }
 
   host.addEventListener('click', async (ev) => {
@@ -262,7 +273,8 @@ export function initSidebar(app) {
     }
   });
 
-  let lastExistUpdate = 0;
+  let lastExistUpdate = 0, existTimer = null;
+  const existenceNow = () => { clearTimeout(existTimer); existTimer = null; lastExistUpdate = performance.now(); updateExistence(); };
   store.subscribe((s, changed) => {
     if (changed.includes('objects') && listSig(s.objects) !== lastSig) render();
     else {
@@ -283,15 +295,21 @@ export function initSidebar(app) {
     }
     if (changed.includes('hiddenIds') || changed.includes('objects')) updateHidden();
     if (changed.includes('objects') || changed.includes('ctx')) updateProblems();
+    if (changed.includes('sidebarCollapsed') && !s.sidebarCollapsed) {
+      updateExistence();
+      rows.get(s.selection)?.scrollIntoView({ block: 'nearest' });
+    }
     if (changed.includes('jd') || changed.includes('objects')) {
-      const now = performance.now();
-      if (changed.includes('objects') || now - lastExistUpdate > 400) { lastExistUpdate = now; updateExistence(); }
+      // (spaced out while time runs, and once more after the last change, so that the list never stays behind the clock)
+      const wait = 400 - (performance.now() - lastExistUpdate);
+      if (changed.includes('objects') || wait <= 0) existenceNow();
+      else existTimer ??= setTimeout(existenceNow, wait);
     }
   });
 
   render();
   // a circle among trips is found only when the trips are worked out: mark the rows then
-  onProblems((ctx) => { if (ctx === store.get().ctx) updateProblems(); });
+  onProblems((ctx) => { if (ctx === store.get().ctx) { updateProblems(); updateExistence(); } });
 
   return {
     /** First row matching the current search, in display order. */

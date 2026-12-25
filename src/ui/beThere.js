@@ -700,13 +700,12 @@ export function initBeTherePanel(app) {
     clearTimeout(timer); timer = null;
     clearTimeout(eventTimer); eventTimer = null;
     clearInterval(lookTimer); lookTimer = null;
-    // The search box, Add, and the Scenario and Tools menus change what is selected or followed, or the scenario
-    // itself, which the view is standing in: they wait until the view is left.
+    // Add, and the Scenario and Tools menus change the scenario itself, which the view is standing in: they wait until
+    // the view is left. (The object list, its search box and the buttons that open them are put away: src/styles.css.)
     for (const node of dimmed) { node.removeAttribute('inert'); node.classList.remove('bt-dim'); }
     dimmed = [];
     if (on) {
-      const top = document.getElementById('topbar');
-      const nodes = [document.getElementById('scenario-name'), top?.querySelector('.search-wrap'), document.getElementById('btn-add'),
+      const nodes = [document.getElementById('scenario-name'), document.getElementById('btn-add'),
         document.getElementById('scenario-menu-btn')?.parentElement, document.getElementById('tools-menu-btn')?.parentElement];
       for (const node of nodes) {
         if (!node || node.hasAttribute('inert')) continue;

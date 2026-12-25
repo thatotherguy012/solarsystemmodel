@@ -1,6 +1,9 @@
-// Right sidebar: inspector for the selection. A plain-language status line on top; Simple mode then shows the key
-// facts (distances, signal delay, speed, trip) with the technical tabs (Overview · Distances · Orbit) behind a
-// "Details" expander; Full mode shows the tabs directly. Ships with a drive mirror the command bar's buttons. §8, v3.
+// The inspector: a sheet on the right with the selected object (src/ui/panels.js says when it is there). Name and a
+// plain-language status line on top, then the facts (distances, signal delay, speed, trip), what can be done with it,
+// the notes, and the small print last: how far the position can be trusted, and what in the picture is real and what
+// is illustrative, folded into one line ("About this picture"). The technical tabs (Overview · Distances · Orbit) are
+// behind "Details" in Simple mode and shown directly in Full mode. The commands of a ship are on the bar over the
+// picture (src/ui/commandBar.js) and not repeated here. §8, v3.
 import { AU_KM, LIGHT_S_PER_AU, GM_SUN, auDay2ToMS2, G0_M_S2 } from '../astro/constants.js';
 import { scenicProvenance, shadowNow } from './provenance.js';
 import { orbitModelLine, orbitModelNote, positionNote, roundUp } from './orbitNote.js';
@@ -20,7 +23,6 @@ import { TYPE_LABELS } from '../data/catalog.js';
 import { fmtAu, fmtKm, fmtMkm, fmtDist, fmtKmS, fmtSpeedKmS, fmtLightTime, fmtG, fmtDeg, fmtDuration, fmtNum, esc } from './format.js';
 import { ballisticHtml, auditHtml, flybysHtml, routeDeltaVHtml, thrustHtml, passesThroughHtml, legWarningsHtml } from './legInfo.js';
 import { statusOf, tripFacts, whenText } from './status.js';
-import { commandableIds, noCourseReason } from './commandBar.js';
 import { askDeleteObject } from './deleteObject.js';
 import { viewFromObject, viewFromSurface } from './beThere.js';
 import { hasSolidSurface, hasPlace, placeText, worldName } from './globePicker.js';
@@ -29,6 +31,7 @@ const TABS = [['overview', 'Overview'], ['distances', 'Distances'], ['orbit', 'O
 /** Throttle for live refreshes (fast enough to follow timeline scrubbing). */
 const REFRESH_MS = 100;
 const DETAILS_KEY = 'ssm.ui.detailsOpen';
+const ABOUT_KEY = 'ssm.ui.aboutPictureOpen';
 /** Counts the visits to a notes box: everything typed during one visit is one step of the history. */
 let noteVisits = 0;
 
@@ -57,6 +60,8 @@ export function initInspector(app) {
   try { tab = localStorage.getItem('ssm.ui.inspectorTab') || 'overview'; } catch { /* ignore */ }
   let detailsOpen = false;
   try { detailsOpen = localStorage.getItem(DETAILS_KEY) === '1'; } catch { /* ignore */ }
+  let aboutOpen = false;
+  try { aboutOpen = localStorage.getItem(ABOUT_KEY) === '1'; } catch { /* ignore */ }
   let sortKey = 'dist', sortDir = 1;
   let builtFor = undefined;
   /** whether the selection had a place when the inspector was last built (false: it is set aside) */
@@ -87,28 +92,18 @@ export function initInspector(app) {
     // an object that is set aside has no place: nothing to follow, to measure from, to plan from or to stand at
     const placed = !o || !problemOf(id, s.ctx);
     placedBuilt = placed;
-    // (what needs a place is greyed for it, with the reason on hover)
-    const no = placed ? null : noCourseReason(commandableIds(s), s) ?? `${name} is set aside: it has no place to leave from.`;
-    const tip = (t) => (no ? `disabled title="${esc(no)}"` : `title="${t}"`);
     host.innerHTML = `
       <div class="insp-head">
         <span class="dot big" style="background:${esc(color)}"></span>
         <div class="insp-title">
           <div class="insp-name">${o ? `<span class="glyph" style="color:${esc(color)}">${TYPE_GLYPHS[o.type] ?? ''}</span> ` : ''}${esc(name)}</div>
-          <div class="insp-sub">${esc(sub)}${drive ? ` · ${drive.kind === 'torch' ? `torch drive ${fmtG(drive.accelG)}` : 'coast drive'}` : ''}</div>
+          <div class="insp-sub">${esc(sub)}${drive ? ` · <span class="nowrap">${drive.kind === 'torch' ? `torch drive ${fmtG(drive.accelG)}` : 'coast drive'}</span>` : ''}</div>
         </div>
       </div>
       <p class="status-line" data-f="status"></p>
-      ${b ? '<div class="pos-note" data-f="position"></div>' : ''}
       ${extra ? `<p class="multi-note">+ ${extra} more selected (shift-click) — commands apply to all</p>` : ''}
-      ${drive ? `<div class="insp-actions cmd-row" role="toolbar" aria-label="Ship commands">
-        <button class="btn small" data-cmd="goto" ${tip('Send to a destination and match its speed (G)')}>Go to</button>
-        <button class="btn small" data-cmd="intercept" ${tip('Reach a target as fast as possible without matching its speed (T)')}>Intercept</button>
-        <button class="btn small" data-cmd="cut" ${tip('Stop thrusting now: the ship coasts on its current velocity')}>Cut engines</button>
-        <button class="btn small" data-cmd="drive" title="Change the drive">Drive ✎</button>
-        <button class="btn small" data-cmd="course" ${tip('Detailed course: arrival date, ballistic duration, intercept or rendezvous')}>Set course…</button>
-      </div>` : ''}
       <div class="insp-badges" data-f="badges"></div>
+      ${simple() ? '<div class="simple-card" data-f="simple"></div>' : ''}
       <div class="insp-actions">
         ${placed ? `<button class="btn small" data-act="focus" title="Make the camera follow this object">Follow</button>
         <button class="btn small" data-act="measure" title="Measure from this object to the next one you click">Measure to…</button>
@@ -117,9 +112,10 @@ export function initInspector(app) {
         ${o && placed ? '<button class="btn small" data-act="view-here" title="Stand at this place and look around: the sky as it is from here at this moment">View from here</button>' : ''}
         ${b && hasSolidSurface(id) ? '<button class="btn small" data-act="view-surface" title="Click a place on this world, then stand there and look at its sky">View from the surface…</button>' : b ? '<div class="muted small no-ground">No ground to stand on here. For a view, add a station in orbit round it (+ Add) and use “View from here” on the station.</div>' : ''}
       </div>
-      ${simple() ? `<div class="simple-card" data-f="simple"></div>
-        ${o ? '<div class="section-title">Notes</div><textarea class="notes" data-notes rows="4" placeholder="Notes (saved automatically)"></textarea>' : ''}
-        <details class="insp-details" data-f="details" ${detailsOpen ? 'open' : ''}><summary>Details</summary>
+      ${simple() && o ? `${o.notes ? '<div class="section-title notes-title">Notes</div>' : ''}<textarea class="notes" data-notes rows="2" aria-label="Notes" placeholder="Notes (saved automatically)"></textarea>` : ''}
+      ${b ? '<div class="pos-note" data-f="position"></div>' : ''}
+      ${b ? `<details class="insp-about" data-f="about" hidden ${aboutOpen ? 'open' : ''}><summary data-f="about-line">About this picture</summary><div class="provenance" data-f="provenance"></div></details>` : ''}
+      ${simple() ? `<details class="insp-details" data-f="details" ${detailsOpen ? 'open' : ''}><summary>Details</summary>
           <div class="tabs" role="tablist">${TABS.map(([k, l]) => `<button role="tab" class="tab" data-tab="${k}" aria-selected="${k === tab}">${l}</button>`).join('')}</div>
           <div class="tab-body" data-f="body"></div>
         </details>`
@@ -130,6 +126,10 @@ export function initInspector(app) {
       detailsOpen = ev.target.open;
       try { localStorage.setItem(DETAILS_KEY, detailsOpen ? '1' : '0'); } catch { /* ignore */ }
       if (detailsOpen) refresh(true);
+    });
+    host.querySelector('details[data-f=about]')?.addEventListener('toggle', (ev) => {
+      aboutOpen = ev.target.open;
+      try { localStorage.setItem(ABOUT_KEY, aboutOpen ? '1' : '0'); } catch { /* ignore */ }
     });
     renderTab(s);
   }
@@ -255,7 +255,9 @@ export function initInspector(app) {
     const el = host.querySelector('[data-f=status]');
     if (!el) return;
     const st = statusOf(id, s.jd, s.ctx);
-    const html = `<span class="status-dot status-${st.kind}"></span>${esc(st.text)}`;
+    // (a date, a figure with its unit and "(in 4.3 d)" are never broken over two lines)
+    const whole = /\([^)]{1,24}\)|-?\d{4,}-\d\d-\d\d(?: \d\d:\d\d)?|[\d.,]+ (?:km\/s|m\/s|min|yr|d|h|s)\b/g;
+    const html = `<span class="status-dot status-${st.kind}"></span>${esc(st.text).replace(whole, (x) => `<span class="nowrap">${x}</span>`)}`;
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
   }
 
@@ -287,7 +289,7 @@ export function initInspector(app) {
       if (dE * AU_KM < 2 * 6371) html += row('From Earth', 'at Earth <span class="muted">(no signal delay)</span>');
       else {
         html += row('From Earth', dE < 0.01 ? fmtKm(dE * AU_KM) : two(dE));
-        html += row('Signal delay to Earth', `${fmtLightTime(dE * LIGHT_S_PER_AU)} <span class="muted">one way · ${fmtLightTime(2 * dE * LIGHT_S_PER_AU)} reply</span>`);
+        html += row('Signal delay to Earth', `${fmtLightTime(dE * LIGHT_S_PER_AU)} <span class="muted">one way · <span class="nowrap">${fmtLightTime(2 * dE * LIGHT_S_PER_AU)} reply</span></span>`);
       }
     }
     const m = s.measure;
@@ -349,11 +351,8 @@ export function initInspector(app) {
       if (problem) badges.push(['err', '⚠ Set aside', problem.text]);
       else if (err) badges.push(['err', `⚠ ${err}`]);
     }
-    // what the Scenic look draws for this world that is not from observation (brief: mark it "illustrative")
     const prov = !o && getBody(id) && s.look === 'scenic' ? scenicProvenance(getBody(id), app.view?.scenic, s.jd) : null;
-    if (prov?.illustrative) badges.push(['warn', 'Illustrative', prov.reasons.join(' ')]);
     if (!o && positionNote(id, s.jd)?.warn) badges.push(['warn', 'Position uncertain', 'See the line that begins with “Position:”']);
-    if (s.focus === id) badges.push(['plain', 'Camera follows']);
     if (s.measure && (s.measure.a === id || s.measure.b === id)) badges.push(['measure', 'Measured']);
     let html = badges.map(([k, t, tip]) => `<span class="badge badge-${k}"${tip ? ` title="${esc(tip)}"` : ''}>${esc(t)}</span>`).join('');
     // a world inside another's shadow is drawn dark, as it is: say so, or it looks like a fault
@@ -364,10 +363,33 @@ export function initInspector(app) {
         ? `In the shadow of ${by} now: no direct sunlight reaches it, so it is dark. It comes out again as time runs on.`
         : `Partly in the shadow of ${by} now: ${Math.round(shade.cover * 100)}% of the Sun is hidden from it.`)}</div>`;
     }
-    if (prov) {
-      html += `<div class="provenance" data-f="provenance">${prov.reasons.map((r) => `<div class="prov-line prov-made">${esc(r)}</div>`).join('')}${prov.real.map((r) => `<div class="prov-line prov-real">${esc(r)}</div>`).join('')}${prov.credits.length ? `<div class="prov-line prov-credit">Maps: ${prov.credits.map(esc).join('; ')}</div>` : ''}</div>`;
+    setHtml(el, html);
+    renderAbout(prov);
+    // the button that makes the camera follow says when it already does
+    const follow = host.querySelector('[data-act=focus]');
+    if (follow) {
+      const on = s.focus === id, text = on ? 'Following' : 'Follow';
+      if (follow.textContent !== text) {
+        follow.textContent = text;
+        follow.title = on ? 'The camera follows this object through time' : 'Make the camera follow this object';
+      }
+      follow.setAttribute('aria-pressed', String(on));
     }
-    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  }
+
+  /**
+   * What the Scenic look draws for this world, and how much of it is from observation. One line, which always says so
+   * when part of it is not ("partly illustrative", the brief's word); a click opens the rest.
+   */
+  function renderAbout(prov) {
+    const el = host.querySelector('[data-f=about]');
+    if (!el) return;
+    el.hidden = !prov;
+    if (!prov) return;
+    const line = el.querySelector('[data-f=about-line]');
+    setHtml(line, `About this picture${prov.illustrative ? ': <b>partly illustrative</b>' : ''}`);
+    line.title = prov.illustrative ? prov.reasons.join(' ') : 'What this picture is made from';
+    setHtml(el.querySelector('[data-f=provenance]'), `${prov.reasons.map((r) => `<div class="prov-line prov-made">${esc(r)}</div>`).join('')}${prov.real.map((r) => `<div class="prov-line prov-real">${esc(r)}</div>`).join('')}${prov.credits.length ? `<div class="prov-line prov-credit">Maps: ${prov.credits.map(esc).join('; ')}</div>` : ''}`);
   }
 
   function refreshOverview(s, id, o) {
@@ -606,13 +628,6 @@ export function initInspector(app) {
     }
     const go = t.closest('[data-goto]');
     if (go) { ev.preventDefault(); app.pick(go.dataset.goto); return; }
-    const cmd = t.closest('[data-cmd]');
-    if (cmd) {
-      // the inspector's command buttons act on the selection like the command bar
-      if (!commandableIds().length) return;
-      app.commands.runCommand(cmd.dataset.cmd, cmd);
-      return;
-    }
     const act = t.closest('[data-act]')?.dataset.act;
     const s = store.get();
     if (!act) return;

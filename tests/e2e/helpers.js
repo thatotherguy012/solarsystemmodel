@@ -11,11 +11,17 @@ export const test = base.extend({
   appUrl: async ({}, use, testInfo) => { await use(testInfo.project.metadata.appUrl); },
   /** Console errors a test expects (regular expressions), e.g. the browser's own line for a deliberately missing file. */
   allowConsole: [[], { option: true }],
-  app: async ({ page, appUrl, allowConsole }, use) => {
+  /**
+   * The object list is a sheet that is closed when the tool is first opened. Most tests work with its rows, so the
+   * fixture opens it with its button first; tests about first sight and about the layout set this to false.
+   */
+  listOpen: [true, { option: true }],
+  app: async ({ page, appUrl, allowConsole, listOpen }, use) => {
     const problems = [];
     page.on('pageerror', (err) => problems.push(`uncaught: ${err.message}`));
     page.on('console', (msg) => { if (msg.type() === 'error' && !allowConsole.some((re) => re.test(msg.text()))) problems.push(`console.error: ${msg.text()}`); });
     await openApp(page, appUrl);
+    if (listOpen) await openList(page);
     await use(page);
     expect(problems, 'no console errors or uncaught exceptions').toEqual([]);
   },
@@ -26,6 +32,35 @@ export { expect };
 export async function openApp(page, appUrl, query = 'test=1') {
   await page.goto(`${appUrl}?${query}`);
   await page.waitForFunction(() => window.__ssm && window.__ssm.app.view && window.__ssm.app.view.items.length > 0);
+}
+
+/** Open the object list with the "Objects" button, if it is closed. */
+export async function openList(page) {
+  if (await page.locator('#sidebar').isVisible()) return;
+  await page.locator('#expand-left').click();
+  await expect(page.locator('#sidebar')).toBeVisible();
+}
+
+/** Bring out the rest of the clock and timeline with "More", if it is not out. */
+export async function openTimeline(page) {
+  if (!(await page.locator('.tl-top').isVisible())) await page.locator('#timeline [data-a="more"]').click();
+  await expect(page.locator('.tl-top')).toBeVisible();
+  // (what stands above it moves up with the next frame)
+  await page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); }));
+}
+
+/** A switch of the Layers list ('orbits', 'labels' …, or 'main' / 'planets' of the light-lag view), with the list open. */
+export async function layerSwitch(page, key) {
+  if (!(await page.locator('#layers-menu').isVisible())) await page.locator('#layers-menu-btn').click();
+  return page.locator(`#layers-menu [data-key="${key}"], #layers-menu [data-ll="${key}"]`);
+}
+
+/** Rename the scenario as a person does: its name opens the menu, "Rename…" puts a box in the name's place. */
+export async function renameScenario(page, name) {
+  await page.locator('#scenario-name').click();
+  await page.locator('#scenario-menu [data-act="rename"]').click();
+  await page.locator('.scenario-name-input').fill(name);
+  await page.locator('.scenario-name-input').press('Enter');
 }
 
 /**
@@ -122,9 +157,16 @@ export const toast = (page, text) => page.locator('.toast', { hasText: text }).f
 
 // ------------------------------------------------------------------ "View from here" (tests/e2e/be-there.spec.js)
 
+/**
+ * The row of one of the user's objects in the object list, by its own name. (Not by any text in the row: at its end a
+ * row says where the object is, which can be another object's name.)
+ */
+export const objectRow = (page, name) => page.locator('#object-list .row.custom', { has: page.locator('.row-name', { hasText: name }) });
+
 /** Select one of the user's objects by name, with a click on its row in the object list. Returns its id. */
 export async function selectObject(page, name) {
   const o = await objectByName(page, name);
+  await openList(page);
   await page.locator(`#object-list .row.custom[data-id="${o.id}"]`).click();
   await expect.poll(() => state(page, 'selection')).toBe(o.id);
   return o.id;

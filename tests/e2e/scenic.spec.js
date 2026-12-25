@@ -1,6 +1,6 @@
 // The Scenic / Chart switch (brief task 1.1), in the light edition: both looks, the remembered choice, and layers
 // that belong to each look.
-import { test, expect, reloadApp, state } from './helpers.js';
+import { test, expect, reloadApp, state, layerSwitch } from './helpers.js';
 
 const debug = (page) => page.evaluate(() => window.__ssm.app.view.scenic.debug());
 
@@ -8,9 +8,12 @@ test('the light edition starts in Chart, switches to Scenic and remembers it', a
   expect(await app.evaluate(() => window.__ssm.edition)).toBe('light');
   expect(await state(app, 'look')).toBe('chart');
   await expect(app.locator('#look-switch [data-look="chart"]')).toHaveAttribute('aria-pressed', 'true');
+  await app.locator('#layers-menu-btn').click();
   await expect(app.locator('.marker-size')).toBeVisible();
 
   await app.locator('#look-switch [data-look="scenic"]').click();
+  await app.locator('#layers-menu-btn').click();
+  await expect(app.locator('#toggle-chips')).toBeVisible();
   expect(await state(app, 'look')).toBe('scenic');
   await expect(app.locator('#app')).toHaveAttribute('data-look', 'scenic');
   await expect(app.locator('.marker-size')).toBeHidden();
@@ -31,7 +34,7 @@ test('Scenic hides orbit lines, the grid and the belt by default, without touchi
   for (const key of ['orbits', 'belt']) await expect(app.locator(`#toggle-chips [data-key="${key}"]`)).toHaveAttribute('aria-pressed', 'false');
   await expect(app.locator('#toggle-chips [data-key="labels"]')).toHaveAttribute('aria-pressed', 'true');
   // switching a layer on in Scenic is remembered for Scenic only
-  await app.locator('#toggle-chips [data-key="orbits"]').click();
+  await (await layerSwitch(app, 'orbits')).click();
   await expect(app.locator('#toggle-chips [data-key="orbits"]')).toHaveAttribute('aria-pressed', 'true');
   expect((await state(app, 'scenicToggles')).orbits).toBe(true);
   expect(await state(app, 'toggles')).toEqual(chartToggles);

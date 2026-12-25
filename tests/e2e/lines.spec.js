@@ -1,12 +1,14 @@
 // The lines in the view (orbit lines, the orbit rings of stations, ships' routes) in the two looks.
 // These tests read what is actually drawn, not what the chips say: the first delivery passed a test of the chips
 // while the Scenic look drew the ships' routes with no orbits round them, which looked like broken pieces of orbit.
-import { test, expect, reloadApp, state, drawnLines, selectObject } from './helpers.js';
+import { test, expect, reloadApp, state, drawnLines, selectObject, layerSwitch } from './helpers.js';
 
 const scenic = (app) => app.locator('#look-switch [data-look="scenic"]').click();
 const chart = (app) => app.locator('#look-switch [data-look="chart"]').click();
 const note = (app) => app.locator('#lines-strip');
+/** the switch as the page has it (what it says), whether or not the Layers list is open; clickChip opens the list first */
 const chip = (app, key) => app.locator(`#toggle-chips [data-key="${key}"]`);
+const clickChip = async (app, key) => { await (await layerSwitch(app, key)).click(); await app.keyboard.press('Escape'); };
 
 test('Scenic starts with no lines of any kind and says why; one click brings every line back, and it is remembered', async ({ app }) => {
   // Chart, as the light edition opens: orbits, routes and station rings are all drawn, and there is no note
@@ -28,10 +30,10 @@ test('Scenic starts with no lines of any kind and says why; one click brings eve
   expect((await drawnLines(app)).route).toBeGreaterThan(0);
 
   // switching the lines off again by hand does not bring the note back: he has found the switch
-  await chip(app, 'orbits').click();
+  await clickChip(app, 'orbits');
   await expect.poll(() => drawnLines(app)).toEqual({ orbit: 0, route: 0, ring: 0 });
   await expect(note(app)).toBeHidden();
-  await chip(app, 'orbits').click();
+  await clickChip(app, 'orbits');
 
   await reloadApp(app);
   expect(await state(app, 'look')).toBe('scenic');
@@ -72,7 +74,7 @@ test('Chart draws ships\' routes whatever the Orbits chip says, as it always has
   // (routes worked out under gravity arrive a moment after the page opens: wait until their number holds still)
   let before = -1;
   await expect.poll(async () => { const n = (await drawnLines(app)).route; const same = n > 0 && n === before; before = n; return same; }, { intervals: [700] }).toBe(true);
-  await chip(app, 'orbits').click();
+  await clickChip(app, 'orbits');
   await expect.poll(async () => (await drawnLines(app)).orbit).toBe(0);
   expect((await drawnLines(app)).route).toBe(before);
   await expect(note(app)).toBeHidden();

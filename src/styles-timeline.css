@@ -1,0 +1,160 @@
+/* The clock and the timeline at the bottom of the window (src/ui/timebar.js, src/ui/timeline.js).
+
+   #bottombar is one floating sheet with three rows, of which the last is always in sight:
+     1  the controls: step, speed … on the left (.tb-extra), time spans and events on the right (.tl-top)   "More" only
+     2  the lanes: names in front, bars behind them (.tl-lanes-wrap)                                         "More" only
+     3  the clock (.tb-clock), the strip with its arrows (.tl-main), "More"
+   #timebar and #timeline have no boxes of their own (display: contents): their parts are placed in the three rows.
+   The clock's column and the names in front of the lanes have the same width (--gu), and "More" and the space after
+   the lanes too (--gr), so a bar in a lane stands exactly over its dates on the strip. */
+#bottombar {
+  --gu: 304px; --gr: 92px; --step: 24px;
+  position: absolute; z-index: 30; left: 0; right: 0; bottom: 12px; margin: 0 auto;
+  width: min(1160px, calc(100% - 24px)); padding: 0 6px;
+  display: grid; grid-template-columns: var(--gu) minmax(0, 1fr) var(--gr); align-items: center;
+}
+#timebar, #timeline { display: contents; }
+
+/* ---- row 3: the clock */
+.tb-clock { grid-row: 3; grid-column: 1; display: flex; align-items: center; height: 50px; min-width: 0; }
+.tb-clock .btn-group { display: flex; margin-right: 4px; }
+.tb-clock .btn.icon { width: 28px; padding: 0; border-radius: 7px; margin: 0; }
+.tb-clock .btn.icon.play { width: 32px; color: #fff; }
+.tb-clock .btn.icon .ic { width: 13px; height: 13px; }
+.tb-clock .btn.icon.play .ic { width: 16px; height: 16px; }
+.tb-clock .btn.play.active { background: transparent; color: var(--accent); }
+#bottombar .date-text { width: 132px; height: 28px; padding: 0 4px 0 6px; background: transparent; border: 1px solid transparent; border-radius: 7px; font: 500 14px/1 var(--font); font-variant-numeric: tabular-nums; color: #fff; cursor: text; }
+#bottombar .date-text:hover { background: var(--hover); }
+#bottombar .date-text:focus { background: rgba(0, 0, 0, 0.4); border-color: var(--accent); }
+.tb-utc { font-size: 11px; color: var(--muted); }
+#bottombar .date-pick { width: 28px; height: 28px; margin-left: 2px; padding: 0 !important; color: transparent; background: transparent; border: 0; border-radius: 7px; opacity: 0.75; cursor: pointer; }
+#bottombar .date-pick:hover { background: var(--hover); opacity: 1; }
+.date-pick::-webkit-datetime-edit { display: none; }
+.date-pick::-webkit-calendar-picker-indicator { cursor: pointer; margin: 0 auto; }
+
+/* ---- row 3: the strip */
+.tl-main { grid-row: 3; grid-column: 2; display: flex; align-items: center; min-width: 0; margin: 0 calc(-1 * var(--step)) 0 calc(-1 * var(--step)); }
+#bottombar .tl-step { flex: none; width: var(--step); height: 44px; padding: 0; flex-direction: column; gap: 1px; color: var(--muted); }
+#bottombar .tl-step:hover { color: #fff; }
+.tl-more-n { font-size: 9.5px; line-height: 10px; min-height: 0; font-variant-numeric: tabular-nums; }
+.tl-more-n:empty { display: none; }
+.tl-strip { position: relative; flex: 1; min-width: 0; height: 46px; cursor: pointer; user-select: none; touch-action: none; }
+#bottombar .tl-more { grid-row: 3; grid-column: 3; justify-self: end; width: 66px; padding: 0; }
+.tl-more .ic { transition: transform 0.15s; }
+#app.time-open .tl-more .ic { transform: rotate(180deg); }
+.tl-events { position: absolute; left: 0; right: 0; top: 0; height: 0; }
+.tl-event, .tl-count { position: absolute; border: 0; cursor: pointer; transform: translateX(-3px); }
+.tl-event { display: flex; align-items: center; gap: 5px; height: 15px; padding: 0; background: none; font-size: 11px; line-height: 15px; color: var(--text); }
+.tl-event i { flex: none; width: 7px; height: 7px; background: var(--c); transform: rotate(45deg); border-radius: 1px; }
+.tl-event span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-event:hover span { color: #fff; text-decoration: underline; }
+.tl-event.left { flex-direction: row-reverse; transform: translateX(calc(-100% + 4px)); }
+.tl-count { min-width: 16px; height: 14px; margin-top: 0.5px; padding: 0 4px; border-radius: 7px; background: #dfe4ec; color: #0b0f16; font-size: 10.5px; font-weight: 700; line-height: 14px; }
+.tl-count:hover { background: #fff; }
+/* the trips as thin lines (slim), shared out over the space between the events and the dates */
+.tl-lines { position: absolute; left: 0; right: 0; top: 16px; height: 17px; display: flex; flex-direction: column; justify-content: center; pointer-events: none; }
+.tl-line-row { position: relative; flex: 0 1 5px; min-height: 0; }
+.tl-line { position: absolute; top: 0; bottom: 0; min-width: 4px; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
+.tl-line::before { content: ''; position: absolute; left: 0; right: 0; top: calc(50% - 1.3px); height: 2.6px; border-radius: 2px; background: var(--c); opacity: 0.85; }
+.tl-line:hover::before, .tl-line.sel::before { top: calc(50% - 2px); height: 4px; opacity: 1; }
+.tl-line.sel::before { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.75); }
+.tl-line.drift::before { height: 0; top: 50%; border-top: 1.5px dashed var(--c); background: none; border-radius: 0; box-shadow: none; }
+.tl-line-row.band { flex: 0 0 6px; }
+.tl-line-row.band i { position: absolute; top: 0; bottom: 0; background: #b9c6da; pointer-events: auto; }
+/* the dates */
+.tl-axis { position: absolute; left: 0; right: 0; bottom: 0; height: 13px; overflow: hidden; border-top: 1px solid rgba(190, 210, 240, 0.18); cursor: col-resize; }
+.tl-date { position: absolute; top: 0; height: 13px; padding-left: 4px; border-left: 1px solid rgba(190, 210, 240, 0.25); font-size: 10.5px; line-height: 13px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; }
+.tl-date.major { color: var(--text-2); font-weight: 600; }
+/* the clock */
+.tl-cursor { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); cursor: ew-resize; z-index: 3; }
+.tl-cursor::before { content: ''; position: absolute; top: 0; bottom: 0; left: -5px; right: -5px; }
+.tl-handle { position: absolute; top: 14px; left: -5px; width: 12px; height: 9px; background: var(--accent); border-radius: 3px 3px 6px 6px; }
+#app.time-open .tl-handle { top: -7px; }
+.tl-cursor:hover .tl-handle, #bottombar.is-scrub .tl-handle { background: #8cc4ff; }
+.tl-cursor-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); }
+/* a measured gap */
+.tl-gap { position: absolute; top: 0; bottom: 0; background: rgba(255, 209, 102, 0.16); border: solid var(--measure); border-width: 0 1px; pointer-events: none; z-index: 2; }
+.tl-gap b { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); padding: 0 7px; border-radius: 7px; background: var(--measure); color: #171203; font-size: 11px; font-weight: 700; line-height: 14px; white-space: nowrap; }
+#bottombar.measuring .tl-strip, #bottombar.measuring .tl-track, #bottombar.is-gap .tl-strip, #bottombar.is-gap .tl-track { cursor: col-resize; }
+#bottombar.is-pan, #bottombar.is-pan * { cursor: grabbing !important; }
+#bottombar.is-scrub, #bottombar.is-scrub * { cursor: ew-resize !important; }
+
+/* ---- small marks on the trips */
+.tl-ms { position: absolute; top: 5px; width: 9px; height: 9px; margin-left: -4.5px; padding: 0; border: 1.5px solid #fff; border-radius: 50%; background: rgba(8, 11, 17, 0.75); cursor: pointer; pointer-events: auto; z-index: 1; }
+.tl-ms.quiet { pointer-events: none; }
+.tl-ms[data-kind='flip'] { top: 3px; width: 9px; height: 15px; border: 0; border-radius: 0; background: none; }
+.tl-ms[data-kind='flip']::before { content: ''; position: absolute; left: 4px; top: 0; bottom: 0; border-left: 1px dashed rgba(4, 6, 10, 0.75); }
+.tl-ms[data-kind='approach'] { border-style: dotted; border-width: 2px; }
+.tl-ms[data-kind='course'], .tl-ms[data-kind='engines'] { top: 6px; width: 8px; height: 8px; margin-left: -4px; border-radius: 1px; transform: rotate(45deg); }
+.tl-ms[data-kind='impact'] { border-color: #ff4d4d; background: #ff4d4d; box-shadow: 0 0 0 2px rgba(8, 11, 17, 0.9), 0 0 0 3px #ff4d4d; }
+.tl-lines .tl-ms { top: 4px; }
+.tl-ms:hover, .tl-ms:focus-visible { background: #fff; outline: none; }
+.tl-ms[data-kind='flip']:hover::before, .tl-ms[data-kind='flip']:focus-visible::before { border-left: 2px solid #fff; }
+.tl-ms[data-kind='flip']:hover, .tl-ms[data-kind='flip']:focus-visible { background: none; }
+
+/* ---- rows 1 and 2: what "More" brings out above, without moving row 3 */
+#app:not(.time-open) .tb-extra, #app:not(.time-open) .tl-top, #app:not(.time-open) .tl-lanes-wrap { display: none; }
+.tb-extra { grid-row: 1; grid-column: 1 / -1; justify-self: start; display: flex; align-items: center; gap: 2px; height: 34px; }
+.tl-top { grid-row: 1; grid-column: 1 / -1; justify-self: end; display: flex; align-items: center; height: 34px; }
+.tl-presets { display: flex; margin-right: 8px; }
+#bottombar .tl-top .btn, #bottombar .tb-extra .btn { height: 26px; padding: 0 8px; font-size: 12px; }
+/* (on or off: a dot that is lit, as in the Layers list) */
+#bottombar .tl-top [data-a='marks'] { background: transparent; color: var(--text-2); gap: 5px; }
+#bottombar .tl-top [data-a='marks']::before { content: ''; width: 6px; height: 6px; border-radius: 50%; border: 1.5px solid var(--muted); }
+#bottombar .tl-top [data-a='marks'][aria-pressed='true']::before { background: var(--accent); border-color: var(--accent); }
+.tb-field { display: flex; align-items: center; gap: 2px; padding-left: 8px; font-size: 12px; color: var(--muted); }
+.tb-field select { height: 26px; padding: 0 2px; background: transparent; border: 0; border-radius: 6px; font-size: 12.5px; color: var(--text); cursor: pointer; }
+.tb-field select:hover { background: var(--hover); }
+.tb-field select option { background: #11161f; }
+.tb-jd { font-size: 11px; color: var(--muted); padding: 0 8px; }
+#app:not([data-detail='full']) .tb-jd { display: none; }
+.tl-lanes-wrap { grid-row: 2; grid-column: 1 / -1; position: relative; margin: 0 -6px; border-top: 1px solid var(--hair); }
+/* (never so tall that the ship's commands, which stand above this sheet, reach the middle of the picture: that is
+   where the selected thing is) */
+.tl-lanes { max-height: min(180px, calc(100vh - 480px)); min-height: 42px; margin: 3px 0; overflow-y: auto; overscroll-behavior: contain; }
+.tl-rows { position: relative; }
+.tl-row { position: absolute; left: 0; right: 0; height: 21px; display: flex; }
+.tl-row:hover { background: rgba(190, 210, 240, 0.04); }
+.tl-row.hi { background: rgba(90, 169, 255, 0.15); }
+.tl-head { flex: none; width: calc(var(--gu) + 6px); display: flex; align-items: center; gap: 6px; padding: 0 10px 0 calc(14px + 16px * var(--d)); min-width: 0; }
+.tl-name { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; background: none; font-size: 12.5px; line-height: 21px; color: var(--text); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.tl-name:hover { color: #fff; text-decoration: underline; }
+.tl-row.hi .tl-name { color: #fff; font-weight: 600; }
+.tl-fold { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; font-size: 12.5px; color: var(--text); cursor: pointer; }
+.tl-fold i { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.tl-fold b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-n { margin-left: auto; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.tl-track { position: absolute; left: calc(var(--gu) + 6px); right: calc(var(--gr) + 6px - var(--sb, 0px)); top: 0; bottom: 0; cursor: grab; touch-action: none; }
+.tl-over { position: absolute; left: calc(var(--gu) + 6px); right: calc(var(--gr) + 6px); top: 0; bottom: 0; pointer-events: none; overflow: hidden; }
+.tl-bar { position: absolute; top: 3px; bottom: 3px; min-width: 4px; padding: 0; border: 0; border-radius: 4px; background: color-mix(in srgb, var(--c) 72%, #10141c); color: var(--ink); font-size: 11px; line-height: 15px; text-align: left; overflow: hidden; cursor: pointer; }
+.tl-bar span { padding: 0 6px; font-weight: 600; white-space: nowrap; }
+.tl-beside { position: absolute; top: 0; font-size: 11px; line-height: 21px; color: var(--text-2); white-space: nowrap; pointer-events: none; }
+.tl-bar:hover { background: color-mix(in srgb, var(--c) 88%, #fff); }
+.tl-row.hi .tl-bar { box-shadow: inset 0 0 0 1.5px #fff; }
+.tl-bar.cut { border-radius: 4px 0 0 4px; border-right: 2px dashed var(--c); }
+.tl-bar.drift, .tl-bar.drift:hover { background: none; border-radius: 0; box-shadow: none; color: var(--text-2); }
+.tl-bar.drift::before { content: ''; position: absolute; left: 0; right: 0; top: 7px; border-top: 1.5px dashed var(--c); }
+.tl-bar.drift span { position: relative; margin-left: 10px; background: #0b0f16; font-weight: 400; }
+.tl-block { position: absolute; top: 4px; bottom: 4px; min-width: 3px; padding: 0; border: 0; border-left: 2px solid var(--c); border-radius: 3px; background: color-mix(in srgb, var(--c) 30%, transparent); color: var(--text); font-size: 11px; line-height: 13px; text-align: left; overflow: hidden; cursor: pointer; }
+.tl-block span { padding: 0 5px; white-space: nowrap; }
+.tl-none { margin: 6px 14px; font-size: 12px; color: var(--muted); }
+
+/* ---- above the sheet: what comes next, the words on hover, the list behind a count */
+.tl-next { position: absolute; left: 6px; bottom: calc(100% + 5px); display: flex; gap: 4px; max-width: calc(100% - 12px); font-size: 11.5px; line-height: 17px; white-space: nowrap; pointer-events: none; }
+.tl-next > * { padding: 0 6px; border: 0; border-radius: 6px; background: rgba(4, 6, 10, 0.82); color: rgba(205, 213, 225, 0.92); font: inherit; overflow: hidden; text-overflow: ellipsis; }
+.tl-next button { pointer-events: auto; cursor: pointer; }
+.tl-next button:hover { color: #fff; text-decoration: underline; }
+.tb-warn { position: absolute; right: 8px; bottom: calc(100% + 5px); padding: 0 6px; border-radius: 6px; background: rgba(4, 6, 10, 0.6); font-size: 11.5px; line-height: 17px; color: var(--warn); white-space: nowrap; }
+.tl-tip { position: absolute; bottom: calc(100% + 6px); z-index: 12; padding: 5px 10px; background: rgba(13, 17, 25, 0.97); border: 1px solid var(--hair-2); border-radius: 8px; font-size: 12px; line-height: 1.45; white-space: nowrap; max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; pointer-events: none; font-variant-numeric: tabular-nums; }
+#bottombar .tl-list { top: auto; left: 0; min-width: 300px; z-index: 13; }
+.tl-list button { display: flex !important; align-items: center; gap: 8px; white-space: nowrap; }
+.tl-list i { width: 8px; height: 8px; flex: none; transform: rotate(45deg); border-radius: 1px; }
+.tl-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; max-width: 300px; }
+.tl-list em { font-style: normal; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+#app.be-there .tl-next { display: none; }
+@media (max-width: 1250px) {
+  #bottombar { --gu: 300px; }
+  .tl-presets { margin-right: 0; }
+  #bottombar .tl-top .btn, #bottombar .tb-extra .btn { padding: 0 6px; }
+}

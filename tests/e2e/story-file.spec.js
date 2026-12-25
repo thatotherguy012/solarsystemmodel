@@ -5,7 +5,7 @@
 // story file without a question; a second tab put its old story back over the newer one; and a notice lay over the
 // view's own controls on every visit.
 import { readFileSync } from 'node:fs';
-import { test, expect, openApp, reloadApp, state, toast } from './helpers.js';
+import { test, expect, openApp, reloadApp, state, toast, renameScenario } from './helpers.js';
 import { installPretendDisk, removeFileFunctions } from './fake-disk.js';
 import { civilToJd } from '../../src/astro/time.js';
 
@@ -48,12 +48,8 @@ const line = (page) => page.locator('#story-line');
 const dialog = (page, title) => page.locator('dialog.modal', { hasText: title });
 const menuItem = async (page, act) => { await page.locator('#scenario-menu-btn').click(); return page.locator(`#scenario-menu [data-act="${act}"]`); };
 const stored = (page) => page.evaluate(() => { try { return JSON.parse(localStorage.getItem('ssm.scenario.v1')); } catch { return null; } });
-/** Type a new name for the scenario as a user does: click its name in the top bar, type, Enter. */
-async function type(page, name) {
-  await page.locator('#scenario-name').click();
-  await page.locator('.scenario-name-input').fill(name);
-  await page.locator('.scenario-name-input').press('Enter');
-}
+/** Type a new name for the scenario as a user does: click its name in the top row, Rename…, type, Enter. */
+const type = renameScenario;
 /** ... and wait until the browser's copy has it (the autosave). */
 async function rename(page, name) {
   await type(page, name);
@@ -286,27 +282,27 @@ test('M6 the line is not shown in "View from here" or while a place is picked on
   await expect(line(page)).toBeVisible();
 });
 
-test('m1 a long file name: the words after it are never cut, the whole name is in the tooltip, and the search box stays put', async ({ page, appUrl }) => {
+test('m1 a long file name: the words after it are never cut, the whole name is in the tooltip, and what stands beside the label stays put', async ({ page, appUrl }) => {
   await page.setViewportSize({ width: 1536, height: 730 });
   const LONG = '/docs/The Long Dark Between the Worlds, book two, second draft.solarsystem.json';
   const disk = await installPretendDisk(page);
   await seed(page, story());
   await openApp(page, appUrl);
-  // where the search box begins, measured from the label's slot (the scenario's own name, to the left of both, changes in this test)
-  const searchLeft = () => page.evaluate(() => Math.round(document.getElementById('search').getBoundingClientRect().left - document.getElementById('story-file-slot').getBoundingClientRect().left));
+  // where the next thing in the top row begins, measured from the label's slot (the scenario's own name, to the left of both, changes in this test)
+  const besideLeft = () => page.evaluate(() => Math.round(document.getElementById('look-switch').getBoundingClientRect().left - document.getElementById('story-file-slot').getBoundingClientRect().left));
   /** the state words lie wholly inside the label, and the label inside its slot */
   const whole = () => page.evaluate(() => {
     const c = document.getElementById('story-file-chip').getBoundingClientRect(), s = document.querySelector('.story-chip-state').getBoundingClientRect();
     const slot = document.getElementById('story-file-slot').getBoundingClientRect(), st = document.querySelector('.story-chip-state');
     return s.left >= c.left - 0.5 && s.right <= c.right + 0.5 && c.right <= slot.right + 0.5 && st.scrollWidth <= st.clientWidth + 1;
   });
-  const before = await searchLeft();
+  const before = await besideLeft();
   disk.nextSave = LONG;
   await (await menuItem(page, 'file-save')).click();
   await expect.poll(() => label(page)).toMatch(/^The Long Da…cond draft · saved \d\d:\d\d$/);
   await expect(chip(page)).toHaveAttribute('title', /The Long Dark Between the Worlds, book two, second draft\.solarsystem\.json/);
   expect(await whole()).toBe(true);
-  expect(await searchLeft()).toBe(before);
+  expect(await besideLeft()).toBe(before);
   disk.failWrite = 'NoModificationAllowedError';
   await type(page, 'x');
   await expect.poll(() => label(page)).toBe('The Long Da…cond draft · NOT saved');
@@ -315,7 +311,7 @@ test('m1 a long file name: the words after it are never cut, the whole name is i
   await comeBack(page, disk);
   expect(await label(page)).toBe('Keep saving to The Long Da…cond draft');
   expect(await whole()).toBe(true);
-  expect(await searchLeft()).toBe(before);
+  expect(await besideLeft()).toBe(before);
 });
 
 test('the browser\'s storage is full: said so at once, with "Save to a file…" and "Download a copy"', async ({ page, appUrl }) => {

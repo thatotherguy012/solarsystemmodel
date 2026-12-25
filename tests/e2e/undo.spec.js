@@ -1,6 +1,6 @@
 // Undo and redo, deleting what other things depend on, and the stories that used to freeze the tool: clicked through
 // in the browser, against the dev server and against the single file opened from disk.
-import { test, expect, reloadApp, state, objectByName, toast } from './helpers.js';
+import { test, expect, reloadApp, state, objectByName, toast, openTimeline, openList, renameScenario, objectRow } from './helpers.js';
 
 const KEY = 'ssm.scenario.v1';
 const T = 2461396.5; // 2026-12-22 00:00 UTC
@@ -37,7 +37,7 @@ async function setStory(page, objects, extra = {}) {
 test('delete from the list, then Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z', async ({ app }) => {
   await expect(app.locator('#btn-undo')).toBeDisabled();
   await expect(app.locator('#btn-redo')).toBeDisabled();
-  const row = app.locator('#object-list .row.custom', { hasText: 'Gateway Station' });
+  const row = objectRow(app, 'Gateway Station');
   await row.hover();
   await row.locator('[data-del]').click();
   const dialog = app.locator('dialog.modal');
@@ -55,7 +55,7 @@ test('delete from the list, then Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z', async ({ app 
   await keys(app, 'Control+z');
   await expect(toast(app, 'Undone: delete Gateway Station')).toBeVisible();
   expect(await names(app)).toEqual(['Gateway Station', 'Tsiolkovsky Yards', 'Ardent', 'Hermes', 'Olympus Base', 'Perimeter Watch', 'Far Horizon', 'Vesta Mining Camp']);
-  await expect(app.locator('#object-list .row.custom', { hasText: 'Gateway Station' })).toBeVisible();
+  await expect(objectRow(app, 'Gateway Station')).toBeVisible();
   await expect(app.locator('#btn-redo')).toHaveAttribute('title', 'Redo: delete Gateway Station (Ctrl+Y)');
   // the line that offered to undo it has gone: there is nothing left for its button to do
   await expect(toast(app, 'Deleted Gateway Station')).toHaveCount(0);
@@ -79,7 +79,7 @@ test('delete from the list, then Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z', async ({ app 
 
 test('undo an edit and a typed note with the keyboard; a text field keeps its own undo', async ({ app }) => {
   // rename Ardent in the form
-  const row = app.locator('#object-list .row.custom', { hasText: 'Ardent' });
+  const row = objectRow(app, 'Ardent');
   await row.hover();
   await row.locator('[data-edit]').click();
   const dialog = app.locator('dialog.modal');
@@ -113,7 +113,7 @@ test('undo an edit and a typed note with the keyboard; a text field keeps its ow
   // typed again; then out of the box (a click beside it), and the keyboard undoes the story
   await notes.fill('Slow freighter, Hohmann-ish. Late again.');
   expect(await sizes(app)).toEqual({ undo: 2, redo: 0 });
-  await app.locator('#inspector .panel-head span').click();
+  await app.locator('#inspector .insp-name').click();
   await keys(app, 'Control+z');
   await expect(toast(app, 'Undone: notes of Hermes')).toBeVisible();
   expect((await objectByName(app, 'Hermes')).notes).toBe('Slow freighter, Hohmann-ish.');
@@ -121,7 +121,7 @@ test('undo an edit and a typed note with the keyboard; a text field keeps its ow
   await keys(app, 'Control+z');
   expect(await names(app)).toContain('Ardent');
   expect(await names(app)).not.toContain('Ardent II');
-  await expect(app.locator('#object-list .row.custom', { hasText: 'Ardent' }).first()).toBeVisible();
+  await expect(objectRow(app, 'Ardent').first()).toBeVisible();
   await keys(app, 'Control+y');
   expect(await names(app)).toContain('Ardent II');
 
@@ -134,9 +134,8 @@ test('undo an edit and a typed note with the keyboard; a text field keeps its ow
 });
 
 test('undo does not move the date, the selection or the look; the scenario name and an event are steps', async ({ app }) => {
-  await app.locator('#scenario-name').click();
-  await app.locator('.scenario-name-input').fill('The Long Night');
-  await app.locator('.scenario-name-input').press('Enter');
+  await renameScenario(app, 'The Long Night');
+  await openTimeline(app);
   await app.locator('#timeline [data-a="add"]').click();
   const dialog = app.locator('dialog.modal');
   await dialog.locator('tr.editing [data-e="title"]').fill('Muster');
@@ -165,7 +164,7 @@ test('undo does not move the date, the selection or the look; the scenario name 
 });
 
 test('a course given with G: its Undo button and Ctrl+Z are one and the same history', async ({ app }) => {
-  await app.locator('#object-list .row.custom', { hasText: 'Perimeter Watch' }).click();
+  await objectRow(app, 'Perimeter Watch').click();
   const before = (await objectByName(app, 'Perimeter Watch')).motion;
   await keys(app, 'g');
   await app.locator('#object-list .row[data-id="mars"]').click();
@@ -249,10 +248,10 @@ test('the question before deleting names what depends on the thing and what beco
   expect(after[2].motion.stops[0]).toMatchObject({ ref: null, kind: 'hold', was: 'Hub Station', keptId: keptAs });
   expect(await app.evaluate(() => window.__ssm.store.get().ctx.problems.size)).toBe(0);
   // Ardent is drawn, on its own (selected, so that it shows at this zoom, where a ship in orbit round Earth is one dot with Earth)
-  await app.locator('#object-list .row.custom', { hasText: 'Ardent' }).click();
+  await objectRow(app, 'Ardent').click();
   await expect.poll(() => drawn('a')).toBe(true);
   // the inspector names the stop by what was there
-  await app.locator('#object-list .row.custom', { hasText: 'Far Horizon' }).click();
+  await objectRow(app, 'Far Horizon').click();
   await expect(app.locator('#inspector-body')).toContainText('where Hub Station was');
 
   // Undo on the line: the station and every reference to it are back, and it is hidden again as it was
@@ -272,14 +271,14 @@ test('timed: a station deleted under a ship that was sent off from it no longer 
     { ...base, id: 'sh', name: 'Docked Ship', type: 'ship', drive: { kind: 'torch', accelG: 0.3 }, motion: { kind: 'colocated', parent: 'st', label: 'Docked' } },
   ], { jd: T + 5 });
   // the torch trip, given as a person gives it: select the ship, G, click Mars
-  await app.locator('#object-list .row.custom', { hasText: 'Docked Ship' }).click();
+  await objectRow(app, 'Docked Ship').click();
   await keys(app, 'g');
   await app.locator('#object-list .row[data-id="mars"]').click();
   await expect(app.locator('.toast.has-action', { hasText: 'Course set' })).toBeVisible();
   expect((await objectByName(app, 'Docked Ship')).motion.stops[0]).toMatchObject({ kind: 'hold', motion: { kind: 'colocated', parent: 'st' } });
   await app.waitForTimeout(1500);
   // delete the station through the inspector
-  await app.locator('#object-list .row.custom', { hasText: 'Hub Station' }).click();
+  await objectRow(app, 'Hub Station').click();
   await app.locator('#inspector [data-act="delete"]').click();
   await expect(app.locator('dialog.modal .delete-deps li')).toHaveText(['Docked Ship has a trip that starts from it: the trip keeps its dates and uses the place where Hub Station would have been.']);
   const t0 = Date.now();
@@ -344,9 +343,10 @@ test('timed: a story the old delete left damaged opens at once, loses nothing, a
   await dialog.locator('[data-a="show"]').click();
   expect(await state(app, 'selection')).toBe('sh');
   await expect(app.locator('#inspector-body [data-f="set-aside"]')).toContainText('It is still in your story and is saved with it, but it is not drawn and nothing is worked out for it until this is put right.');
+  await openList(app); // (this story was put into the browser's storage by hand: it opens with the list closed)
   // marked in the list, not drawn in the picture; the sound ship is drawn as ever
-  for (const n of ['Docked Ship', 'Tender', 'Shuttle']) await expect(app.locator('#object-list .row.custom', { hasText: n }).locator('.row-warn')).toBeVisible();
-  await expect(app.locator('#object-list .row.custom', { hasText: 'Bystander' }).locator('.row-warn')).toBeHidden();
+  for (const n of ['Docked Ship', 'Tender', 'Shuttle']) await expect(objectRow(app, n).locator('.row-warn')).toBeVisible();
+  await expect(objectRow(app, 'Bystander').locator('.row-warn')).toBeHidden();
   const drawn = await app.evaluate(() => Object.fromEntries(window.__ssm.app.view.items.filter((i) => i.kind === 'custom').map((i) => [i.id, i.visible])));
   expect(drawn).toEqual({ sh: false, tender: false, shuttle: false, fine: true });
   // a change is saved with all four still there, the broken reference as it was
@@ -357,7 +357,7 @@ test('timed: a story the old delete left damaged opens at once, loses nothing, a
   expect(stored.objects[0].motion.stops[0].motion.parent).toBe('st');
   // putting it right brings it back: the tender is given a place again
   await app.evaluate(() => { const { store } = window.__ssm; store.set({ objects: store.get().objects.map((o) => (o.id === 'tender' ? { ...o, motion: { kind: 'orbit', parent: 'earth', aKm: 42164, e: 0, iDeg: 0, omDeg: 0, wDeg: 0, m0Deg: 0, epochJd: 2461396.5 } } : o)) }); });
-  await expect(app.locator('#object-list .row.custom', { hasText: 'Tender' }).locator('.row-warn')).toBeHidden();
+  await expect(objectRow(app, 'Tender').locator('.row-warn')).toBeHidden();
   expect(await app.evaluate(() => [...window.__ssm.store.get().ctx.problems.keys()].sort())).toEqual(['sh', 'shuttle']);
 });
 
@@ -398,7 +398,7 @@ test('timed: a scenario file in which two torch trips end at each other opens wi
   await keys(app, 'Control+z');
   await expect(toast(app, 'Undo does not reach back before the story was replaced. The story from before is among the earlier copies: Scenario ▾, Go back to an earlier copy…')).toBeVisible();
   // giving Bravo another destination puts all three right, and that is a step like any other
-  await app.locator('#object-list .row.custom', { hasText: 'Bravo' }).click();
+  await objectRow(app, 'Bravo').click();
   await app.evaluate(() => { const { store } = window.__ssm; store.set({ objects: store.get().objects.map((o) => (o.id === 'b' ? { ...o, motion: { ...o.motion, stops: [o.motion.stops[0], { ...o.motion.stops[1], ref: 'ceres' }] } } : o)) }); });
   await app.waitForTimeout(800);
   expect(await app.evaluate(() => window.__ssm.store.get().ctx.problems.size)).toBe(0);
@@ -412,9 +412,9 @@ test('a course that would make two ships wait for each other is refused, with th
     { ...base, id: 'a', name: 'Alpha', type: 'ship', drive: { kind: 'torch', accelG: 0.3 }, motion: torchTrip('earth', 'b', T, T + 5) },
     { ...base, id: 'b', name: 'Bravo', type: 'ship', drive: { kind: 'torch', accelG: 0.3 }, motion: orbit('mars', 9000) },
   ], { jd: T + 1 });
-  await app.locator('#object-list .row.custom', { hasText: 'Bravo' }).click();
+  await objectRow(app, 'Bravo').click();
   await keys(app, 't');
-  await app.locator('#object-list .row.custom', { hasText: 'Alpha' }).click();
+  await objectRow(app, 'Alpha').click();
   await expect(app.locator('.toast-error')).toContainText('No course: Bravo: with this course, ');
   await expect(app.locator('.toast-error')).toContainText('so each waits for the other');
   expect((await objectByName(app, 'Bravo')).motion.kind).toBe('orbit');
@@ -422,7 +422,7 @@ test('a course that would make two ships wait for each other is refused, with th
 });
 
 test('replacing the story forgets what could be undone; while "View from here" is on, undo waits', async ({ app }) => {
-  const row = app.locator('#object-list .row.custom', { hasText: 'Hermes' });
+  const row = objectRow(app, 'Hermes');
   await row.hover();
   await row.locator('[data-del]').click();
   await app.locator('dialog.modal [data-a="ok"]').click();
@@ -452,18 +452,19 @@ test('at his window size the Undo and Redo pair sits in the top bar and covers n
   await app.setViewportSize({ width: 1536, height: 730 });
   await app.waitForTimeout(300);
   const box = async (sel) => app.locator(sel).boundingBox();
-  const bar = await box('#topbar'), undo = await box('#btn-undo'), redo = await box('#btn-redo'), add = await box('#btn-add'), help = await box('#btn-help'), search = await box('#search'), view = await box('#viewport');
+  const bar = await box('#topbar'), undo = await box('#btn-undo'), redo = await box('#btn-redo'), add = await box('#btn-add'), help = await box('#btn-help'), look = await box('#top-view');
   expect(bar.height).toBeLessThan(60); // one row, as before
   for (const b of [undo, redo]) {
     expect(b.y).toBeGreaterThanOrEqual(bar.y);
     expect(b.y + b.height).toBeLessThanOrEqual(bar.y + bar.height);
-    expect(b.y + b.height).toBeLessThanOrEqual(view.y); // above the 3D view, not on it
   }
-  expect(undo.x).toBeGreaterThan(search.x + search.width);
+  expect(undo.x).toBeGreaterThan(look.x + look.width);
   expect(redo.x).toBeGreaterThanOrEqual(undo.x + undo.width - 1);
   expect(add.x).toBeGreaterThanOrEqual(redo.x + redo.width - 1);
   expect(help.x + help.width).toBeLessThanOrEqual(1536);
   expect(Math.abs(help.y - add.y)).toBeLessThan(3); // nothing wrapped onto a second row
+  // every control of the row answers where it is: nothing lies over it
+  expect(await app.evaluate(() => [...document.querySelectorAll('#topbar button')].filter((b) => { const r = b.getBoundingClientRect(); return r.width > 2 && !b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); }).map((b) => b.id || b.textContent))).toEqual([]);
   // nothing of this work is drawn inside the 3D view
   expect(await app.evaluate(() => [...document.querySelectorAll('#viewport .undo-pair, #viewport #btn-undo')].length)).toBe(0);
 });

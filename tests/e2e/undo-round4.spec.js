@@ -1,7 +1,7 @@
 // What the two hostile reviews of undo and safe deleting found (2026-12-23), clicked through in the browser: each
 // test here fails on the build that was reviewed (commit e34e6c6). The arithmetic behind them is pinned in
 // tests/numeric (delete-rule, set-aside, history, trip-table, undo-random).
-import { test, expect, state, objectByName, toast, cameraAtRest } from './helpers.js';
+import { test, expect, state, objectByName, toast, cameraAtRest, openTimeline, objectRow } from './helpers.js';
 
 const T = 2461396.5; // 2026-12-22 00:00 UTC
 const AU_KM = 149597870.7;
@@ -22,7 +22,7 @@ async function setStory(page, objects, extra = {}) {
     history.clear();
   }, { objects, extra });
 }
-const row = (page, name) => page.locator('#object-list .row.custom', { hasText: name }).first();
+const row = (page, name) => objectRow(page, name).first();
 /** Where an object is at a date (AU), and where the camera is in space (AU), as the page works them out. */
 const placeOf = (page, id, jd) => page.evaluate(({ id, jd }) => { const { store, api } = window.__ssm; return api.positionOf(id, jd, store.get().ctx); }, { id, jd });
 const cameraInSpace = (page) => page.evaluate(() => {
@@ -77,7 +77,7 @@ test('R5-1: deleting a ship that is merely parked moves nothing that stays with 
     const km = gapKm(before[k], await placeOf(app, 'l', t));
     expect(km, `Lancer has not moved at date ${k} (it was 54 to 81 million km off)`).toBeLessThan(1e-3);
   }
-  await expect(app.locator('#object-list .row.custom', { hasText: 'Lancer' })).toBeVisible();
+  await expect(objectRow(app, 'Lancer')).toBeVisible();
   expect(await app.evaluate(() => window.__ssm.store.get().ctx.problems.size)).toBe(0);
 });
 
@@ -168,6 +168,7 @@ test('R5-7 and F4: in the events list, lines can be read, Ctrl+Z takes back only
   await row(app, 'Beacon').locator('[data-del]').click();
   await app.locator('dialog.modal [data-a="ok"]').click();
   await expect(toast(app, 'Deleted Beacon')).toBeVisible();
+  await openTimeline(app);
   await app.locator('#timeline [data-a="list"]').click();
   const list = app.locator('dialog.modal');
   await expect(list.locator('h2')).toHaveText('Story events');
@@ -237,18 +238,17 @@ test('R5-9 and F5: an object that is set aside is not followed, not measured fro
   expect(await state(app, 'selection')).toBe('m');
   expect(await state(app, 'focus'), 'the camera goes on following what it followed').toBe('g');
   await expect(app.locator('#follow-pill')).not.toContainText('Tender Rook');
-  await expect(app.locator('#inspector')).not.toContainText('Camera follows');
+  await expect(app.locator('#inspector [data-act="focus"]')).toHaveCount(0); // (nor does its card say "Following")
   await cameraAtRest(app);
   const after = await cameraInSpace(app);
   expect(gapKm(before.at, after.at), 'the view has not moved (it flew into the Sun)').toBeLessThan(1);
   await expect(app.locator('#inspector')).toContainText('Set aside');
   // what cannot work on it is greyed, with the reason on hover; the drive and the form still work
   for (const cmd of ['goto', 'intercept', 'cut', 'course']) {
-    await expect(app.locator(`#inspector [data-cmd="${cmd}"]`)).toBeDisabled();
-    await expect(app.locator(`#inspector [data-cmd="${cmd}"]`)).toHaveAttribute('title', /Tender Rook is set aside: it has no place to leave from/);
     await expect(app.locator(`#command-bar [data-c="${cmd}"]`)).toBeDisabled();
+    await expect(app.locator(`#command-bar [data-c="${cmd}"]`)).toHaveAttribute('title', /Tender Rook is set aside: it has no place to leave from/);
   }
-  await expect(app.locator('#inspector [data-cmd="drive"]')).toBeEnabled();
+  await expect(app.locator('#command-bar [data-c="drive"]')).toBeEnabled();
   await expect(app.locator('#inspector [data-act="edit"]')).toBeVisible();
   await expect(app.locator('#inspector [data-act="focus"]')).toHaveCount(0);
   await expect(app.locator('#inspector [data-act="measure"]')).toHaveCount(0);
@@ -332,6 +332,7 @@ test('F6: after a delete that had no place to hand on, the form names what the s
 });
 
 test('F7: the message about what is set aside waits for another message to close, and then appears in full', async ({ app }) => {
+  await openTimeline(app);
   await app.locator('#timeline [data-a="list"]').click();
   const other = app.locator('dialog.modal', { hasText: 'Story events' });
   await expect(other).toBeVisible();

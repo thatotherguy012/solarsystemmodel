@@ -60,9 +60,9 @@ function loadDetail() {
  * @property {string} search        object-browser filter text
  * @property {number|null} cameraDistance last known camera distance (AU), persisted in the scenario view
  * @property {string[]} hiddenIds   bodies / custom objects hidden individually (eye toggles in the object list)
- * @property {boolean} sidebarCollapsed   object browser collapsed to a strip
- * @property {boolean} inspectorCollapsed inspector collapsed to a strip
- * @property {number|null} timelineSpan   visible span of the timeline strip (days); null = fit the events
+ * @property {boolean} sidebarCollapsed   the object list's sheet is closed
+ * @property {boolean} inspectorCollapsed the inspector is put away to a small tab (it shows only while something is selected)
+ * @property {number|null} timelineSpan   visible span of the timeline (days); null = what lies together round the clock
  * @property {string[]} multiSelection   further ships selected with shift-click (commands apply to all of them)
  * @property {{mode:'goto'|'intercept'|'place', ids:string[]}|null} command  targeting mode of the command bar
  * @property {'simple'|'full'} detail     inspector / editor detail level (UI preference, localStorage)
@@ -148,7 +148,7 @@ export const store = createStore({
   search: '',
   cameraDistance: null,
   hiddenIds: [],
-  sidebarCollapsed: false,
+  sidebarCollapsed: true,
   inspectorCollapsed: false,
   timelineSpan: null,
   multiSelection: [],

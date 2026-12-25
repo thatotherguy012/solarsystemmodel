@@ -118,6 +118,8 @@ app.view = createRenderer(document.getElementById('canvas-host'), {
   onPick: (id, ev) => app.pick(id, ev),
   onEmptyClick: (ev) => app.emptyClick(ev),
   onHover: (id, ev) => app.commands?.onHover(id, ev) ?? false,
+  // how much of the picture the inspector covers at the right edge (px): the words at the pointer keep clear of it
+  coveredRight: () => { const r = document.getElementById('inspector').getBoundingClientRect(); return r.width > 60 ? window.innerWidth - r.left : 0; },
   // "View from here" could not stand at the place after all (the view has already gone back): say why
   onBeThereFailed: (st) => toast(viewProblemText(st), 'error', 7000),
 });

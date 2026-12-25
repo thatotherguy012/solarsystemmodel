@@ -3,7 +3,7 @@
 // situation report, light-lag view. (Brief §4, task 0.1.)
 import { readFileSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
-import { test, expect, reloadApp, state, objectByName, toast } from './helpers.js';
+import { test, expect, reloadApp, state, objectByName, toast, layerSwitch, objectRow } from './helpers.js';
 import { civilToJd } from '../../src/astro/time.js';
 
 test('opens with the example scenario and draws the scene', async ({ app }) => {
@@ -56,7 +56,7 @@ test('time: play, pause, step and typed dates', async ({ app }) => {
   await app.fill('#timebar [data-f="text"]', '2187-03-14 06:42');
   await app.press('#timebar [data-f="text"]', 'Enter');
   expect(await state(app, 'jd')).toBeCloseTo(civilToJd(2187, 3, 14, 6, 42), 6);
-  await expect(app.locator('#timebar [data-f="date"]')).toContainText('2187-03-14 06:42');
+  await expect(app.locator('#timebar [data-f="text"]')).toHaveValue('2187-03-14 06:42');
 });
 
 test('add a ship, send it to Mars, undo', async ({ app }) => {
@@ -70,7 +70,7 @@ test('add a ship, send it to Mars, undo', async ({ app }) => {
   expect(made.motion.kind).toBe('orbit');
   expect(made.motion.parent).toBe('earth');
   expect(await state(app, 'selection')).toBe(made.id);
-  await expect(app.locator('#object-list .row.custom', { hasText: 'Test Courier' })).toBeVisible();
+  await expect(objectRow(app, 'Test Courier')).toBeVisible();
 
   // Go to (G), then pick Mars from the object list
   await app.locator('#canvas-host').hover();
@@ -143,7 +143,7 @@ test('situation report', async ({ app }) => {
 
 test('light-lag view', async ({ app }) => {
   await app.locator('#object-list .row[data-id="earth"]').click();
-  const chip = app.locator('[data-ll="main"]');
+  const chip = await layerSwitch(app, 'main');
   await chip.click();
   await expect(chip).toHaveAttribute('aria-pressed', 'true');
   // the other visible custom objects get a ghost with a "seen ... ago" label

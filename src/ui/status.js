@@ -36,6 +36,33 @@ function motionText(m, ctx) {
   }
 }
 
+/**
+ * Where one of the user's objects is, in as few words as will do, for the end of its line in the object list:
+ * "Mars", "→ Ceres" (under way there), "Earth–Moon L2", "drifting", "in space", "not yet".
+ */
+export function whereShort(o, jd, ctx) {
+  if (problemOf(o.id, ctx)) return 'set aside';
+  if (!existsAt(o, jd)) return o.existsFromJd != null && jd < o.existsFromJd ? 'not yet' : 'gone';
+  const place = (m) => (m?.kind === 'orbit' || m?.kind === 'colocated' ? parentName(m, ctx)
+    : m?.kind === 'lagrange' ? `${nameOf(m.primary, ctx)}–${nameOf(m.secondary, ctx)} ${m.point}` : 'in space');
+  const m = o.motion || {};
+  if (m.kind !== 'route') return place(m);
+  const at = (stop) => (stop.ref || stop.was ? nameOfStop(stop, ctx) : isHold(stop) ? place(stop.motion) : 'in space');
+  const ph = routePhase(m, jd);
+  if (ph.kind === 'invalid') return '';
+  if (ph.kind === 'transit') {
+    if (legSpec(m, ph.leg).profile === 'drift') return 'drifting';
+    const to = m.stops[ph.leg + 1].aborted ?? m.stops[ph.leg + 1];
+    return `→ ${to.ref || to.was ? nameOfStop(to, ctx) : 'in space'}`;
+  }
+  if (ph.kind === 'arrived') {
+    const n = m.stops.length, last = m.stops[n - 1];
+    const flewOn = (isWaypoint(last) && !last.was && (last.vx || last.vy || last.vz)) || (n > 1 && legSpec(m, n - 2).mode === 'intercept');
+    return flewOn ? 'drifting' : at(last);
+  }
+  return at(m.stops[ph.stop]);
+}
+
 function stopText(stop, ctx) {
   if (stop.ref) return `Parked at ${nameOf(stop.ref, ctx)}`;
   if (stop.was && (isWaypoint(stop) || isKeptPlace(stop))) return `Parked ${nameOfStop(stop, ctx)}`; // "Parked where Bulldog was"

@@ -6,7 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { test, expect, openApp, reloadApp } from './helpers.js';
+import { test, expect, openApp, reloadApp, renameScenario } from './helpers.js';
 import { installPretendDisk } from './fake-disk.js';
 
 const OUT = resolve('.test-build/no-story-file');
@@ -62,9 +62,7 @@ test('a build without the story file: nothing on the page leads to a file, a rem
   await expect(page.getByText(/Keep saving to/)).toHaveCount(0);
 
   // ---- the story is saved in the browser as ever, and an earlier copy of it is kept
-  await page.locator('#scenario-name').click();
-  await page.locator('.scenario-name-input').fill('Chapter one, without a file');
-  await page.locator('.scenario-name-input').press('Enter');
+  await renameScenario(page, 'Chapter one, without a file');
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('ssm.scenario.v1')).name)).toBe('Chapter one, without a file');
   await reloadApp(page);
   expect(await page.evaluate(() => window.__ssm.store.get().scenarioName)).toBe('Chapter one, without a file');

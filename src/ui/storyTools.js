@@ -1,16 +1,15 @@
 // Story tools: automatic route milestones on the timeline, the situation report, and the light-lag "as seen from"
 // view. One entry point (initStoryTools) wires them into the app; each feature lives in its own module:
-//   src/sim/milestones.js + src/ui/timelineMilestones.js + src/ui/milestonesSection.js (Events dialog)
+//   src/sim/milestones.js + src/sim/trips.js + src/ui/timeline.js + src/ui/milestonesSection.js (Events dialog)
 //   src/sim/report.js + src/ui/modals/report.js
 //   src/sim/lightlag.js + src/scene/lightlag.js
-// The controls add themselves to the existing DOM (a chip group in the view toolbar, a toggle next to the
-// timeline's event buttons); the situation report is an item of the Tools menu.
+// The light-lag view adds its switches to the Layers list; the small marks have their switch beside the timeline's
+// event buttons; the situation report is an item of the Tools menu.
 import '../styles-story-tools.css';
 import { store } from '../sim/store.js';
 import { positionOf, nameOf } from '../sim/custom.js';
 import { startMilestones } from '../sim/milestones.js';
 import { createLightLagView } from '../scene/lightlag.js';
-import { initTimelineMilestones } from './timelineMilestones.js';
 import { openReport } from './modals/report.js';
 
 const LL_KEY = 'ssm.ui.lightLag';
@@ -25,7 +24,6 @@ const setFlag = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catc
  */
 export function initStoryTools(app) {
   startMilestones();
-  app.timelineMilestones = initTimelineMilestones(app);
   app.openReport = () => openReport(app);
   addReportButton(app);
   app.lightLag = initLightLag(app);
@@ -79,7 +77,7 @@ function initLightLag(app) {
     }),
   });
 
-  // chip group in the view toolbar
+  // two switches and a line of words in the Layers list, between the layers and the marker size
   const wrap = document.createElement('div');
   wrap.className = 'chips ll-chips';
   wrap.setAttribute('role', 'group');
@@ -88,11 +86,8 @@ function initLightLag(app) {
     <button class="chip" type="button" data-ll="main" title="Light-lag view: show where the selected object's sensors see every other object now — each ghost marks a position the light left minutes or hours ago">Light-lag view</button>
     <button class="chip" type="button" data-ll="planets" title="Also show light-lag ghosts of the eight planets">+ planets</button>
     <span class="ll-caption" data-ll="caption"></span>`;
-  // v3 layout: in the view toolbar row, before the "Following: X" pill (the tip strip wraps below)
-  const overlay = canvasHost.parentElement?.querySelector('.overlay-top');
-  const pill = overlay?.querySelector('#follow-pill');
-  if (pill) pill.before(wrap);
-  else (overlay ?? canvasHost.parentElement ?? document.body).appendChild(wrap);
+  const layers = document.getElementById('layers-menu'), layersBtn = document.getElementById('layers-menu-btn');
+  if (layers) layers.querySelector('.chips').after(wrap); else document.body.appendChild(wrap);
   const mainChip = wrap.querySelector('[data-ll=main]');
   const planetsChip = wrap.querySelector('[data-ll=planets]');
   const caption = wrap.querySelector('[data-ll=caption]');
@@ -103,6 +98,8 @@ function initLightLag(app) {
   function renderCaption() {
     const s = store.get();
     caption.hidden = !on;
+    // (the switch is in a list that closes: a dot on "Layers" says that this view is on)
+    layersBtn?.classList.toggle('ll-on', on);
     if (!on) return;
     caption.textContent = s.selection ? `as seen from ${nameOf(s.selection, s.ctx)}` : 'select an observer';
     caption.classList.toggle('warn', !s.selection);
@@ -138,9 +135,9 @@ export function storyToolsHelpHtml() {
   return `<section>
         <h3>Story tools</h3>
         <ul>
-          <li><b>Auto milestones</b>: departures, arrivals (intercepts with their closing speed), flips (turnover of brachistochrone legs at the midpoint, of torch legs at the computed flip), flybys, close approaches inside two sphere-of-influence radii, impacts, course changes and engine cuts are derived from every route and drawn as hollow ticks in the object's colour below the story events on the timeline (hover for details, click to jump). The <b>Auto milestones</b> button next to the timeline's event buttons hides them. They are listed under <b>Derived milestones</b> in the Events dialog; they update when routes change and are never saved.</li>
+          <li><b>Milestones</b>: departures, arrivals (intercepts with their closing speed), flips (turnover of brachistochrone legs at the midpoint, of torch legs at the computed flip), flybys, close approaches inside two sphere-of-influence radii, impacts, course changes and engine cuts are derived from every route. The timeline draws each trip as a bar from its departure to its arrival with the rest as small marks on it (hover for details, click to go there; <b>Marks</b> hides them, except impacts). They are listed under <b>Derived milestones</b> in the Events dialog; they update when routes change and are never saved.</li>
           <li><b>Tools ▾ → Situation report…</b> writes a Markdown report for any date: each object's status in plain language (“En route Earth → Mars, arrives … (in 4.2 d), 612 km/s”), its position, distance from the Sun and Earth and signal delay to Earth, a table of distances and one-way signal delays between everything included, and the milestones and story events coming up. Copy it or download it as a <code>.md</code> file.</li>
-          <li><b>Light-lag view</b> (chip above the view): select an observer and every other visible object gets a dashed ghost marker at its <i>retarded</i> position — where it was when the light now reaching the observer left it (τ = |r(t − τ) − r<sub>obs</sub>(t)| / c) — joined to its true position and labelled “seen 4 min 12 s ago”; <b>+ planets</b> adds the planets. This is what the observer's telescopes and sensors show right now, and the picture any hard-SF commander has to fight with: the enemy is never where you see it.</li>
+          <li><b>Light-lag view</b> (in the <b>Layers</b> list; a dot on “Layers” says that it is on): select an observer and every other visible object gets a dashed ghost marker at its <i>retarded</i> position — where it was when the light now reaching the observer left it (τ = |r(t − τ) − r<sub>obs</sub>(t)| / c) — joined to its true position and labelled “seen 4 min 12 s ago”; <b>+ planets</b> adds the planets. This is what the observer's telescopes and sensors show right now, and the picture any hard-SF commander has to fight with: the enemy is never where you see it.</li>
         </ul>
       </section>`;
 }

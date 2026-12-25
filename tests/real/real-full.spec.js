@@ -2,7 +2,7 @@
 // Run with `npm run test:real` (see playwright.real.config.js). Every test here exists because the ordinary tests,
 // on synthetic maps and a software renderer, passed while the real thing looked broken or did not work as told.
 import { existsSync, readFileSync } from 'node:fs';
-import { test, expect, state, pixelAt, lookAtSurface, settle, drawnLines, selectObject, cameraAtRest, clickGlobe, openApp, reloadApp } from '../e2e/helpers.js';
+import { test, expect, state, pixelAt, lookAtSurface, settle, drawnLines, selectObject, cameraAtRest, clickGlobe, openApp, reloadApp, renameScenario, objectRow } from '../e2e/helpers.js';
 import { installPretendDisk } from '../e2e/fake-disk.js';
 import { civilToJd } from '../../src/astro/time.js';
 
@@ -298,7 +298,7 @@ test('the story file in the delivered edition: save to a file, close, open again
   });
   const fits = () => page.evaluate(() => {
     const bar = document.getElementById('topbar'), c = document.getElementById('story-file-chip').getBoundingClientRect(), st = document.querySelector('.story-chip-state').getBoundingClientRect();
-    return { overflow: bar.scrollWidth - bar.clientWidth, chipRight: c.right, stateRight: st.right, actionsLeft: document.querySelector('#topbar .actions').getBoundingClientRect().left, searchLeft: Math.round(document.getElementById('search').getBoundingClientRect().left), searchWidth: document.getElementById('search').getBoundingClientRect().width };
+    return { overflow: bar.scrollWidth - bar.clientWidth, chipRight: c.right, stateRight: st.right, actionsLeft: document.querySelector('#topbar .actions').getBoundingClientRect().left, besideLeft: Math.round(document.getElementById('look-switch').getBoundingClientRect().left) };
   });
 
   // first sight: one quiet label; nothing over the view
@@ -317,8 +317,7 @@ test('the story file in the delivered edition: save to a file, close, open again
   expect(f.overflow, 'the top bar still fits with the file\'s name in it').toBeLessThanOrEqual(0);
   expect(f.stateRight, 'the words after the name are not cut').toBeLessThanOrEqual(f.chipRight + 0.5);
   expect(f.chipRight).toBeLessThanOrEqual(f.actionsLeft);
-  expect(f.searchLeft, 'the search box has not moved').toBe(first.searchLeft);
-  expect(f.searchWidth, 'the search box is still usable').toBeGreaterThan(120);
+  expect(f.besideLeft, 'what stands beside the label has not moved').toBe(first.besideLeft);
 
   // close and open again: the browser's permission is gone, as in Edge. The label is the button; nothing covers a control.
   disk.newVisit();
@@ -331,16 +330,12 @@ test('the story file in the delivered edition: save to a file, close, open again
   await expect(page.locator('dialog.modal')).toHaveCount(0);
 
   // a change made now reaches the file
-  await page.locator('#scenario-name').click();
-  await page.locator('.scenario-name-input').fill('Carried on');
-  await page.locator('.scenario-name-input').press('Enter');
+  await renameScenario(page, 'Carried on');
   await expect.poll(() => JSON.parse(disk.text(FILE)).name).toBe('Carried on');
 
   // a save that fails: one line, in the Scenic look, over no control
   disk.failWrite = 'InvalidStateError';
-  await page.locator('#scenario-name').click();
-  await page.locator('.scenario-name-input').fill('While it is locked');
-  await page.locator('.scenario-name-input').press('Enter');
+  await renameScenario(page, 'While it is locked');
   await expect(line).toBeVisible();
   expect((await line.boundingBox()).height).toBeLessThanOrEqual(34);
   expect(await covered()).toEqual([]);
@@ -351,16 +346,16 @@ test('the story file in the delivered edition: save to a file, close, open again
 test('undo and deleting in the delivered edition: the question, the line with Undo, Ctrl+Z; nothing new lies over the view', async ({ app }) => {
   // the pair of buttons sits in the top bar, in one row with the rest, at his window size
   const box = (sel) => app.locator(sel).boundingBox();
-  const bar = await box('#topbar'), undo = await box('#btn-undo'), redo = await box('#btn-redo'), add = await box('#btn-add'), help = await box('#btn-help'), view = await box('#viewport');
+  const bar = await box('#topbar'), undo = await box('#btn-undo'), redo = await box('#btn-redo'), add = await box('#btn-add'), help = await box('#btn-help');
   expect(bar.height).toBeLessThan(60);
-  expect(undo.y + undo.height).toBeLessThanOrEqual(view.y);
+  expect(undo.y + undo.height).toBeLessThanOrEqual(bar.y + bar.height);
   expect(redo.x + redo.width).toBeLessThanOrEqual(add.x + 1);
   expect(help.x + help.width).toBeLessThanOrEqual(1536);
   expect(Math.abs(help.y - add.y)).toBeLessThan(3);
   await expect(app.locator('#btn-undo')).toBeDisabled();
   // delete the example's Gateway Station from the list
   const before = await app.evaluate(() => JSON.stringify(window.__ssm.store.get().objects));
-  const row = app.locator('#object-list .row.custom', { hasText: 'Gateway Station' });
+  const row = objectRow(app, 'Gateway Station');
   await row.hover();
   await row.locator('[data-del]').click();
   const dialog = app.locator('dialog.modal');
@@ -370,9 +365,9 @@ test('undo and deleting in the delivered edition: the question, the line with Un
   await dialog.locator('[data-a="ok"]').click();
   const line = app.locator('.toast.has-action', { hasText: 'Deleted Gateway Station' });
   await expect(line).toBeVisible();
-  // the line is at the bottom of the view, clear of the view's own controls (the look switch, the chips, the View menu)
+  // the line is at the bottom of the view, clear of the view's own controls (the look switch, the Layers and View menus)
   const lineBox = await line.boundingBox();
-  for (const sel of ['#look-switch', '#toggle-chips', '#view-menu-btn']) { const b = await box(sel); expect(lineBox.y, `the line is below ${sel}`).toBeGreaterThan(b.y + b.height); }
+  for (const sel of ['#look-switch', '#layers-menu-btn', '#view-menu-btn']) { const b = await box(sel); expect(lineBox.y, `the line is below ${sel}`).toBeGreaterThan(b.y + b.height); }
   expect((await state(app, 'objects')).map((o) => o.name)).not.toContain('Gateway Station');
   await expect(app.locator('#btn-undo')).toHaveAttribute('title', 'Undo: delete Gateway Station (Ctrl+Z)');
   await app.locator('#canvas-host').hover();
@@ -396,13 +391,13 @@ test('the case that froze the tool for a minute, in the delivered edition: a sta
     ], events: [] });
     history.clear();
   }, T);
-  await app.locator('#object-list .row.custom', { hasText: 'Docked Ship' }).click();
+  await objectRow(app, 'Docked Ship').click();
   await app.locator('#canvas-host').hover();
   await app.keyboard.press('g');
   await app.locator('#object-list .row[data-id="mars"]').click();
   await expect(app.locator('.toast.has-action', { hasText: 'Course set' })).toBeVisible();
   await app.waitForTimeout(1500);
-  const row = app.locator('#object-list .row.custom', { hasText: 'Hub Station' });
+  const row = objectRow(app, 'Hub Station');
   await row.hover();
   await row.locator('[data-del]').click();
   await expect(app.locator('dialog.modal .delete-deps li')).toHaveText(['Docked Ship has a trip that starts from it: the trip keeps its dates and uses the place where Hub Station would have been.']);

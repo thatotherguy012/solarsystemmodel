@@ -1,5 +1,6 @@
-// Top bar (scenario name, search, + Add, Scenario ▾, Tools ▾, Simple / Full switch, Help) and the view toolbar over
-// the canvas (visibility chips, marker size, View menu with the rarely used layers, "Following: X" pill, first-run tip).
+// The one row on top (index.html): the scenario's name with its menu, Scenic / Chart, Layers (what is drawn, and the
+// marker size), View (camera views and the rarely used layers), "Following: X", + Add, Tools, Help; the search box on
+// top of the object list; the Simple / Full switch in the inspector; and the two short notes under the row.
 import { store, setDetail, setLook, setToggle, effectiveToggles, setQuality, setSunlight, setVenusRadar } from '../sim/store.js';
 import { readBackup, readFirstBackup, downloadBackup, lastUpgrade } from '../sim/migrate.js';
 import { showLastUpgrade } from './modals/moonNotice.js';
@@ -20,11 +21,12 @@ const LINES_NOTE_KEY = 'ssm.ui.scenicLinesNote';
 export function initTopbar(app) {
   const $ = (id) => document.getElementById(id);
 
-  // ---- scenario name (click to edit)
+  // ---- scenario name (it opens the scenario menu; "Rename…" there puts a box in its place)
   const nameBtn = $('scenario-name');
   const renderName = () => { nameBtn.textContent = store.get().scenarioName || 'Untitled scenario'; };
   renderName();
-  nameBtn.addEventListener('click', () => {
+  const rename = () => {
+    if (!nameBtn.isConnected) return; // (the box is there already)
     const input = document.createElement('input');
     input.className = 'scenario-name-input';
     input.value = store.get().scenarioName;
@@ -46,7 +48,7 @@ export function initTopbar(app) {
       else if (ev.key === 'Escape') { ev.stopPropagation(); finish(false); }
     });
     input.addEventListener('blur', () => finish(true));
-  });
+  };
 
   // ---- search
   const search = $('search');
@@ -62,7 +64,7 @@ export function initTopbar(app) {
     }
   });
 
-  // ---- visibility chips
+  // ---- the Layers list: what is drawn
   const chips = $('toggle-chips');
   for (const [key, label, what] of CHIPS) {
     const b = document.createElement('button');
@@ -86,8 +88,8 @@ export function initTopbar(app) {
   renderSlider();
   slider.addEventListener('input', () => store.set({ markerPx: Number(slider.value) }));
 
-  // ---- drop-down menus (View, Scenario, Tools)
-  const menus = [['view-menu-btn', 'view-menu'], ['scenario-menu-btn', 'scenario-menu'], ['tools-menu-btn', 'tools-menu']]
+  // ---- drop-down menus (Scenario, Layers, View, Tools)
+  const menus = [['scenario-menu-btn', 'scenario-menu'], ['layers-menu-btn', 'layers-menu'], ['view-menu-btn', 'view-menu'], ['tools-menu-btn', 'tools-menu']]
     .map(([b, m]) => ({ btn: $(b), menu: $(m) }));
   const closeMenus = () => {
     let any = false;
@@ -98,16 +100,15 @@ export function initTopbar(app) {
     }
     return any;
   };
-  // A menu never runs off the bottom of what holds it (the 3D view clips its own): it is as tall as the room there
-  // is, and scrolls inside that. (On a 730-pixel-high window the View menu's last section could not be reached.)
+  // A menu never runs off the bottom of the window: it is as tall as the room there is, and scrolls inside that. (On
+  // a 730-pixel-high window the View menu's last section could not be reached.)
   const fitMenu = (menu) => {
     menu.style.maxHeight = '';
-    const room = (menu.closest('#viewport') ?? document.documentElement).getBoundingClientRect().bottom;
     const top = menu.getBoundingClientRect().top;
-    menu.style.maxHeight = `${Math.max(140, Math.floor(Math.min(room, window.innerHeight) - top - 8))}px`;
-    // nor off its right edge (with the look switch added to the toolbar, the View menu ran under the inspector)
+    menu.style.maxHeight = `${Math.max(140, Math.floor(window.innerHeight - top - 8))}px`;
+    // nor off its right edge
     menu.style.transform = '';
-    const edge = Math.min((menu.closest('#viewport') ?? document.documentElement).getBoundingClientRect().right, window.innerWidth) - 6;
+    const edge = window.innerWidth - 6;
     const over = menu.getBoundingClientRect().right - edge;
     if (over > 0) menu.style.transform = `translateX(${-Math.ceil(over)}px)`;
   };
@@ -129,6 +130,8 @@ export function initTopbar(app) {
       if (open) fitMenu(menu);
     });
   }
+  // the scenario's name opens the same menu as the ▾ beside it
+  nameBtn.addEventListener('click', (ev) => { ev.stopPropagation(); $('scenario-menu-btn').click(); });
   document.addEventListener('click', (ev) => {
     if (!menus.some(({ menu, btn }) => menu.contains(ev.target) || btn.contains(ev.target))) closeMenus();
   });
@@ -140,6 +143,7 @@ export function initTopbar(app) {
       setToggle(tg.dataset.toggle, !effectiveToggles()[tg.dataset.toggle]);
       return; // keep the menu open for further toggles
     }
+    if (ev.target.closest('button[data-full-detail]')) { setDetail(store.get().detail === 'full' ? 'simple' : 'full'); return; }
     const q = ev.target.closest('button[data-quality]');
     if (q) { setQuality(q.dataset.quality); return; }
     if (ev.target.closest('button[data-venus-radar]')) { setVenusRadar(!store.get().venusRadar); return; }
@@ -158,7 +162,8 @@ export function initTopbar(app) {
     closeMenus();
     if (a === 'old-copy' || a === 'old-copy-first') { const f = downloadBackup(a === 'old-copy-first'); if (f) app.toast(`Saved ${f}`, 'success', 5000); return; }
     if (a === 'last-upgrade') { showLastUpgrade(app); return; }
-    if (a === 'file-save') app.storyFile?.saveToFile();
+    if (a === 'rename') rename();
+    else if (a === 'file-save') app.storyFile?.saveToFile();
     else if (a === 'file-open') app.storyFile?.openFile();
     else if (a === 'copies') app.storyFile?.openCopies();
     else if (a === 'import') app.openImport();
@@ -192,7 +197,7 @@ export function initTopbar(app) {
   $('btn-help').addEventListener('click', () => app.openHelp());
 
   // ---- Simple / Full
-  const sw = document.querySelector('.seg-switch');
+  const sw = $('detail-switch');
   sw.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-detail]');
     if (b) setDetail(b.dataset.detail);
@@ -200,6 +205,7 @@ export function initTopbar(app) {
   const renderDetail = () => {
     const d = store.get().detail;
     for (const b of sw.querySelectorAll('[data-detail]')) b.setAttribute('aria-pressed', String(b.dataset.detail === d));
+    $('view-menu').querySelector('[data-full-detail]')?.setAttribute('aria-checked', String(d === 'full'));
     document.getElementById('app').dataset.detail = d;
   };
   renderDetail();
@@ -235,17 +241,19 @@ export function initTopbar(app) {
     sunBtn.hidden = s.focus === 'sun' && !panned;
     sunBtn.textContent = s.focus === 'sun' ? 'Re-centre on the Sun' : 'Follow Sun';
     reBtn.hidden = !panned || s.focus === 'sun';
+    // following the Sun with the view on it is how things start: then there is nothing to say
+    pill.classList.toggle('idle', s.focus === 'sun' && !panned);
   };
   let lastObjs = null;
   renderPill();
   app.view.onFrame(({ panned }) => renderPill(panned));
 
-  // ---- first-run tip strip
+  // ---- first-run tip strip (one note at a time: while the note about the lines is up, the tip waits)
   const tipEl = $('tip-strip');
   let dismissed = false;
   try { dismissed = localStorage.getItem(TIP_KEY) === '1'; } catch { /* ignore */ }
-  tipEl.hidden = dismissed;
   tipEl.querySelector('[data-f=dismiss]').addEventListener('click', () => {
+    dismissed = true;
     tipEl.hidden = true;
     try { localStorage.setItem(TIP_KEY, '1'); } catch { /* ignore */ }
   });
@@ -266,6 +274,7 @@ export function initTopbar(app) {
     const linesOn = !!effectiveToggles(st).orbits;
     if (st.look === 'scenic' && linesOn) finishLinesNote();
     linesEl.hidden = linesNoteDone || st.look !== 'scenic' || linesOn;
+    tipEl.hidden = dismissed || !linesEl.hidden;
     const orbitsChip = chips.querySelector('[data-key=orbits]');
     if (orbitsChip) orbitsChip.title = st.look === 'scenic' ? "Show or hide orbit lines and ships' routes" : 'Show or hide orbit lines';
   };

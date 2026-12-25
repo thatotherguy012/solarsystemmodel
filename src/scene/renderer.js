@@ -378,7 +378,9 @@ export function createRenderer(container, opts) {
     tip.innerHTML = html;
     tip.hidden = false;
     const w = tip.offsetWidth, h = tip.offsetHeight;
-    tip.style.left = `${Math.min(Math.max(4, x + 14), width - w - 4)}px`;
+    // (it stays clear of what lies over the picture on the right, unless the pointer is there itself)
+    const edge = width - (opts.coveredRight?.() ?? 0);
+    tip.style.left = `${Math.min(Math.max(4, x + 14), (x < edge ? edge : width) - w - 4)}px`;
     tip.style.top = `${Math.min(Math.max(4, y + 16), height - h - 4)}px`;
   }
 

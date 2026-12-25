@@ -1,7 +1,7 @@
 // Defects found by the hostile review of the first delivery, each pinned by a click-through test (the light
 // edition: `dev` and `file`). The same things on the real full edition, with real maps and the real graphics card,
 // are in tests/real (npm run test:real). See docs/BUILD-LOG.md, "Hostile review".
-import { test, expect, reloadApp, state, objectByName, selectObject, cameraAtRest, settle, clickGlobe } from './helpers.js';
+import { test, expect, reloadApp, state, objectByName, selectObject, cameraAtRest, settle, clickGlobe, layerSwitch } from './helpers.js';
 import { civilToJd } from '../../src/astro/time.js';
 
 const JD = civilToJd(2026, 12, 22);
@@ -102,12 +102,12 @@ test("Scenic keeps the user's own objects in view: a camp on an asteroid, and th
   expect((await item(app, 'pallas')).visible, 'an asteroid with nothing of the user on it is not').toBe(false);
   // with the user's own objects switched off, nothing else comes into view in their place (a slip in this very
   // rule once named every asteroid and comet as soon as the Custom chip was off)
-  await app.locator('#toggle-chips [data-key="custom"]').click();
+  await (await layerSwitch(app, 'custom')).click();
   await settle(app);
   const names = () => app.evaluate(() => [...document.querySelectorAll('.label-layer .label')].filter((e) => e.style.display !== 'none' && e.offsetParent !== null).map((e) => e.dataset.id));
   for (const id of ['pallas', 'hygiea', 'halley', 'vesta']) expect(await names(), `${id} is not named`).not.toContain(id);
   expect(await app.evaluate(() => window.__ssm.app.view.items.every((i) => typeof i.visible === 'boolean' && (!i.label || typeof i.label.visible === 'boolean'))), 'every item is plainly shown or hidden').toBe(true);
-  await app.locator('#toggle-chips [data-key="custom"]').click();
+  await (await layerSwitch(app, 'custom')).click();
   await settle(app);
   // the first object parked at each world keeps its name beside the world's own
   for (const name of ['Ardent', 'Olympus Base']) {

@@ -87,7 +87,8 @@ test('Olympus Base has its place on Mars, and "View from here" shows the sky fro
   await expect(app.locator('#inspector')).toBeHidden();
   await expect(app.locator('#sidebar')).toBeHidden();
   await expect(app.locator('#command-bar')).toBeHidden();
-  await expect(app.locator('#timebar')).toBeVisible();
+  await expect(app.locator('#bottombar')).toBeVisible();
+  await expect(app.locator('#timebar [data-f="text"]')).toBeVisible();
   const jd = await state(app, 'jd');
   await app.locator('#timebar [data-a="fwd"]').click();
   expect(await state(app, 'jd')).toBeGreaterThan(jd);
@@ -106,10 +107,11 @@ test('Olympus Base has its place on Mars, and "View from here" shows the sky fro
   }
 
   // the panel folds away to a strip and comes back
-  const viewWidth = (await app.locator('#viewport').boundingBox()).width;
+  // (the view fills the window whatever is open: what it gains is what the panel no longer covers)
+  const covered = (await panel(app).boundingBox()).width;
   await panel(app).locator('[data-a="collapse"]').click();
   await expect(panel(app).locator('[data-f="sky"]')).toBeHidden();
-  await expect.poll(async () => (await app.locator('#viewport').boundingBox()).width).toBeGreaterThan(viewWidth + 250);
+  await expect.poll(async () => (await panel(app).boundingBox()).width).toBeLessThan(covered - 250);
   await panel(app).locator('[data-a="expand"]').click();
   await expect(panel(app).locator('[data-f="sky"]')).toBeVisible();
 

@@ -1,5 +1,5 @@
 // The inspector's "Position:" line: how far a world's place can be trusted on the date the clock shows.
-import { test, expect, openApp } from './helpers.js';
+import { test, expect, openApp, openList } from './helpers.js';
 import { civilToJd } from '../../src/astro/time.js';
 
 const STORY = civilToJd(2187, 3, 14, 6, 42);
@@ -48,6 +48,7 @@ test('the line follows the clock and the person: search, type a date, read', asy
   await openApp(page, appUrl);
   const line = page.locator('#inspector [data-f="position"]'), type = async (date) => { await page.fill('#timebar [data-f="text"]', date); await page.press('#timebar [data-f="text"]', 'Enter'); };
   await type('2187-03-14 06:42');
+  await openList(page);
   await page.fill('#search', 'Ceres');
   await page.press('#search', 'Enter');
   await expect(line).toHaveText(CASES[2][2]);

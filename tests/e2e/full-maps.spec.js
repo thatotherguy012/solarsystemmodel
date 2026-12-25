@@ -54,7 +54,15 @@ test('landmarks on the Moon and Io', async ({ app }) => {
   }
 });
 
+/**
+ * The view fills the window. Close to a world at High quality that is twice the pixels it was when panels stood beside
+ * the view, and the software renderer of the test browser does not get through them in a minute: these tests, which are
+ * about which maps are loaded and not about the layout, use a smaller window (close in, it still asks for the largest).
+ */
+const SMALLER = { width: 700, height: 560 };
+
 test.describe('missing map', () => {
+test.use({ viewport: SMALLER });
 // the browser itself logs one line for the file that is not there; the app must not add anything to it
 test.use({ allowConsole: [/ERR_FILE_NOT_FOUND/] });
 test('maps sharpen as the camera approaches, and a missing map falls back quietly', async ({ app }) => {
@@ -80,6 +88,8 @@ test('maps sharpen as the camera approaches, and a missing map falls back quietl
 });
 });
 
+test.describe('the largest maps', () => {
+test.use({ viewport: SMALLER });
 test('never more than three of the largest maps in graphics memory', async ({ app }) => {
   await app.evaluate(() => window.__ssm.store.set({ quality: 'high' }));
   // visit five mapped worlds close up, one after another: each wants its largest map
@@ -90,6 +100,7 @@ test('never more than three of the largest maps in graphics memory', async ({ ap
   }
   // and the largest maps really are in use (the limit is not met by never loading them)
   expect((await debug(app)).maps.big).toBeGreaterThanOrEqual(2);
+});
 });
 
 test('Low quality keeps to the smallest maps', async ({ app }) => {

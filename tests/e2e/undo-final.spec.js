@@ -3,7 +3,7 @@
 // tests/numeric (set-aside, delete-rule, history, passes-through).
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
-import { test, expect, reloadApp, state, objectByName, toast, cameraAtRest } from './helpers.js';
+import { test, expect, reloadApp, state, objectByName, toast, cameraAtRest, openTimeline, openList, objectRow } from './helpers.js';
 
 const KEY = 'ssm.scenario.v1';
 const AU_KM = 149597870.7;
@@ -27,7 +27,7 @@ async function setStory(page, objects, extra = {}) {
     history.clear();
   }, { objects, extra });
 }
-const row = (page, name) => page.locator('#object-list .row.custom', { hasText: name }).first();
+const row = (page, name) => objectRow(page, name).first();
 const cameraInSpace = (page) => page.evaluate(() => {
   const { store, api, app } = window.__ssm, s = store.get();
   const F = api.positionOf(s.focus, s.jd, s.ctx) ?? [0, 0, 0];
@@ -73,6 +73,7 @@ test('A1: a saved story holding a ring of four intercepts opens at once and says
   expect((await problems(app)).length).toBe(4);
   await expect(app.locator('dialog.set-aside-dialog')).toContainText('go round in a circle');
   await app.locator('dialog.set-aside-dialog [data-a="close"]').click();
+  await openList(app); // (this story was put into the browser's storage by hand: it opens with the list closed)
   // by commands: three courses are sound, the fourth would close the ring
   const D = 2519917.5; // 2187-03-14
   await setStory(app, [ship('s0', 'Ardent', docked('earth')), ship('s1', 'Bulldog', docked('mars')), ship('s2', 'Corsair', docked('venus')), ship('s3', 'Drake', docked('ceres'))], { jd: D });
@@ -304,6 +305,7 @@ test('A5: the Undo button on a line is not offered while a form is open or an ev
   await app.evaluate((T) => { window.__ssm.store.set({ events: [
     { id: 'e1', jd: T + 1, title: 'Alpha', notes: '', color: '#ffcc66' }, { id: 'e2', jd: T + 2, title: 'Beta', notes: '', color: '#ff8a3d' }, { id: 'e3', jd: T + 3, title: 'Gamma', notes: '', color: '#ffcc66' }] }); window.__ssm.history.clear(); }, T);
   await app.evaluate(() => document.querySelectorAll('.toast').forEach((el) => el.remove()));
+  await openTimeline(app);
   await app.locator('#timeline [data-a="list"]').click();
   const list = app.locator('dialog.modal');
   await list.locator('tr', { hasText: 'Gamma' }).locator('[data-a="del"]').click();
@@ -368,6 +370,7 @@ test('B1, B2, B3, B6: the events list answers Ctrl+Z from anywhere; a line goes 
   await app.evaluate(() => document.querySelectorAll('.toast').forEach((el) => el.remove()));
 
   // B1: in the events list, after a click on a bin the keyboard is on the page itself: Ctrl+Z still answers
+  await openTimeline(app);
   await app.locator('#timeline [data-a="list"]').click();
   const list = app.locator('dialog.modal');
   await list.locator('tr', { hasText: 'Beta' }).locator('[data-a="del"]').click();

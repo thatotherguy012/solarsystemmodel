@@ -55,7 +55,7 @@ export function openEvents(app, opts = {}) {
 
   function render() {
     const evs = store.get().events;
-    if (!evs.length) { list.innerHTML = '<p class="muted">No events yet. Events appear as coloured ticks on the timeline in the bottom bar.</p>'; return; }
+    if (!evs.length) { list.innerHTML = '<p class="muted">No events yet. Events appear by name on the timeline at the bottom of the window.</p>'; return; }
     let html = '<table class="events-table"><thead><tr><th></th><th>Date (UTC)</th><th>Title</th><th>Notes</th><th></th></tr></thead><tbody>';
     for (const e of evs) {
       if (e.id === editing) {

@@ -118,6 +118,8 @@ export function serializeScenario(state = store.get()) {
       toggles: state.toggles,
       markerPx: state.markerPx, cameraDistance: state.cameraDistance ?? null,
       hiddenIds: state.hiddenIds, sidebarCollapsed: state.sidebarCollapsed, inspectorCollapsed: state.inspectorCollapsed,
+      // (optional: these two were set while the list and the inspector were sheets over the picture; see applyScenario)
+      sheets: true,
       timelineSpan: state.timelineSpan ?? null,
     },
   };
@@ -210,8 +212,10 @@ export function applyScenario(sc, mode = 'replace') {
   // The story on screen is now this one: its tag and counter are its own. (No fingerprint yet: the next save counts
   // as a change, unless the caller says otherwise with setStoryIdentity.)
   identity = { ...storyOf(sc), d: null };
-  let legacyLeft = false; // the left-panel state used to live in localStorage only
-  try { legacyLeft = localStorage.getItem('ssm.ui.leftCollapsed') === '1'; } catch { /* ignore */ }
+  // Whether the object list and the inspector are open. In a scenario saved before they became sheets over the
+  // picture, "open" was how they always stood, beside the picture: it opens with the list closed, as the tool now
+  // starts, and with the inspector there when something is selected.
+  const sheets = v.sheets === true;
   store.set({
     scenarioName: sc.name,
     objects,
@@ -225,8 +229,8 @@ export function applyScenario(sc, mode = 'replace') {
     cameraDistance: Number.isFinite(v.cameraDistance) ? v.cameraDistance : null,
     hiddenIds: Array.isArray(v.hiddenIds) ? v.hiddenIds.filter((x) => typeof x === 'string') : [],
     // panel layout: keep the current layout when the document does not specify one (new / example scenario)
-    sidebarCollapsed: typeof v.sidebarCollapsed === 'boolean' ? v.sidebarCollapsed : (s.sidebarCollapsed || legacyLeft),
-    inspectorCollapsed: typeof v.inspectorCollapsed === 'boolean' ? v.inspectorCollapsed : s.inspectorCollapsed,
+    sidebarCollapsed: typeof v.sidebarCollapsed === 'boolean' ? !sheets || v.sidebarCollapsed : s.sidebarCollapsed,
+    inspectorCollapsed: typeof v.inspectorCollapsed === 'boolean' ? sheets && v.inspectorCollapsed : s.inspectorCollapsed,
     timelineSpan: Number.isFinite(v.timelineSpan) && v.timelineSpan > 0 ? v.timelineSpan : null,
     measure: null,
     measureArmed: false,
