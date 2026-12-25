@@ -123,7 +123,7 @@ export function setStoryIdentity({ id = null, rev = 0, d = null, example = ident
  */
 export function startNewLineage() {
   identity = { id: newStoryId(), rev: identity.rev, d: identity.d, example: identity.example };
-  fileBase = null; fileTried = [];
+  fileBase = null; fileTried = []; baseHeldBack = false;
   return identity.id;
 }
 /** The versions whose writing to the story file was begun since `fileBase` (see fileTried). */
@@ -135,7 +135,22 @@ export const getFileTried = () => fileTried.map((t) => ({ ...t }));
 export function noteFileTried(stamp) {
   if (!stamp?.d) return;
   fileTried = [...fileTried.filter((t) => !(t.d === stamp.d && t.rev === stamp.rev && (t.id ?? null) === (stamp.id ?? null))), { id: stamp.id ?? null, rev: stamp.rev ?? 0, d: stamp.d }].slice(-8);
-  quietly(() => grewOutOfHere(stamp), (doc) => { doc.fileTried = fileTried; });
+  if (!baseHeldBack) quietly(() => grewOutOfHere(stamp), (doc) => { doc.fileTried = fileTried; });
+}
+/** While true, what is on record about the story file is kept on this page only, not with the browser's copy (see holdFileBaseBack). */
+let baseHeldBack = false;
+/**
+ * The story on screen has just been put back from an earlier copy, and the file is to follow. That is his word for
+ * THIS visit: the page knows which version of the file the copy was put in place of, and keeps what the file holds
+ * before writing. None of that is in the browser's copy. So what is on record about the file is taken out of the
+ * browser's copy until the file's version is next recorded (setFileBase: the file has followed, or holds the very
+ * story on screen). If the page is closed before that, the next visit has nothing on record and asks before writing
+ * an earlier state over the file. (The random tester found a write without a question and without a copy here:
+ * a write that hung, two copies brought back, a reload, "Keep saving to …"; seed 3006662.)
+ */
+export function holdFileBaseBack() {
+  baseHeldBack = true;
+  quietly(() => true, (doc) => { delete doc.fileBase; delete doc.fileTried; });
 }
 /**
  * Is the story in the browser's storage, as this page knows it, version `d` or one that grew out of it ON THIS PAGE?
@@ -168,6 +183,7 @@ export const getFileBase = () => (fileBase ? { ...fileBase } : null);
  * that is the very mistake that let an old story overwrite a newer file.
  */
 export function setFileBase(stamp) {
+  baseHeldBack = false;
   fileBase = stamp ? { id: stamp.id ?? null, rev: stamp.rev ?? 0, d: stamp.d } : null;
   fileTried = []; // (the file is KNOWN to hold this version now, and no write is under way: nothing begun earlier can still land)
   quietly(() => !fileBase || grewOutOfHere(fileBase), (doc) => {
@@ -442,7 +458,7 @@ export function releaseDamaged() { if (!damagedHeld) return; damagedHeld = false
 export function loadStored() {
   let raw = null;
   try { raw = localStorage.getItem(STORAGE_KEY); } catch { return { status: 'none' }; }
-  seenText = raw || null; behind = false; fileBase = null; fileTried = []; storedD = null; storedAs = { id: null, rev: 0, d: null };
+  seenText = raw || null; behind = false; fileBase = null; fileTried = []; baseHeldBack = false; storedD = null; storedAs = { id: null, rev: 0, d: null };
   if (!raw) return { status: 'none' };
   const damaged = (reason, errors = []) => { damagedHeld = true; return { status: 'damaged', raw, reason, errors, kept: keepDamaged(raw) }; };
   let doc;
@@ -566,7 +582,7 @@ export function saveNow() {
   noteLineage(identity.rev, d);
   const doc = { ...plain, story: storyField() };
   // (which version of the story file this grew out of goes into the same text: the two are never from different moments)
-  const text = JSON.stringify({ ...doc, ...(fileBase ? { fileBase } : {}), ...(fileTried.length ? { fileTried } : {}) });
+  const text = JSON.stringify({ ...doc, ...(fileBase && !baseHeldBack ? { fileBase } : {}), ...(fileTried.length && !baseHeldBack ? { fileTried } : {}) });
   let ok = true, error = null;
   try { localStorage.setItem(STORAGE_KEY, text); seenText = text; storedD = d; storedAs = { id: identity.id, rev: identity.rev, d }; } catch (err) { ok = false; error = err; }
   if (ok) keepRecord(doc);

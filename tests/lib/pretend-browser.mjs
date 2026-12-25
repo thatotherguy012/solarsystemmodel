@@ -30,6 +30,8 @@ export function makeIndexedDB() {
     wipe() { for (const d of dbs.values()) for (const st of d.stores.values()) st.rows.clear(); },
     /** names of stores whose writes fail (a browser that refuses new copies) */
     refuse: new Set(),
+    /** names of stores whose writes never answer (a store that hangs) */
+    stall: new Set(),
     open(name) {
       const rq = {};
       queueMicrotask(() => {
@@ -52,7 +54,8 @@ export function makeIndexedDB() {
               put: (v, k) => req(() => { st.rows.set(st.keyPath ? v[st.keyPath] : k, structuredClone(v)); }),
               delete: (k) => req(() => { st.rows.delete(k); }),
             });
-            setTimeout(() => { if (refused) { tx.onabort?.(); return; } for (const p of pending) p(); tx.oncomplete?.(); }, 0);
+            const stalled = mode === 'readwrite' && api.stall.has(storeName);
+            setTimeout(() => { if (stalled) return; if (refused) { tx.onabort?.(); return; } for (const p of pending) p(); tx.oncomplete?.(); }, 0);
             return tx;
           },
         };

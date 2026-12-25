@@ -234,8 +234,8 @@ export function decideFile({ found, mine, bases = [], base = null, standIn = fal
  *   same: the two differ in the view only.
  *   newer: what the other tab saved names this tab's stored version among those it grew out of, and this tab has no
  *   changes of its own: loading it loses nothing, and that is the default.
- *   older: this tab's story has been that very text, the other does not name this tab's story in its past, and its
- *   counter is behind: keeping this tab's is the default.
+ *   older: both carry the same tag, this tab's story has been that very text, the other does not name this tab's story
+ *   in its past, and its counter is behind: keeping this tab's is the default.
  *   untagged: an older copy of the tool saved it. It records no versions, so it may hold changes of its own (or be this
  *   story with something taken out on purpose): nothing is preferred.
  *   both-changed, other-story, unreadable: nothing is preferred.
@@ -251,8 +251,11 @@ export function judgeTabs({ mine, saved, other, hasBeen = () => false }) {
   // (a scenario that has never been in a file carries no tag, in either tab; its record of its past says as much as with one)
   // it names what this tab last stored among the versions it grew out of, and this tab has nothing more: it contains it
   if (saved?.d != null && past.includes(versionKey(saved)) && !changedHere) return { relation: 'newer', preferred: 'theirs', changedHere };
-  // this tab's story has been that text, it does not name this tab's story in its past, and its counter is behind
-  if (hasBeen(other) && !past.includes(versionKey(mine)) && other.rev < (saved?.rev ?? mine.rev)) return { relation: 'older', preferred: 'mine', changedHere };
+  // this tab's story has been that text, it does not name this tab's story in its past, and its counter is behind.
+  // Only where both carry the same tag: counters of a scenario without a tag do not belong to one line of versions (an
+  // older copy of the tool in between starts them afresh), and a text this tab has been can come back as a LATER
+  // change: an object taken out again in another tab. (The random tester found that, seed 5442.)
+  if (other.id != null && mine.id != null && hasBeen(other) && !past.includes(versionKey(mine)) && other.rev < (saved?.rev ?? mine.rev)) return { relation: 'older', preferred: 'mine', changedHere };
   return { relation: 'both-changed', preferred: null, changedHere };
 }
 

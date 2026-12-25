@@ -29,7 +29,7 @@
 import {
   serializeScenario, validateScenario, applyScenario, onSave, saveNow, exportFileName, releaseDamaged, savingHeld, STORAGE_KEY, SCENARIO_VERSION,
   storyIdentity, setStoryIdentity, currentStamp, getFileBase, setFileBase, getFileTried, noteFileTried, startNewLineage, isExample, storyEpoch, hasBeen,
-  behindOtherTab, storedText, noteOtherTabSaved, takeOverFromOtherTab, storedIdentity,
+  behindOtherTab, storedText, noteOtherTabSaved, takeOverFromOtherTab, storedIdentity, holdFileBaseBack,
 } from './scenario.js';
 import { store } from './store.js';
 import { migrateScenario } from './migrate.js';
@@ -86,7 +86,8 @@ let state = fresh();
 const listeners = new Set();
 /** The scenario file's state, for the interface. */
 export const storyFile = {
-  get: () => state,
+  // (how two tabs stand is said for what the storage holds at THIS moment: see tabsStandNow)
+  get: () => { tabsStandNow(); return state; },
   subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
 };
 
@@ -166,12 +167,34 @@ const doubtHere = () => !!link && doubt.some((t) => t.link === link);
 
 /** Does the file, as far as the last completed read knows, hold exactly the scenario on screen, with nothing under way? */
 function isInStep() {
-  if (!link || allowed !== 'yes' || !fact || fact.kind !== 'scenario' || suspect || writing || doubtHere()) return false;
+  if (!link || allowed !== 'yes' || !fact || fact.kind !== 'scenario' || suspect || writing || doubtHere() || lookOverdue()) return false;
   const me = storyIdentity();
   if (fact.stamp.id != null && me.id != null && fact.stamp.id !== me.id) return false;
   return fact.stamp.d === screenD();
 }
 
+/**
+ * When a look at the file was asked for (he came back to the tab, a minute has passed, something changed) and has not
+ * been made yet. A look waits its turn behind whatever is under way; when that is something slow (a store for copies
+ * that does not answer), "saved" must not stand meanwhile on the strength of the look before. After two seconds the
+ * label says "checking…" until the file has been read. (The random tester's seed 4011004.)
+ */
+let lookDue = null, lookDueTimer = null;
+const LOOK_GRACE_MS = 2000;
+const lookOverdue = () => lookDue != null && tick() - lookDue >= LOOK_GRACE_MS;
+function lookAskedFor() {
+  if (lookDue != null) return;
+  lookDue = tick();
+  lookDueTimer = setTimeout(() => { lookDueTimer = null; refresh(); }, LOOK_GRACE_MS + 5);
+  lookDueTimer.unref?.();
+}
+function lookMade() {
+  if (lookDue == null) return;
+  lookDue = null;
+  if (lookDueTimer) { clearTimeout(lookDueTimer); lookDueTimer = null; }
+}
+/** How long an answer to a question may wait for its turn and still be acted on (see answerQuestion). */
+const ANSWER_WAIT_MS = 3000;
 /** Is the remembered file, as far as is on record, the file of the scenario on screen? (Decides the label's words only.) */
 function belongs() {
   if (!link) return true;
@@ -199,7 +222,7 @@ function derive() {
   else if (inStep) status = 'saved';
   else if (trouble) { status = 'failed'; fileProblem = trouble; }
   else if (tick() - offSince < LIMIT_MS) {
-    status = fact ? 'saving' : 'checking';
+    status = fact && !lookOverdue() ? 'saving' : 'checking';
     if (!limitTimer) { limitTimer = setTimeout(() => { limitTimer = null; refresh(); }, offSince + LIMIT_MS - tick() + 5); limitTimer.unref?.(); }
   } else { status = 'failed'; fileProblem = STUCK; }
   return {
@@ -689,9 +712,9 @@ function startWrite(target, text, expect) {
  * @returns {Promise<Object>} { ok:true, wrote?|instep?|report? } or { ok:false, gate?|unread?|asked?|changed?|noCopy?|stuck?|occupied? }
  */
 async function run(intent = {}) {
-  if (!link || allowed !== 'yes') return { ok: false, gate: 'not-open' };
-  if (savingHeld() || behindOtherTab()) { refresh(); return { ok: false, gate: 'stopped' }; }
-  if (doubtHere()) { trouble = STUCK; refresh(); return { ok: false, gate: 'doubt', stuck: true }; }
+  if (!link || allowed !== 'yes') { lookMade(); return { ok: false, gate: 'not-open' }; }
+  if (savingHeld() || behindOtherTab()) { lookMade(); refresh(); return { ok: false, gate: 'stopped' }; }
+  if (doubtHere()) { lookMade(); trouble = STUCK; refresh(); return { ok: false, gate: 'doubt', stuck: true }; }
   const target = link;
   const answering = !!intent.answer;
   refresh();
@@ -700,6 +723,7 @@ async function run(intent = {}) {
       // ---- read the file NOW. A read that fails or is slow is never "nothing there".
       let found;
       const reading = fileAccess.read(target.handle, { onMeta: doubtIfChanged });
+      lookMade(); // (the look is under way: from here what the reading finds, or that it fails, decides)
       try {
         const got = await limited(reading);
         // A look that finds the file letter for letter as the last look found it, with the same scenario on screen and
@@ -924,6 +948,21 @@ function keepWhatStorageHolds() {
   const kind = readStory(held).ok ? 'before' : 'damaged';
   queueCopy(async () => { if (!(await keepBefore(held, 'What the browser\'s storage held while it was full', kind, { pin: 'storage', keepLabel: true }).catch(() => false)) && storageKept === held) storageKept = null; });
 }
+/**
+ * The browser's storage has refused this save: what is on screen is in no store of the browser's. It is kept as this
+ * tab's own copy (the same one a tab that is behind keeps), renewed with every refused save. The copies made before a
+ * scenario is replaced do not push it out, however many come after it. (The day's copy held it too, until another tab
+ * put its own scenario there; then it was one of the twenty, and the twenty-first let it go: the tester's seed 3017677.)
+ */
+function keepWhatThisTabHolds() {
+  queueCopy(async () => {
+    if (!browserProblem || nothingOfHis()) return;
+    const mine = present();
+    if (tabCopyOf === mine.stamp.d) return;
+    const kept = await putChecked(makeRecord('tab', `tab:${tabId}`, mine.text, new Date(), 'What this tab held while the browser\'s storage refused to save it')).catch(() => false);
+    tabCopyOf = kept ? mine.stamp.d : null;
+  });
+}
 function releaseWhatStorageHeld() {
   const held = storageKept;
   storageKept = null;
@@ -936,6 +975,7 @@ let runWanted = false;
 /** Ask for a run of the road (one waiting at most: it reads the file and the scenario as they are when it starts). */
 function wantRun() {
   if (!link || allowed !== 'yes') { refresh(); return; }
+  lookAskedFor();
   if (runWanted) return;
   runWanted = true;
   serial(async () => { runWanted = false; await run({}); });
@@ -948,7 +988,7 @@ function handleSave(what) {
   trail = [...trail.slice(-40), stamp];
   const full = !ok && /quota|exceeded|full/i.test(`${error?.name ?? ''} ${error?.message ?? ''}`);
   if (ok ? browserProblem : !browserProblem) browserProblem = ok ? null : { full, message: String(error?.message ?? '') };
-  if (!ok) keepWhatStorageHolds(); else if (storageKept) releaseWhatStorageHeld();
+  if (!ok) { keepWhatStorageHolds(); keepWhatThisTabHolds(); } else if (storageKept) releaseWhatStorageHeld();
   queueDayCopy(doc, stamp);
   if (!link || allowed !== 'yes' || ownSave) { refresh(); return; }
   // Only the view moved (the clock is running, the camera turned): no need to rewrite the file every few seconds.
@@ -1169,8 +1209,14 @@ export function goAheadWithout(text) {
  * @returns {Promise<{ok:boolean, stale?:boolean, changed?:boolean, unread?:boolean, noCopy?:boolean, text?:string, what?:'screen'|'file', report?:Object|null, errors?:string[]}>}
  */
 export function answerQuestion(choice, { id = null, downloaded = null } = {}) {
-  const epoch = storyEpoch();
+  const epoch = storyEpoch(), asked = tick();
   return serial(async () => {
+    // An answer is his word about what he was looking at when he gave it. If it had to wait its turn (a read that did
+    // not come back was ahead of it), the file may be another by then; for a file that "is not where it was" the text
+    // cannot tell. So an answer that could not be acted on within three seconds does nothing, and the question stays.
+    // (The random tester's seed 4028330: "Write it again", twenty seconds behind a slow read, after the file had come
+    // back and been moved away once more.)
+    if (tick() - asked > ANSWER_WAIT_MS) return { ok: false, unread: true };
     const q = question;
     if (!q || (id != null && id !== q.id) || storyEpoch() !== epoch) return { ok: false, stale: true };
     if (savingHeld() || behindOtherTab()) return { ok: false };
@@ -1191,6 +1237,7 @@ export function stopUsingFile() {
   });
 }
 function forgetLink() {
+  lookMade();
   link = null; linkStory = null; folderHandle = null; allowed = 'no'; fact = null; question = null; trouble = null; savedAt = null; pendingSave = null; keepNext = null; trail = [];
   if (viewTimer) { clearTimeout(viewTimer); viewTimer = null; }
   mirrored.clear();
@@ -1316,7 +1363,9 @@ export function replaceStory(text, beforeLabel, { downloaded = null, as = null, 
       identity = { id: copyTag ?? (relation === 'same' ? ft : null), rev: read.stamp.rev, d: read.stamp.d, example: null };
     }
     const res = putOnScreen(read, { identity });
-    if (relation === 'same' && link) keepNext = `${link.name} as it was before an earlier copy was brought back`;
+    // (the file follows on his word, given for this visit: what the file holds is kept first, and nothing of that is
+    // put into the browser's copy, so that a later visit asks instead of writing an earlier state over the file)
+    if (relation === 'same' && link) { keepNext = `${link.name} as it was before an earlier copy was brought back`; holdFileBaseBack(); }
     if (unsure) { setFileBase(null); trail = []; }
     if (fileLetGo) { await remembered.del('file'); await remembered.del('folder'); await remembered.del('fileStory'); }
     saveNow();
@@ -1331,7 +1380,40 @@ export function replaceStory(text, beforeLabel, { downloaded = null, as = null, 
  * This tab is behind: another tab has saved another scenario. What this tab holds is kept as a copy AT ONCE (checked),
  * and every later change renews that one copy, so that work done here never exists on screen only.
  */
+/** The text of the browser's storage for which `tabs` was last worked out. */
+let tabsFor = null;
+/**
+ * How this tab and the other stand is said for what the browser's storage holds NOW. The other tab can save again
+ * (another scenario altogether, say: it loaded the example) and the browser tells this page a moment later; a click
+ * in that moment must not find "Load what the other tab saved" highlighted for what was there before. So whoever
+ * reads the state gets it worked out afresh if the storage has changed since. (The random tester's seed 3032755.)
+ */
+function tabsStandNow() {
+  if (!tabs || freshening || !behindOtherTab()) return;
+  const text = storedText() ?? '';
+  if (text === tabsFor) return;
+  freshening = true;
+  try {
+    const there = readStory(text);
+    const now = judgeTabs({ mine: currentStamp(), saved: storedIdentity(), other: there.ok ? there.stamp : null, hasBeen });
+    tabs = { ...now, kept: now.relation === 'same' || nothingOfHis() ? true : (tabCopyOf === screenD() ? true : null) };
+    tabsFor = text;
+    refresh();
+  } finally { freshening = false; }
+}
+let freshening = false;
 function noteBehind() {
+  // How the two tabs stand is worked out AT ONCE, from what the storage holds now. The copy below can take long (a
+  // store that does not answer), and what was worked out for an EARLIER save of the other tab must not stand meanwhile:
+  // a highlighted "load what the other tab saved" would then load what an older copy of the tool has put there since
+  // (the tester's seed 3016168).
+  if (behindOtherTab()) {
+    const text = storedText() ?? '';
+    const there = readStory(text);
+    const now = judgeTabs({ mine: currentStamp(), saved: storedIdentity(), other: there.ok ? there.stamp : null, hasBeen });
+    tabs = { ...now, kept: now.relation === 'same' || nothingOfHis() ? true : (tabCopyOf === screenD() ? true : null) };
+    tabsFor = text;
+  }
   refresh();
   return queueCopy(async () => {
     if (!behindOtherTab()) return;
@@ -1347,8 +1429,10 @@ function noteBehind() {
     // (the copy store can be slow, and he can go on typing meanwhile: the tabs are judged again as they stand NOW, so
     // that a judgement made before the wait never replaces a newer one)
     const now = present();
-    const otherNow = readStory(storedText() ?? '');
+    const textNow = storedText() ?? '';
+    const otherNow = readStory(textNow);
     const jNow = judgeTabs({ mine: now.stamp, saved: storedIdentity(), other: otherNow.ok ? otherNow.stamp : null, hasBeen });
+    tabsFor = textNow;
     // (kept: what was just found out stands if the scenario is still the one that was kept or could not be kept; if he
     // changed it during the wait, that is not known yet, and it is kept again)
     const changedMeanwhile = now.stamp.d !== mine.stamp.d;
@@ -1360,8 +1444,10 @@ function noteBehind() {
 /** The scenario on screen has changed in a tab that is behind: how the two tabs stand is worked out again at once. */
 function rejudgeTabs() {
   if (!behindOtherTab() || !tabs) return;
-  const other = readStory(storedText() ?? '');
+  const text = storedText() ?? '';
+  const other = readStory(text);
   tabs = { ...judgeTabs({ mine: currentStamp(), saved: storedIdentity(), other: other.ok ? other.stamp : null, hasBeen }), kept: tabCopyOf === screenD() ? true : null };
+  tabsFor = text;
 }
 /** Would closing this tab now lose sight of something? (A behind tab that holds what the browser's storage does not.) */
 function leavingLosesSight() {
@@ -1416,7 +1502,10 @@ export const _facts = () => ({ allowed, fact, doubt: doubt.length, writing: !!wr
  * For the unit tests: forget everything this page holds in memory, as closing and reopening the page does. What is
  * remembered in IndexedDB and what is on the (pretend) disk stay, exactly as between two real visits.
  */
+/** For the tests: something slow takes its turn on the road to the file (as a store for copies that does not answer would). */
+export function _holdTheRoadForTests(ms) { return serial(() => new Promise((r) => setTimeout(r, ms))); }
 export function _forgetForTests() {
+  lookMade();
   link = null; linkStory = null; folderHandle = null; allowed = 'no'; asking = false; fact = null; suspect = false; writing = null; doubt = []; question = null; trouble = null;
   offSince = null; savedAt = null; keptIn = null; ready = false; browserProblem = null; tabs = null; tabCopyOf = null; trail = []; lastWriteAt = 0;
   keepNext = null; copyIndex = []; pendingSave = null; runWanted = false; settled = null; memo = { key: null, d: null };

@@ -606,7 +606,7 @@ export function initStoryFileUi(app, stored) {
       // which scenario is this copy? The scenario file follows only an earlier version of ITS scenario; another scenario leaves it alone.
       const tag = c.stamp?.id ?? null;
       const d = describeCopy(text, tag);
-      const about = d.relation === 'same' ? ` ${d.file} is kept first and then follows (if it has changed elsewhere, you are asked first).`
+      const about = d.relation === 'same' ? ` ${d.file} is kept first and then follows (if it has changed elsewhere, or the tool is closed before the file has followed, you are asked first).`
         : d.relation === 'other' ? ` This copy is another scenario than the one in ${d.file}: that file is left exactly as it is, and the scenario you go back to is in this browser only until you save it to a file.` : '';
       const record = /\(a record: /.test(c.label ?? '') ? ' This copy is a record from before the positions of moons, asteroids and comets were corrected: its trips are worked out again, so on screen it has the new dates, not the old ones.' : '';
       if (!(await confirmModal('Go back to this copy?', `Put ${what} on screen (${counts(c)}) in place of “${store.get().scenarioName}”? The scenario as it is now is kept as a copy first, so you can come back to it from this same list.${about}${record}`, 'Go back to it'))) return;

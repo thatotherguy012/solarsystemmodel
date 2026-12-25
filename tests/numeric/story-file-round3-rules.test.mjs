@@ -273,6 +273,9 @@ test('rule 7: how two tabs stand; a default only where one version names the oth
   assert.deepEqual(judgeTabs({ mine: bare, saved: bare, other: { ...S(null, 5, 'O'), past: ['4:x', '5:O'] } }), { relation: 'both-changed', preferred: null, changedHere: false });
   // ... and no tag with no past at all is still what an older copy of the tool leaves: no default, whatever this tab has
   assert.deepEqual(judgeTabs({ mine: bare, saved: bare, other: S(null, 0, 'O'), hasBeen: yes }), { relation: 'untagged', preferred: null, changedHere: false });
+  // without a tag "this tab has been that text, and its counter is lower" proves nothing: the other tab can have taken
+  // out again what this tab added, after an older copy of the tool started the counting afresh (the tester's seed 5442)
+  assert.deepEqual(judgeTabs({ mine: bare, saved: bare, other: { ...S(null, 1, 'O'), past: ['0:M', '1:O'] }, hasBeen: yes }), { relation: 'both-changed', preferred: null, changedHere: false });
   // a tag on one side only, and a past that does not name this tab's version: nothing is preferred
   assert.deepEqual(judgeTabs({ mine, saved: mine, other: { ...S(null, 40, 'O'), past: ['39:q'] }, hasBeen: no }), { relation: 'both-changed', preferred: null, changedHere: false });
   assert.deepEqual(judgeTabs({ mine, saved: mine, other: S('x', 30, 'M') }), { relation: 'same', preferred: 'theirs', changedHere: false });
@@ -452,4 +455,131 @@ test('factions: a new name or colour of a faction is a change to the scenario, w
   await engine.keepSaving();
   await settle();
   assert.equal(st().status, 'question', 'a file that differs only in a faction\'s colour is not "the same scenario"');
+});
+
+// ------------------------------------------------------------------ what the random tester found on fresh sequences (2026-12-25)
+
+test('a tab whose saves the browser refuses keeps what it holds as its own copy, and twenty later copies do not push it out (seed 3017677)', async () => {
+  await computer();
+  storage.full = true;
+  assert.equal(await rename('Work the browser would not take'), false);
+  await settle();
+  const mine = (await copies()).filter((c) => c.kind === 'tab');
+  assert.deepEqual(mine.map((c) => c.name), ['Work the browser would not take']);
+  // every refused save renews that one copy
+  await rename('Work the browser would not take, and more');
+  assert.deepEqual((await copies()).filter((c) => c.kind === 'tab').map((c) => c.name), ['Work the browser would not take, and more']);
+  // long use: more copies "before a scenario was replaced" than are kept
+  for (let i = 0; i < 24; i++) await engine.keepBefore(JSON.stringify(story({ name: `Another book ${i}` })), `Before book ${i} was replaced`);
+  await settle();
+  const all = await copies();
+  assert.equal(all.filter((c) => c.kind === 'before').length <= 21, true, 'the copies made before a replacement are still limited');
+  assert.equal(all.some((c) => c.kind === 'tab' && c.name === 'Work the browser would not take, and more'), true, 'what the tab holds is still among the copies');
+  storage.full = false;
+});
+
+test('going back to an earlier copy: the file follows in this visit, its text kept first; after a visit in between he is asked instead (seed 3006662)', async () => {
+  const then = new Date(); then.setDate(then.getDate() - 1);
+  await computerWithFile(story({ savedAt: then.toISOString() }));
+  await rename('Chapter two');
+  assert.equal(onDisk().name, 'Chapter two');
+  // the file cannot be written for now (another program has it), and he changes something more
+  disk.failWrite = 'InvalidStateError';
+  await rename('Chapter three');
+  assert.equal(onDisk().name, 'Chapter two');
+  const old = (await copies()).find((c) => c.kind === 'day' && c.day === rules.dayOf(then));
+  const res = await engine.replaceStory(await engine.copyText(old), 'Before going back to the copy of yesterday', { tag: old.stamp?.id });
+  await settle();
+  assert.equal(res.ok, true);
+  assert.equal(store.get().scenarioName, 'My Story');
+  assert.equal(onDisk().name, 'Chapter two', 'the file could not follow yet');
+  assert.equal(inBrowser().fileBase, undefined, 'that the file is to follow is not written into the browser\'s copy');
+  assert.equal(inBrowser().fileTried, undefined);
+  // the tool is closed and opened again before the file has followed; the other program has let go of the file
+  disk.failWrite = null;
+  const fileText = disk.text(FILE);
+  await visit({ keepPermission: true });
+  assert.equal(st().status, 'question', 'an earlier state is not written over the file without a question on a later visit');
+  assert.equal(st().question.preferred, null);
+  assert.equal(disk.text(FILE), fileText);
+  const done = await engine.answerQuestion('browser', { id: st().question.id });
+  await settle();
+  assert.equal(done.ok, true);
+  assert.equal(onDisk().name, 'My Story');
+  assert.equal((await copies()).some((c) => c.name === 'Chapter two'), true, 'what the file held is among the copies');
+  assert.equal((await copies()).some((c) => c.name === 'Chapter three'), true, 'and so is what was on screen before he went back');
+});
+
+test('two tabs: when the other tab saves again, how they stand is worked out at once, even while the copy store does not answer (seed 3016168)', async () => {
+  await computer();
+  globalThis.indexedDB.stall.add('copies');
+  // the other tab goes on from what this tab has: loading it would lose nothing
+  const first = JSON.parse(storage.getItem(KEY));
+  first.name = 'continued in the other tab';
+  first.story = { ...first.story, rev: (first.story?.rev ?? 0) + 1, past: [...(first.story?.past ?? []), `${scenario.storedIdentity().rev}:${scenario.storedIdentity().d}`] };
+  storage.setItem(KEY, JSON.stringify(first));
+  fire('storage', { key: KEY });
+  await sleep(20);
+  assert.equal(st().behind, true);
+  assert.equal(st().tabs.preferred, 'theirs');
+  // then an older copy of the tool saves its own text there: no tag, no record of versions
+  otherTabSaves({ name: 'as the old copy of the tool had it' }, { keepTag: false });
+  assert.equal(st().tabs.relation, 'untagged', 'known the moment the storage changes, not when the copy store answers');
+  assert.equal(st().tabs.preferred, null, 'and nothing is highlighted any more');
+  globalThis.indexedDB.stall.clear();
+  await settle();
+});
+
+test('two tabs: what the other tab has saved since, before the browser has told this page, already counts when the state is read (seed 3032755)', async () => {
+  await computer();
+  const first = JSON.parse(storage.getItem(KEY));
+  first.name = 'continued in the other tab';
+  first.story = { ...first.story, rev: (first.story?.rev ?? 0) + 1, past: [...(first.story?.past ?? []), `${scenario.storedIdentity().rev}:${scenario.storedIdentity().d}`] };
+  storage.setItem(KEY, JSON.stringify(first));
+  fire('storage', { key: KEY });
+  await settle();
+  assert.equal(st().tabs.preferred, 'theirs');
+  // the other tab then loads another scenario altogether; the browser's word of it has not reached this page yet
+  storage.setItem(KEY, JSON.stringify(story({ name: 'Another scenario altogether', story: { id: null, rev: 1, past: ['1:x'] } })));
+  assert.equal(st().tabs.preferred, null, 'nothing is highlighted for what was there a moment ago');
+  assert.notEqual(st().tabs.relation, 'newer');
+});
+
+test('a look at the file that was asked for and cannot be made for a while: "saved" does not stand meanwhile (seed 4011004)', async () => {
+  await computerWithFile();
+  assert.equal(st().status, 'saved');
+  // something slow is under way on the road to the file (here: a job that waits three seconds), and he comes back to the tab
+  const busy = engine._holdTheRoadForTests(3000);
+  disk.change(FILE, elsewhere(disk.text(FILE), { name: 'Changed on the laptop meanwhile' }));
+  fire('visibilitychange');
+  await sleep(300);
+  assert.equal(st().status, 'saved', 'for a moment the last look still stands');
+  await sleep(2100);
+  assert.equal(st().status, 'checking', 'after two seconds without the look, "saved" is not said');
+  await busy;
+  await settle();
+  assert.equal(st().status, 'question', 'and when the look is made, the change is found');
+});
+
+test('an answer that had to wait behind something slow is not acted on: the question stays (seed 4028330)', async () => {
+  await computerWithFile();
+  await visit();
+  disk.files.delete(FILE);
+  await engine.keepSaving();
+  await settle();
+  assert.equal(st().question?.kind, 'missing');
+  // the road to the file is busy for four seconds (a read that does not come back), and he clicks "Write it again"
+  const busy = engine._holdTheRoadForTests(4000);
+  const answer = engine.answerQuestion('browser', { id: st().question.id });
+  await busy;
+  const res = await answer;
+  await settle();
+  assert.equal(res.ok, false);
+  assert.equal(res.unread, true, 'said as "could not be read just now": nothing was changed');
+  assert.equal(disk.files.has(FILE), false, 'the file was not made again on the strength of an answer four seconds old');
+  assert.equal(st().question?.kind, 'missing', 'the question is still there');
+  // answered again, with the road free, it is acted on
+  assert.equal((await engine.answerQuestion('browser', { id: st().question.id })).ok, true);
+  await settle();
+  assert.equal(disk.files.has(FILE), true);
 });
