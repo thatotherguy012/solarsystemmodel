@@ -1,9 +1,10 @@
-// The story file's label and its one line of trouble in the FULL edition (finding M6 of the hostile review): at the
+// The scenario file's label and its one line of trouble in the FULL edition (finding M6 of the hostile review): at the
 // owner's window size, in both looks, nothing of it lies over a control of the top bar or of the view's toolbar, the
 // line is one line high, and the label's words are whole. (The light edition has the same checks in story-file.spec.js;
 // the real full edition, with its real maps, in tests/real/.)
-import { test, expect, openApp, reloadApp, renameScenario } from './helpers.js';
+import { test, expect, openApp, renameScenario } from './helpers.js';
 import { installPretendDisk } from './fake-disk.js';
+import { saveToFile, steadyReload as reloadApp } from './story-helpers.js';
 
 const FILE = '/docs/The Long Dark Between the Worlds, book two.solarsystem.json';
 
@@ -34,9 +35,7 @@ test('M6 full edition, both looks: the waiting label and the line for a failed s
   await page.setViewportSize({ width: 1536, height: 730 });
   const disk = await installPretendDisk(page);
   await openApp(page, appUrl);
-  disk.nextSave = FILE;
-  await page.locator('#scenario-menu-btn').click();
-  await page.locator('#scenario-menu [data-act="file-save"]').click();
+  await saveToFile(page, disk, FILE);
   await expect(page.locator('#story-file-chip')).toHaveAttribute('data-state', 'saved');
 
   // the next visit: the label is the button, in the top bar; nothing is laid over the view

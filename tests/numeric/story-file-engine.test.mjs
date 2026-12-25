@@ -131,11 +131,17 @@ test('a cancelled Save dialog changes nothing', async () => {
   assert.equal(disk.files.size, 0);
 });
 
-test('saving over a file that holds another story keeps that file\'s text as a copy first', async () => {
+test('saving into a file that holds another story: nothing is written until he agrees, and then that file\'s text is kept first', async () => {
   await computer();
-  disk.change(FILE, JSON.stringify(story({ name: 'An older book' }), null, 2));
+  const older = JSON.stringify(story({ name: 'An older book' }), null, 2);
+  disk.change(FILE, older);
   disk.nextSave = FILE;
-  assert.equal((await engine.saveToFile()).ok, true);
+  const res = await engine.saveToFile();
+  assert.deepEqual([res.ok, res.occupied, res.summary.name, res.text], [false, true, 'An older book', older], 'he is told what the file holds');
+  assert.equal(disk.text(FILE), older, 'and nothing has been written');
+  assert.equal(st().status, 'none', 'nor is the file taken on');
+  // he agrees to replace exactly that text
+  assert.equal((await engine.saveToFile({ replace: older })).ok, true);
   assert.equal(onDisk().name, 'My Story');
   assert.ok((await copyNames('before')).includes('An older book'));
 });
@@ -427,14 +433,14 @@ test('both changed from the same version: a question with no default; choosing t
   assert.equal(await engine.copyText(kept[0]), there, 'the copy is the file\'s text exactly as it was');
 });
 
-test('the browser\'s copy is further on, but the file is not what it grew out of: a question, the browser\'s the default', async () => {
+test('the browser\'s copy is further on, but the file is not what it grew out of: a question with NO default (R3-8)', async () => {
   await computerWithFile();
   await visit();
   await rename('One'); await rename('Two'); await rename('Three');
   disk.change(FILE, elsewhere(disk.text(FILE), { name: 'Touched elsewhere once' }));
   await engine.keepSaving();
   await settle();
-  assert.deepEqual([st().question.relation, st().question.preferred], ['browser-later', 'browser']);
+  assert.deepEqual([st().question.relation, st().question.preferred], ['both-changed', null]);
   assert.equal(onDisk().name, 'Touched elsewhere once');
 });
 
@@ -513,7 +519,7 @@ test('B4 the copy store refuses: the file is not overwritten, and the caller is 
   assert.deepEqual([res.ok, res.noCopy, res.text], [false, true, there]);
   assert.equal(disk.text(FILE), there);
   // once he has the text some other way (the download) and says so, it goes ahead
-  const again = await engine.answerQuestion('browser', { withoutCopy: true });
+  const again = await engine.answerQuestion('browser', { downloaded: there });
   await settle();
   assert.equal(again.ok, true);
   assert.equal(onDisk().name, 'Changed here');
@@ -579,7 +585,7 @@ test('B5 no copy can be made: the present story is reported as not kept, and goi
   assert.deepEqual([res.ok, res.noCopy], [false, true]);
   assert.equal(store.get().scenarioName, 'Three weeks of work', 'nothing was replaced');
   // with the text downloaded and his say-so, it goes ahead
-  assert.equal((await engine.replaceStory(JSON.stringify(story({ name: 'Another' })), 'Before going back', { withoutCopy: true })).ok, true);
+  assert.equal((await engine.replaceStory(JSON.stringify(story({ name: 'Another' })), 'Before going back', { downloaded: kept.text })).ok, true);
   assert.equal(store.get().scenarioName, 'Another');
 });
 
@@ -607,30 +613,28 @@ test('M5 keeping a story that is already among the copies renews it: it is not t
 
 // ------------------------------------------------------------------ guarantees 8 to 10: files that are not plain continuations
 
-test('B6 a story file with an object that cannot be read: its text is kept, and it is not written until he agrees', async () => {
+test('B6 a story file with an object this version cannot read: the object is carried along and written back untouched', async () => {
   await computer();
   const other = '/docs/Other.solarsystem.json';
-  const text = JSON.stringify(story({ name: 'From the laptop', objects: [station('a', 'Alpha'), { ...station('x', 'Broken Relay'), motion: { kind: 'teleport' } }] }), null, 2);
+  const broken = { ...station('x', 'Broken Relay'), motion: { kind: 'teleport', to: 'somewhere', inSeconds: 3 }, madeBy: 'a later version' };
+  const text = JSON.stringify(story({ name: 'From the laptop', objects: [station('a', 'Alpha'), broken], chapters: [{ id: 'c1', title: 'The Belt' }] }), null, 2);
   disk.change(other, text);
   disk.nextOpen = other;
   const picked = await engine.pickStoryFile();
   assert.equal(picked.ok, true);
-  assert.equal(picked.pick.skipped.length, 1);
-  assert.match(picked.pick.skipped[0], /Broken Relay/, 'what could not be read is named');
+  assert.equal(picked.pick.skipped.length, 0, 'nothing is skipped any more');
   const res = await engine.adoptStoryFile(picked.pick, { beforeLabel: 'before' });
   await settle();
-  assert.deepEqual([res.ok, res.partial, res.mayWrite], [true, true, false]);
-  assert.deepEqual([st().status, st().question.kind], ['question', 'partial']);
-  await rename('A small edit');
-  assert.equal(disk.text(other), text, 'the file is exactly as it was');
-  let kept = false;
-  for (const c of await copies()) if ((await engine.copyText(c)) === text) kept = true;
-  assert.ok(kept, 'and its original text is among the copies');
-  // "write to it anyway"
-  await engine.answerQuestion('browser');
-  await settle();
-  assert.equal(onDisk(other).name, 'A small edit');
+  assert.equal(res.ok, true);
+  assert.equal(store.get().objects.length, 1, 'what this version can show is on screen');
+  assert.equal(disk.text(other), text, 'opening it writes nothing');
   assert.equal(st().status, 'saved');
+  await rename('A small edit');
+  assert.equal(st().status, 'saved', 'no question: writing it back loses nothing');
+  const back = onDisk(other);
+  assert.equal(back.name, 'A small edit');
+  assert.deepEqual(back.objects[1], broken, 'the object this version cannot read is in the file exactly as it was');
+  assert.deepEqual(back.chapters, [{ id: 'c1', title: 'The Belt' }], 'and so is a field it does not know');
 });
 
 test('M2 opening a story file from before the positions were corrected keeps its original text before the file is rewritten', async () => {
@@ -659,10 +663,10 @@ test('M2 if the original text of an older file cannot be kept, the file is not o
   disk.change(other, OLDEST);
   disk.nextOpen = other;
   const picked = await engine.pickStoryFile();
-  // the story on screen can be kept; the file's original cannot (the store fills up in between)
+  // the file's original cannot be kept
   const put = copyStore.put;
   let n = 0;
-  copyStore.put = (rec) => (++n > 1 ? Promise.resolve(undefined) : put(rec));
+  copyStore.put = (rec) => (++n === 1 ? Promise.resolve(undefined) : put(rec)); // (the file's original is kept first)
   const res = await engine.adoptStoryFile(picked.pick, { beforeLabel: 'before' });
   copyStore.put = put;
   assert.deepEqual([res.ok, res.noCopy, res.what], [false, true, 'file']);
@@ -693,7 +697,7 @@ test('going back to an earlier copy keeps the present state first, and the story
   await computerWithFile(story({ savedAt: then.toISOString() }));
   await rename('Today\'s mistake');
   const old = (await copies()).find((c) => c.kind === 'day' && c.day === dayOf(then));
-  const res = await engine.replaceStory(await engine.copyText(old), 'Before going back to the copy of yesterday');
+  const res = await engine.replaceStory(await engine.copyText(old), 'Before going back to the copy of yesterday', { tag: old.stamp?.id });
   await settle();
   assert.equal(res.ok, true);
   assert.equal(store.get().scenarioName, 'My Story');
@@ -702,7 +706,7 @@ test('going back to an earlier copy keeps the present state first, and the story
   assert.equal(onDisk().name, 'My Story', 'the story file follows');
   const before = (await copies()).filter((c) => c.kind === 'before');
   assert.deepEqual(before.map((c) => [c.name, c.label]), [['Today\'s mistake', 'Before going back to the copy of yesterday']]);
-  await engine.replaceStory(await engine.copyText(before[0]), 'Before going forward again');
+  await engine.replaceStory(await engine.copyText(before[0]), 'Before going forward again', { tag: before[0].stamp?.id });
   await settle();
   assert.equal(onDisk().name, 'Today\'s mistake');
 });
@@ -727,26 +731,27 @@ test('M3 a write that never finishes is not shown as saved; it is given up, repo
   assert.equal(onDisk('/docs/Somewhere else.solarsystem.json').name, 'My Story');
 });
 
-test('M3 a later write that hangs: the label does not go on saying "saved"', async () => {
+test('M3/R3-3 a later write that hangs: the label does not go on saying "saved", and no second write is started behind it', async () => {
   await computerWithFile();
   engine._setLimitForTests(80);
-  disk.hang = true;
+  disk.hang = true; // (its swap never comes back: such a write cannot be stopped, and may still land)
   await rename('Never reaches the file');
   await new Promise((r) => setTimeout(r, 200));
   await settle();
   assert.deepEqual([st().status, st().fileProblem.kind], ['failed', 'stuck']);
   disk.hang = false;
-  await rename('Reaches it');
-  assert.equal(st().status, 'saved');
-  assert.equal(onDisk().name, 'Reaches it');
+  await rename('Typed afterwards');
+  assert.equal(st().status, 'failed', 'NOT saved: while the first write may still land, nothing else is written to that file');
+  assert.equal(onDisk().name, 'My Story');
+  assert.equal(inBrowser().name, 'Typed afterwards', 'the browser has it, as always');
 });
 
-test('m6 a write that reaches the disk but is reported as failed is recognised at the next save: no false question', async () => {
+test('m6 a write that reaches the disk but is reported as failed is recognised by reading the file back: no false alarm, no false question', async () => {
   await computerWithFile();
   disk.lateError = 'InvalidStateError';
   await rename('Landed, but reported as failed');
-  assert.equal(st().status, 'failed');
   assert.equal(onDisk().name, 'Landed, but reported as failed');
+  assert.equal(st().status, 'saved', 'the read after the write found the story in the file: that is what counts');
   disk.lateError = null;
   await rename('The next change');
   assert.equal(st().status, 'saved');
@@ -844,19 +849,20 @@ test('a text written by a newer version of the tool is recognised as that, and k
   scenario.releaseDamaged();
 });
 
-test('a text of which only part can be read: the rest is loaded, the whole text is kept, and saving waits', async () => {
+test('a stored text with an item this version cannot read: everything is loaded or carried along, nothing is dropped, and saving does not wait', async () => {
   const doc = story();
-  doc.objects.push({ ...station('x', 'Broken'), motion: { kind: 'teleport' } });
+  const broken = { ...station('x', 'Broken'), motion: { kind: 'teleport' } };
+  doc.objects.push(broken);
   const raw = JSON.stringify(doc);
   const stored = await computer(raw);
   assert.equal(stored.status, 'loaded');
-  assert.equal(stored.skipped.length, 1);
-  assert.match(stored.skipped[0], /Broken/);
-  assert.equal(store.get().objects.length, 1, 'what could be read is on screen');
-  assert.equal(scenario.readDamaged(), raw);
-  assert.equal(scenario.saveNow(), false, 'the next save would drop the unread object for good: it waits');
-  assert.equal(storage.getItem(KEY), raw);
-  scenario.releaseDamaged();
+  assert.equal(stored.skipped, undefined);
+  assert.equal(store.get().objects.length, 1, 'what can be shown is on screen');
+  assert.equal(scenario.saveNow(), true, 'saving goes on: the next save drops nothing');
+  assert.deepEqual(JSON.parse(storage.getItem(KEY)).objects.at(-1), broken, 'the item is in the saved text exactly as it was');
+  const res = scenario.validateScenario(JSON.parse(raw));
+  assert.equal(res.notShown.length, 1);
+  assert.match(res.notShown[0], /“Broken” moves in a way this version of the tool does not know/, 'said in plain words');
 });
 
 test('with the storage full the damaged text cannot be set aside: the caller is told so, and it is still not overwritten', async () => {

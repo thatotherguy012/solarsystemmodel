@@ -48,6 +48,7 @@ export function makeIndexedDB() {
             tx.objectStore = () => ({
               get: (k) => req(() => structuredClone(st.rows.get(k))),
               getAll: () => req(() => [...st.rows.values()].map((v) => structuredClone(v))),
+              getAllKeys: () => req(() => [...st.rows.keys()]),
               put: (v, k) => req(() => { st.rows.set(st.keyPath ? v[st.keyPath] : k, structuredClone(v)); }),
               delete: (k) => req(() => { st.rows.delete(k); }),
             });
@@ -92,6 +93,11 @@ export function makePretendDisk() {
     hang: false,
     /** an error name a write reports AFTER the text has reached the disk, or null */
     lateError: null,
+    /**
+     * Called at each step of reading and writing: hook(op, path, text) with op 'read' | 'open' | 'write' | 'close'.
+     * It may throw (that step fails), or return a promise (that step waits for it: a slow or stuck drive).
+     */
+    hook: null,
     /** the pretend disk's clock: file dates are real-looking and always move forward */
     clock: Date.now() - 86_400_000,
     writes: 0,
@@ -99,7 +105,7 @@ export function makePretendDisk() {
     change(path, text) { disk.files.set(path, { text, modified: (disk.clock += 1000) }); },
     text: (path) => disk.files.get(path)?.text ?? null,
     /** a fresh computer */
-    reset() { disk.files.clear(); disk.dirs.clear(); disk.dirs.add('/docs'); disk.grants.clear(); disk.answer = 'granted'; disk.asked = 0; disk.nextSave = disk.nextOpen = disk.nextFolder = null; disk.failWrite = null; disk.hang = false; disk.lateError = null; disk.writes = 0; },
+    reset() { disk.files.clear(); disk.dirs.clear(); disk.dirs.add('/docs'); disk.grants.clear(); disk.answer = 'granted'; disk.asked = 0; disk.nextSave = disk.nextOpen = disk.nextFolder = null; disk.failWrite = null; disk.hang = false; disk.lateError = null; disk.hook = null; disk.writes = 0; },
     /** the page is closed and opened again: what was granted is gone, as in Microsoft Edge */
     newVisit() { disk.grants.clear(); },
   };
@@ -108,6 +114,7 @@ export function makePretendDisk() {
   const parent = (path) => path.slice(0, path.lastIndexOf('/'));
   const granted = (h) => disk.grants.has(h.path) || disk.grants.has(parent(h.path)) || disk.grants.has(parent(parent(h.path)));
   const stat = (h) => { const f = disk.files.get(h.path); if (!f) throw domError('NotFoundError'); return { modified: f.modified, size: f.text.length }; };
+  const step = async (op, h, text) => { const r = disk.hook?.(op, h.path, text); if (r && typeof r.then === 'function') await r; };
   const access = {
     supported: () => true,
     folders: () => true,
@@ -125,7 +132,33 @@ export function makePretendDisk() {
     async ask(h) { disk.asked++; if (disk.answer === 'granted') disk.grants.add(h.path); return disk.answer; },
     name: (h) => h?.name ?? '',
     // (reading a file that was just picked in the Open dialog is allowed without a question, as in the browser)
-    async read(h) { const f = disk.files.get(h.path); if (!f) throw domError('NotFoundError'); return { text: f.text, ...stat(h) }; },
+    async read(h) { await step('read', h); const f = disk.files.get(h.path); if (!f) throw domError('NotFoundError'); return { text: f.text, ...stat(h) }; },
+    /**
+     * As the browser does it (measured in Microsoft Edge 159): the text goes into a temporary file, and the real file is
+     * untouched until close(); abort() leaves it as it was; a close() that is under way cannot be stopped by abort().
+     */
+    async openWrite(h) {
+      if (!granted(h)) throw domError('NotAllowedError', 'The request is not allowed by the user agent or the platform in the current context.');
+      await step('open', h);
+      if (disk.failWrite) throw domError(disk.failWrite, 'An operation that depends on state cached in an interface object was made but the state had changed since it was read from disk.');
+      let buf = '', closing = false, over = false;
+      return {
+        async write(text) { if (over) throw domError('TypeError', 'The stream is closed.'); await step('write', h, text); buf = text; },
+        async close() {
+          if (over) throw domError('TypeError', 'The stream is closed.');
+          const text = buf;
+          closing = true;
+          if (disk.hang) await new Promise(() => {});
+          await step('close', h, text);
+          over = true;
+          if (!disk.dirs.has(parent(h.path))) throw domError('NotFoundError');
+          disk.files.set(h.path, { text, modified: (disk.clock += 1000) });
+          disk.writes++;
+          if (disk.lateError) throw domError(disk.lateError, 'The write was reported as failed.');
+        },
+        async abort() { if (!closing) over = true; },
+      };
+    },
     async stat(h) { if (!granted(h)) throw domError('NotAllowedError'); return stat(h); },
     async write(h, text) {
       if (!granted(h)) throw domError('NotAllowedError', 'The request is not allowed by the user agent or the platform in the current context.');

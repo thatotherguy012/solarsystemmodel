@@ -264,9 +264,9 @@ test('close on Earth the sharpest maps load once and the view goes idle (no map 
   expect(idle, 'frames drawn in three idle seconds').toBeLessThanOrEqual(6);
 });
 
-// ------------------------------------------------------------------ the story file
+// ------------------------------------------------------------------ the scenario file
 
-test('the story file in the delivered edition: save to a file, close, open again, keep saving; nothing lies over the view', async ({ page, appUrl }) => {
+test('the scenario file in the delivered edition: save to a file, close, open again, keep saving; nothing lies over the view', async ({ page, appUrl }) => {
   // The disk is a pretend one (a test cannot operate the Save dialog or the browser's own question: see
   // tests/e2e/fake-disk.js). What this shows is that the delivered file has the whole of it, and that at this window
   // size and scaling, in the Scenic look it opens with, the label and the line sit where they should.
@@ -311,6 +311,10 @@ test('the story file in the delivered edition: save to a file, close, open again
   disk.nextSave = FILE;
   await page.locator('#scenario-menu-btn').click();
   await page.locator('#scenario-menu [data-act="file-save"]').click();
+  // (before the browser's Save dialog opens, the tool says to choose a new name there)
+  const before = page.locator('dialog.modal', { hasText: 'Choose where your scenario is to be kept' });
+  await expect(before).toContainText('Do not choose a file that already exists');
+  await before.locator('[data-a=go]').click();
   await expect.poll(label).toMatch(/^Example scenario · saved \d\d:\d\d$/);
   expect(JSON.parse(disk.text(FILE)).version).toBe(1);
   let f = await fits();

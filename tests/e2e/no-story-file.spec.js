@@ -19,7 +19,7 @@ test.beforeAll(async ({}, testInfo) => {
 });
 
 test('a build without the story file: nothing on the page leads to a file, a remembered file is not touched, and the story is saved in the browser as ever', async ({ page }) => {
-  expect(built, 'the build says plainly which kind it is').toMatch(/story file: OFF/);
+  expect(built, 'the build says plainly which kind it is').toMatch(/scenario file: OFF/);
   const problems = [];
   page.on('pageerror', (err) => problems.push(`uncaught: ${err.message}`));
   page.on('console', (msg) => { if (msg.type() === 'error') problems.push(`console.error: ${msg.text()}`); });
@@ -55,7 +55,7 @@ test('a build without the story file: nothing on the page leads to a file, a rem
   await expect(page.locator('#story-line')).toBeHidden();
   await page.locator('#scenario-menu-btn').click();
   const items = await page.locator('#scenario-menu [role=menuitem]').evaluateAll((els) => els.filter((e) => !e.hidden).map((e) => e.textContent.trim()));
-  expect(items.join(' | ')).not.toMatch(/Save to a|story file|Keep saving/i);
+  expect(items.join(' | ')).not.toMatch(/Save to a|scenario file|story file|Keep saving/i);
   expect(items).toContain('Go back to an earlier copy…');
   expect(items.some((t) => /^Download a copy/.test(t))).toBe(true);
   await page.keyboard.press('Escape');
@@ -70,14 +70,14 @@ test('a build without the story file: nothing on the page leads to a file, a rem
   await page.locator('#scenario-menu [data-act="copies"]').click();
   const copies = page.locator('dialog.modal', { hasText: 'Go back to an earlier copy' });
   await expect(copies.locator('.story-copies li').first()).toBeVisible();
-  expect(await copies.innerText()).not.toMatch(/Save to a file|story file/i);
+  expect(await copies.innerText()).not.toMatch(/Save to a file|scenario file|story file/i);
   await copies.locator('[data-a=close]').click();
 
   // ---- "New empty scenario" keeps the present story as a copy, and still touches no file and forgets none
   await page.locator('#scenario-menu-btn').click();
   await page.locator('#scenario-menu [data-act="new"]').click();
   const confirm = page.locator('dialog.modal', { hasText: 'New scenario' });
-  expect(await confirm.innerText()).not.toMatch(/Save to a file|story file|\.solarsystem\.json/i);
+  expect(await confirm.innerText()).not.toMatch(/Save to a file|scenario file|story file|\.solarsystem\.json/i);
   await confirm.locator('[data-a=ok]').click();
   await expect.poll(() => page.evaluate(() => window.__ssm.store.get().objects.length)).toBe(0);
 
@@ -85,7 +85,8 @@ test('a build without the story file: nothing on the page leads to a file, a rem
   await page.locator('#btn-help').click();
   const help = page.locator('dialog.modal', { hasText: 'Help' });
   const helpText = await help.innerText();
-  expect(helpText).not.toMatch(/Save to a file|Open a story file|Keep saving to|your story file|Microsoft Edge and Google Chrome can|Firefox cannot/i);
+  expect(helpText).not.toMatch(/Save to a file|Open a (scenario|story) file|Keep saving to|your (scenario|story) file|Microsoft Edge and Google Chrome can|Firefox cannot/i);
+  expect(helpText).toMatch(/Saving, and where your scenario is kept/);
   expect(helpText).toMatch(/Download a copy/);
   expect(helpText).toMatch(/Go back to an earlier copy/);
   await help.locator('.modal-x').click();

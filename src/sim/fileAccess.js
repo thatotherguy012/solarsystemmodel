@@ -46,9 +46,13 @@ const real = {
     return handle.requestPermission({ mode: 'readwrite' });
   },
   name: (handle) => handle?.name ?? '',
-  /** The file's text and when it was last changed on disk. */
-  async read(handle) {
+  /**
+   * The file's text and when it was last changed on disk. `onMeta` is told the date and size as soon as they are known,
+   * before the text has arrived (the story file's label stops saying "saved" then, if they are not as they were).
+   */
+  async read(handle, { onMeta = null } = {}) {
     const f = await handle.getFile();
+    try { onMeta?.({ modified: f.lastModified, size: f.size }); } catch { /* the reading goes on */ }
     return { text: await f.text(), modified: f.lastModified, size: f.size };
   },
   /** The file's date and size only (cheap: looked at before every write). */
@@ -57,14 +61,26 @@ const real = {
     return { modified: f.lastModified, size: f.size };
   },
   /**
-   * Replace the file's content. The browser writes a temporary file beside it and swaps the two when the write is
-   * complete, so a crash in the middle leaves the old content, not half a file.
+   * Begin replacing the file's content, in steps that can still be taken back. The browser writes into a temporary
+   * file beside the real one and swaps the two only at close(). Measured in Microsoft Edge 159: until close() the real
+   * file holds its old content; abort() leaves it exactly as it was; and a close() that is under way cannot be stopped.
+   * The story file is written through this (src/sim/storyFile.js looks at the real file once more just before close()).
+   * @returns {Promise<{write:(text:string)=>Promise<void>, close:()=>Promise<void>, abort:()=>Promise<void>}>}
    */
+  async openWrite(handle) {
+    const w = await handle.createWritable();
+    return { write: (text) => w.write(text), close: () => w.close(), abort: () => w.abort() };
+  },
+  /** Replace the content of a file in one go (the copies in the folder; never the story file itself). */
   async write(handle, text) {
     const w = await handle.createWritable();
     try { await w.write(text); await w.close(); } catch (err) { try { await w.abort(); } catch { /* already closed */ } throw err; }
     const f = await handle.getFile();
     return { modified: f.lastModified, size: f.size };
+  },
+  /** Are these two handles the same file? (false when the browser cannot tell) */
+  async sameFile(a, b) {
+    try { return !!a && !!b && (a === b || await a.isSameEntry(b)); } catch { return false; }
   },
   /** A file inside a folder (null when it is not there and `create` is false). */
   async fileIn(dir, name, create = false) {
@@ -142,6 +158,14 @@ function run(store, mode, work) {
   }));
 }
 
+/** A database call that does not come back in time counts as failed (a store that hangs must not stop everything). */
+const DB_LIMIT_MS = 8000;
+function soon(promise, fallback) {
+  let timer;
+  const late = new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), DB_LIMIT_MS); timer.unref?.(); });
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer));
+}
+
 /** What is remembered between visits (the file handle, the folder handle, the last synced story). */
 export const remembered = {
   get: (key) => run('kv', 'readonly', (s) => s.get(key)),
@@ -152,12 +176,59 @@ export const remembered = {
 
 /** The dated copies kept inside the browser: records { id, kind, day, at, label, name, objects, events, key, text }. */
 export const copyStore = {
-  all: () => run('copies', 'readonly', (s) => s.getAll()).then((list) => list ?? []),
+  all: () => soon(run('copies', 'readonly', (s) => s.getAll()), undefined).then((list) => list ?? []),
+  /** The ids of all copies (cheap: no texts). Undefined when the store cannot be read. */
+  ids: () => soon(run('copies', 'readonly', (s) => s.getAllKeys()), undefined),
   /** One record, read back from the store (undefined: it is not there). */
-  one: (id) => run('copies', 'readonly', (s) => s.get(id)),
+  one: (id) => soon(run('copies', 'readonly', (s) => s.get(id)), undefined),
   /** Resolves to true when stored, undefined when it could not be. */
-  put: (rec) => run('copies', 'readwrite', (s) => s.put(rec)),
-  del: (id) => run('copies', 'readwrite', (s) => s.delete(id)),
+  put: (rec) => soon(run('copies', 'readwrite', (s) => s.put(rec)), undefined),
+  del: (id) => soon(run('copies', 'readwrite', (s) => s.delete(id)), undefined),
+  /**
+   * Store a copy in place of the one with the same id, but only if that one still carries the running number `seq`
+   * (null: only if there is none). In one step: what another tab has put there meanwhile is never written over unseen.
+   * @returns {Promise<true|false|undefined>} false: it was not as expected, nothing stored; undefined: the store failed
+   */
+  putIfSeq: (rec, seq) => soon(db().then((d) => new Promise((resolve) => {
+    if (!d) { resolve(undefined); return; }
+    let done = false;
+    try {
+      const tx = d.transaction('copies', 'readwrite');
+      const st = tx.objectStore('copies');
+      const rq = st.get(rec.id);
+      rq.onsuccess = () => { if ((rq.result?.seq ?? null) === (seq ?? null)) { st.put(rec); done = true; } };
+      tx.oncomplete = () => resolve(done);
+      tx.onerror = () => resolve(undefined);
+      tx.onabort = () => resolve(undefined);
+    } catch { resolve(undefined); }
+  })), undefined),
+  /**
+   * Delete a copy only if it still carries this running number: in one step, so that a copy another tab has renewed in
+   * the meantime (it then has a new number) is never deleted on the strength of an old list.
+   */
+  dropIfSeq: (id, seq) => soon(run('copies', 'readwrite', (s) => {
+    const rq = s.get(id);
+    rq.onsuccess = () => { if (rq.result && (rq.result.seq ?? null) === (seq ?? null)) s.delete(id); };
+    return null;
+  }), undefined),
   /** Is there a database at all? (false: copies cannot be kept in this browser) */
-  available: () => db().then((d) => !!d),
+  available: () => soon(db().then((d) => !!d), false),
+  /**
+   * The next running number for a copy: one more than the last one given out in this browser, by any tab, and more
+   * than `floor`. Copies are ordered and limited by this number, never by the clock.
+   * @returns {Promise<number|null>} null when the database cannot be used
+   */
+  nextNumber: (floor = 0) => soon(db().then((d) => new Promise((resolve) => {
+    if (!d) { resolve(null); return; }
+    let n = null;
+    try {
+      const tx = d.transaction('kv', 'readwrite');
+      const st = tx.objectStore('kv');
+      const rq = st.get('copySeq');
+      rq.onsuccess = () => { n = Math.max(Number(rq.result) || 0, floor) + 1; st.put(n, 'copySeq'); };
+      tx.oncomplete = () => resolve(n);
+      tx.onerror = () => resolve(null);
+      tx.onabort = () => resolve(null);
+    } catch { resolve(null); }
+  })), null),
 };

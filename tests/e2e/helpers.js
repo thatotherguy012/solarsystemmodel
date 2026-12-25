@@ -64,15 +64,52 @@ export async function renameScenario(page, name) {
 }
 
 /**
- * Reload the page and wait for the app. Chrome commits localStorage to disk a moment after a write, and a page
- * opened from file:// may be reloaded into a new renderer process that reads the stale copy (seen once in five
- * runs), so give the write time to land first. A person cannot reload that fast.
+ * Reload the page as a person's browser would (with its storage as it was) and wait for the app.
+ *
+ * A page opened from disk in a BRAND-NEW browser profile, on a busy computer, is now and then handed an empty (or
+ * older) localStorage after a reload. That is the test's world, not the tool: it was measured in Chrome at 27 of 232
+ * reloads in new profiles and 0 of 30 in a profile that had been used before, and a page with none of the tool's code
+ * in it loses an entry the same way (docs/BUILD-LOG.md, "The scenario file, rebuilt"). So that it cannot make a test
+ * fail, and cannot HIDE a fault of the tool either, the two are told apart by a mark the tool never touches:
+ *   - before the reload a mark is written into localStorage, and the mark and all that the storage holds are noted in
+ *     window.name, which a reload keeps;
+ *   - when the page loads again, before any of the tool's code has run: if the mark is NOT in the storage, the
+ *     browser lost the storage, and what it held is put back;
+ *   - if the mark is there, the storage is the browser's own, and whatever the tool then finds in it (an older
+ *     scenario, say) is the tool's doing and fails the test as before.
+ * Each loss is counted (lostStorage) and written to the test's output.
  */
 export async function reloadApp(page, settleMs = 1500) {
+  if (!steadied.has(page)) {
+    steadied.add(page);
+    await page.addInitScript(() => {
+      let note = null;
+      try { note = JSON.parse(window.name); } catch { /* no reload of ours */ }
+      if (!note || typeof note.testMark !== 'string') return;
+      window.name = '';
+      if (localStorage.getItem('__test.mark') === note.testMark) return;
+      window.__storageWasLost = note.held ? 'put back' : 'too large to put back';
+      if (!note.held) return;
+      localStorage.clear();
+      for (const [k, v] of Object.entries(note.held)) localStorage.setItem(k, v);
+    });
+  }
   await page.waitForTimeout(settleMs);
+  await page.evaluate((m) => {
+    localStorage.setItem('__test.mark', m);
+    const held = Object.fromEntries(Object.keys(localStorage).map((k) => [k, localStorage.getItem(k)]));
+    // (a storage filled to the brim on purpose is not carried along: such a test is as it was before)
+    const small = Object.values(held).reduce((n, v) => n + v.length, 0) < 1_500_000;
+    window.name = JSON.stringify({ testMark: m, held: small ? held : null });
+  }, `mark-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   await page.reload();
   await page.waitForFunction(() => window.__ssm && window.__ssm.app.view && window.__ssm.app.view.items.length > 0);
+  const lost = await page.evaluate(() => window.__storageWasLost ?? null);
+  if (lost) { lostStorage.count++; console.log(`[the test's world] the browser handed the reloaded page a storage without the test's mark (${lost})`); }
 }
+const steadied = new WeakSet();
+/** How often the test browser lost its storage over a reload in this run (never a reason to fail: see reloadApp). */
+export const lostStorage = { count: 0 };
 
 /** Mean colour [r, g, b] of a small square of the page around (x, y), in CSS pixels of the viewport. */
 export async function pixelAt(page, x, y, half = 2) {

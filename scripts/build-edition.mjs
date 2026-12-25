@@ -90,6 +90,6 @@ if (edition === 'light') {
   writeFileSync(join(outDir, 'SIZE.txt'), `files ${count}\ntotal bytes ${total}\nlargest ${biggest.name} ${biggest.bytes}\nhtml ${htmlBytes}\n`);
 }
 // Which kind of build this is, said plainly and last, so that one can never be taken for the other.
-console.log(storyFile ? 'story file: ON (Save to a file… and Open a story file… are in this build)'
-  : 'story file: OFF. This build cannot reach a file of the user\'s: no "Save to a file…", no "Open a story file…", no label for it. The story is kept in the browser only.');
+console.log(storyFile ? 'scenario file: ON (Save to a file… and Open a scenario file… are in this build)'
+  : 'scenario file: OFF. This build cannot reach a file of the user\'s: no "Save to a file…", no "Open a scenario file…", no label for it. The scenario is kept in the browser only.');
 if (problems.length) { console.error(`SIZE LIMIT EXCEEDED: ${problems.join('; ')}`); process.exit(1); }

@@ -127,7 +127,7 @@ function savedText() {
   assert.equal(saveNow(), true, 'the story was saved');
   const doc = JSON.parse(localStorage.getItem(STORAGE_KEY));
   doc.savedAt = null;
-  doc.story = { ...doc.story, rev: null };
+  doc.story = { ...doc.story, rev: null, past: null }; // (past: the story's own record of the versions it has been, which grows with every save)
   return JSON.stringify(doc);
 }
 

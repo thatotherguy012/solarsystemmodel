@@ -39,7 +39,7 @@ test('the same story written with its fields in another order compares equal', (
 
 test('the fingerprint is short, the same for the same story, and different for a different one', () => {
   const f = fingerprint(contentKey(doc()));
-  assert.match(f, /^[0-9a-f]{28}-[0-9a-z]+$/);
+  assert.match(f, /^2\.[0-9a-f]{28}-[0-9a-z]+$/);
   assert.equal(fingerprint(contentKey(doc({ savedAt: 'later' }))), f);
   const moved = doc(); moved.objects[0].motion.aKm = 7001;
   assert.notEqual(fingerprint(contentKey(moved)), f);
@@ -89,23 +89,43 @@ test('the file is written without a question only when it holds exactly a versio
 test('"the file has not changed since this browser wrote it" is NOT enough: an older browser copy asks (the first version\'s mistake)', () => {
   // The browser's storage was full: its copy stayed at 20 while the file went on to 29. The file is what "this browser
   // last wrote", yet the story in the browser did not grow out of it.
-  const judged = judgeVersions({ file: S('x', 29, 'D29'), mine: S('x', 20, 'D20'), bases: [S('x', 19, 'D19'), S('x', 20, 'D20')] });
+  // (the browser's copy has not changed since it last saw the file, at 20: so the file is the default)
+  // (the file's version names the browser's among those it grew out of: only that makes the file the default)
+  const judged = judgeVersions({ file: { ...S('x', 29, 'D29'), past: ['19:D19', '20:D20', '28:D28'] }, mine: S('x', 20, 'D20'), bases: [S('x', 19, 'D19'), S('x', 20, 'D20')], base: S('x', 20, 'D20') });
   assert.deepEqual([judged.action, judged.relation, judged.preferred], ['ask', 'file-later', 'file']);
+  // without that, a higher counter proves nothing: another computer may have counted up from an earlier point
+  const blind = judgeVersions({ file: S('x', 29, 'D29'), mine: S('x', 20, 'D20'), bases: [S('x', 20, 'D20')], base: S('x', 20, 'D20') });
+  assert.deepEqual([blind.action, blind.relation, blind.preferred], ['ask', 'file-differs', null]);
 });
 
 test('a question never offers the older one as the default; where the order cannot be told there is no default', () => {
   const ask = (file, mine, o = {}) => { const j = judgeVersions({ file, mine, bases: [], ...o }); return [j.action, j.relation, j.preferred, j.browserMayReplace]; };
-  // same story, the file further on
-  assert.deepEqual(ask(S('x', 15, 'F'), S('x', 10, 'M')), ['ask', 'file-later', 'file', true]);
-  // same story, the browser further on (but the file is not what it grew out of)
-  assert.deepEqual(ask(S('x', 10, 'F'), S('x', 15, 'M')), ['ask', 'browser-later', 'browser', true]);
-  // same story, same counter, different content: both changed from one point
-  assert.deepEqual(ask(S('x', 10, 'F'), S('x', 10, 'M')), ['ask', 'both-changed', null, true]);
+  // R3-8: A DEFAULT EXISTS ONLY WHEN ONE SIDE IS EXACTLY THE COMMON BASE. Counters decide nothing after a split.
+  // the file's version names the story on screen in its own past: it contains it, and the file is the default
+  assert.deepEqual(ask({ ...S('x', 15, 'F'), past: ['9:B', '10:M'] }, S('x', 10, 'M'), { base: S('x', 10, 'M') }), ['ask', 'file-later', 'file', true]);
+  // the same counter and text in the past under another counter is another version (added, and taken out again)
+  assert.deepEqual(ask({ ...S('x', 15, 'F'), past: ['8:M'] }, S('x', 10, 'M'), { base: S('x', 10, 'M') }), ['ask', 'file-differs', null, true]);
+  // a file that is further on by its counter alone: no default
+  assert.deepEqual(ask(S('x', 15, 'F'), S('x', 10, 'M'), { base: S('x', 10, 'M') }), ['ask', 'file-differs', null, true]);
+  // the file is further on, but this browser has changed too: no default (three saves on the laptop, five small ones here)
+  assert.deepEqual(ask(S('x', 13, 'F'), S('x', 15, 'M'), { base: S('x', 10, 'B') }), ['ask', 'both-changed', null, true]);
+  assert.deepEqual(ask(S('x', 20, 'F'), S('x', 15, 'M'), { base: S('x', 10, 'B') }), ['ask', 'both-changed', null, true]);
+  // same counter, different content: both changed from one point
+  assert.deepEqual(ask(S('x', 10, 'F'), S('x', 10, 'M'), { base: S('x', 9, 'B') }), ['ask', 'both-changed', null, true]);
+  // this browser has not changed, and the file is NOT further on (an older version was put back): no default
+  assert.deepEqual(ask(S('x', 7, 'F'), S('x', 10, 'M'), { base: S('x', 10, 'M') }), ['ask', 'file-differs', null, true]);
+  // nothing on record about the file: no default, whatever the counters say
+  assert.deepEqual(ask(S('x', 15, 'F'), S('x', 10, 'M')), ['ask', 'unknown-order', null, true]);
+  assert.deepEqual(ask(S('x', 10, 'F'), S('x', 15, 'M')), ['ask', 'unknown-order', null, true]);
+  // the browser's version is never the default: where it simply continues the file there is no question at all
+  for (const o of [{}, { base: S('x', 10, 'M') }, { base: S('x', 3, 'B') }]) for (const [f, m] of [[15, 10], [10, 15], [10, 10]]) assert.notEqual(ask(S('x', f, 'F'), S('x', m, 'M'), o)[2], 'browser');
   // another story: no default, and the one on screen is not offered for writing into this file
   assert.deepEqual(ask(S('x', 10, 'F'), S('y', 99, 'M')), ['ask', 'other-story', null, false]);
   // the browser's copy has no tag (an older build saved it), the file has one: both offered, no default
   assert.deepEqual(ask(S('x', 10, 'F'), S(null, 0, 'M')), ['ask', 'no-tag', null, true]);
   assert.deepEqual(ask(S(null, 0, 'F'), S(null, 3, 'M')), ['ask', 'no-tag', null, true]);
+  // a story that merely has the example's objects is not offered for the file, but nothing is highlighted: it may hold something of his
+  assert.deepEqual(ask(S('x', 10, 'F'), S('e', 1, 'M'), { standIn: true, standInSure: false }), ['ask', 'stand-in', null, false]);
   // the tool's own stand-in example: the file is the default, and the example can never go into the file
   assert.deepEqual(ask(S('x', 10, 'F'), S('e', 1, 'M'), { standIn: true }), ['ask', 'stand-in', 'file', false]);
   assert.deepEqual(ask(S('x', 10, 'F'), S('e', 1, 'M'), { standIn: true, bases: [S('x', 10, 'F')] }), ['ask', 'stand-in', 'file', false], 'not even if a base seems to match');
@@ -128,25 +148,27 @@ test('two stamps are the same version only if tag, counter and fingerprint all a
 
 const day = (d, stamp, extra = {}) => ({ id: `day:${d}`, kind: 'day', day: d, at: `${d}T18:00:00.000Z`, keptAt: `${d}T18:00:00.000Z`, stamp, ...extra });
 
-test('a day gets a copy only if the story changed, and a dated copy is replaced only by a later version of the same story', () => {
-  const v = (stamp, d, copies) => dayCopyVerdict({ stamp, day: d, copies }).action;
+test('a day gets a copy only if the story changed, and a dated copy is replaced only by a version KNOWN to contain it', () => {
+  const been = (...keys) => (s) => keys.includes(`${s.rev}:${s.d}`);
+  const v = (stamp, d, copies, hasBeen) => dayCopyVerdict({ stamp, day: d, copies, hasBeen }).action;
   // no copies yet: the first one is made
   assert.deepEqual(dayCopyVerdict({ stamp: S('x', 1, 'A'), day: '2026-12-22', copies: [] }), { action: 'write', id: 'day:2026-12-22' });
   // a new day, the same story: no copy (a day without changes is not a day "that had changes")
   assert.equal(v(S('x', 1, 'A'), '2026-12-23', [day('2026-12-22', S('x', 1, 'A'))]), 'nothing');
   // a new day, a changed story: a copy for the new day; the earlier day's copy is not touched
   assert.equal(v(S('x', 2, 'B'), '2026-12-23', [day('2026-12-22', S('x', 1, 'A'))]), 'write');
-  // the same day, changed again: the day's own copy is replaced by the later version
-  assert.equal(v(S('x', 3, 'C'), '2026-12-23', [day('2026-12-22', S('x', 1, 'A')), day('2026-12-23', S('x', 2, 'B'))]), 'write');
-  // the day's copy holds a LATER version of this story (the browser's copy fell behind): it stays
-  assert.equal(v(S('x', 2, 'B'), '2026-12-23', [day('2026-12-23', S('x', 9, 'I'))]), 'older');
+  // the same day, changed again ON THIS PAGE: the day's own copy is replaced by the later version
+  assert.equal(v(S('x', 3, 'C'), '2026-12-23', [day('2026-12-23', S('x', 2, 'B'))], been('1:A', '2:B')), 'write');
+  // the same tag and a higher counter, but this page never saw the story be that version: it is set aside first
+  // (an older copy of the tool, a full storage or another tab can each leave such a pair)
+  assert.equal(v(S('x', 3, 'C'), '2026-12-23', [day('2026-12-23', S('x', 2, 'B'))], been('1:A')), 'other');
+  // the same text under an earlier counter is not that version (an event added and taken out again)
+  assert.equal(v(S('x', 5, 'C'), '2026-12-23', [day('2026-12-23', S('x', 4, 'A'))], been('1:A', '2:B')), 'other');
+  // the day's copy names this very version in its own past: it is the later one, and stays
+  assert.equal(v(S('x', 2, 'B'), '2026-12-23', [day('2026-12-23', { ...S('x', 9, 'I'), past: ['1:A', '2:B', '8:H'] })]), 'older');
   // the day's copy holds another story: it must be set aside first, not overwritten
   assert.equal(v(S('y', 1, 'Y'), '2026-12-23', [day('2026-12-23', S('x', 9, 'I'))]), 'other');
   assert.equal(v(S('x', 2, 'B'), '2026-12-23', [day('2026-12-23', S(null, 0, 'A'))]), 'other', 'a copy without a tag is not known to be this story');
-  // stories without tags (an older build's) still count their versions
-  assert.equal(v(S(null, 4, 'D'), '2026-12-23', [day('2026-12-23', S(null, 3, 'C'))]), 'write');
-  // nothing to copy
-  assert.equal(v(S('x', 1, ''), '2026-12-23', []), 'nothing');
 });
 
 test('M4 a copy dated in the future does not stop today\'s copy', () => {
@@ -155,7 +177,7 @@ test('M4 a copy dated in the future does not stop today\'s copy', () => {
 
 test('copies kept: the 14 most recent days that had changes, however far apart', () => {
   const copies = [];
-  for (let i = 0; i < 20; i++) copies.push(day(dayOf(new Date(2026, 0, 5 + 7 * i, 12)), S('x', i, `k${i}`)));
+  for (let i = 0; i < 20; i++) copies.push({ ...day(dayOf(new Date(2026, 0, 5 + 7 * i, 12)), S('x', i, `k${i}`)), seq: i + 1 });
   const plan = planCopies(copies);
   assert.equal(KEEP_DAYS, 14);
   assert.equal(plan.keep.length, 14);
@@ -163,12 +185,12 @@ test('copies kept: the 14 most recent days that had changes, however far apart',
   assert.deepEqual(planCopies(copies.slice(6)).drop, []);
 });
 
-test('B4/M5 the copies made before a story was replaced go by WHEN THEY WERE KEPT: the one just kept is never the first to go', () => {
+test('B4/M5/R3-12 the copies made before a story was replaced go by the ORDER THEY WERE KEPT IN (a running number), never by a date', () => {
   const copies = [];
   // twenty kept over the last weeks, each of a story saved recently
-  for (let i = 0; i < KEEP_BEFORE; i++) copies.push({ id: `before:${i}`, kind: 'before', day: '2026-12-10', at: '2026-12-10T10:00:00.000Z', keptAt: `2026-12-${String(1 + i).padStart(2, '0')}T10:00:00.000Z` });
-  // one more, kept just now, of a file last saved years ago
-  copies.push({ id: 'before:just-now', kind: 'before', day: '2020-01-01', at: '2020-01-01T00:00:00.000Z', keptAt: '2026-12-23T09:00:00.000Z' });
+  for (let i = 0; i < KEEP_BEFORE; i++) copies.push({ id: `before:${i}`, kind: 'before', seq: i + 1, day: '2026-12-10', at: '2026-12-10T10:00:00.000Z', keptAt: `2026-12-${String(1 + i).padStart(2, '0')}T10:00:00.000Z` });
+  // one more, kept just now, of a file last saved years ago, on a computer whose clock says 2019
+  copies.push({ id: 'before:just-now', kind: 'before', seq: KEEP_BEFORE + 1, day: '2020-01-01', at: '2020-01-01T00:00:00.000Z', keptAt: '2019-02-03T09:00:00.000Z' });
   const plan = planCopies(copies);
   assert.equal(KEEP_BEFORE, 20);
   assert.ok(plan.keep.includes('before:just-now'));
@@ -177,9 +199,9 @@ test('B4/M5 the copies made before a story was replaced go by WHEN THEY WERE KEP
 
 test('dated copies, "before" copies and damaged texts are counted apart', () => {
   const copies = [];
-  for (let i = 0; i < 14; i++) copies.push(day(dayOf(new Date(2026, 11, 1 + i, 12)), S('x', i, `k${i}`)));
-  for (let i = 0; i < KEEP_BEFORE + 2; i++) copies.push({ id: `before:${i}`, kind: 'before', keptAt: `2026-12-10T10:${String(i).padStart(2, '0')}:00.000Z` });
-  for (let i = 0; i < 5; i++) copies.push({ id: `damaged:${i}`, kind: 'damaged', keptAt: `2026-12-11T10:0${i}:00.000Z` });
+  for (let i = 0; i < 14; i++) copies.push({ ...day(dayOf(new Date(2026, 11, 1 + i, 12)), S('x', i, `k${i}`)), seq: 100 + i });
+  for (let i = 0; i < KEEP_BEFORE + 2; i++) copies.push({ id: `before:${i}`, kind: 'before', seq: 200 + i });
+  for (let i = 0; i < 5; i++) copies.push({ id: `damaged:${i}`, kind: 'damaged', seq: 300 + i });
   const plan = planCopies(copies);
   assert.equal(plan.keep.filter((id) => id.startsWith('day:')).length, 14, 'no daily copy is dropped to make room for the others');
   assert.deepEqual(plan.drop.filter((id) => id.startsWith('before:')), ['before:0', 'before:1']);

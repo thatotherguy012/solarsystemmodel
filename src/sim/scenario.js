@@ -7,7 +7,7 @@ import { nowJd, parseDateToJd } from '../astro/time.js';
 import {
   EPHEMERIS_VERSION, UPGRADE_RULES, backupBeforeScenic, backupBeforeStops, keptStories, stopsChecked, markStopsChecked, migrateScenario, setMigrationReport, rememberUpgrade, lastUpgrade,
 } from './migrate.js';
-import { contentKey, fingerprint, newStoryId, storyOf } from './storyRules.js';
+import { contentKey, fingerprint, newStoryId, storyOf, versionKey } from './storyRules.js';
 
 export const STORAGE_KEY = 'ssm.scenario.v1';
 export const SCENARIO_VERSION = 1;
@@ -20,9 +20,59 @@ export const SCENARIO_VERSION = 1;
  * The counter goes up by one each time the story itself is saved changed. A story last saved by an older copy of the
  * tool has no tag (id null) until it is first written to a file.
  */
-let identity = { id: null, rev: 0, d: null };
+let identity = { id: null, rev: 0, d: null, example: null };
 /** The version of the story file that the story on screen grew out of: { id, rev, d }, or null when none is known. */
 let fileBase = null;
+/**
+ * Versions of this story whose writing to the story file was BEGUN since the file was last known to hold `fileBase`.
+ * A write can reach the disk after the page that started it has gone: the next visit then finds one of these in the
+ * file, and knows it for one of its own. Kept with the browser's copy, like `fileBase`. At most eight.
+ */
+let fileTried = [];
+/** Counts every time the story on screen is replaced as a whole (a new one, the example, an import, a file, a copy). */
+let epoch = 0;
+/**
+ * The texts (fingerprints) the story on screen has been, on this page, since it was last replaced as a whole, oldest
+ * first. Each later one grew out of each earlier one: this page saw it happen. Nothing else is known to "contain"
+ * another version (not a tag, not a counter).
+ */
+let lineage = [];
+/** The story as the browser's storage is known to hold it: the fingerprint of what this page last read or stored there. */
+let storedD = null;
+/** ... and its tag and counter. */
+let storedAs = { id: null, rev: 0, d: null };
+/** The version this page last read from, or stored in, the browser's storage: { id, rev, d } (d null: none). */
+export const storedIdentity = () => ({ ...storedAs });
+/** How many earlier versions a story text names as its own past. */
+const PAST_KEPT = 40;
+/** The fingerprints a document names as the versions it grew out of (`story.past`), cleaned. */
+const pastOf = (doc) => (Array.isArray(doc?.story?.past) ? doc.story.past.filter((x) => typeof x === 'string' && x).slice(-PAST_KEPT) : []);
+/** Has the story on screen been replaced as a whole since `e` (a value of storyEpoch())? */
+export const storyEpoch = () => epoch;
+/** Has the story on screen been this text, on this page, since it was last replaced as a whole? */
+export const hasBeen = (stamp) => !!stamp && stamp.d != null && lineage.includes(versionKey(stamp));
+const noteLineage = (rev, d) => { const k = versionKey({ rev, d }); if (d != null && lineage.at(-1) !== k) lineage = [...lineage.slice(-300), k]; };
+/**
+ * What this version of the tool carries along untouched: fields it does not know (of the document and of its view),
+ * and items of "objects" and "events" it cannot read. They go back into the text exactly as they came, so a story can
+ * pass through this version without losing what a later one put in it.
+ */
+let carried = { extra: {}, viewExtra: {}, aside: [] };
+const DOC_FIELDS = new Set(['version', 'ephemeris', 'upgrade', 'name', 'savedAt', 'story', 'objects', 'kept', 'events', 'factions', 'view', 'fileBase', 'fileTried']);
+const VIEW_FIELDS = new Set(['jd', 'focus', 'selection', 'toggles', 'markerPx', 'cameraDistance', 'hiddenIds', 'sidebarCollapsed', 'inspectorCollapsed', 'sheets', 'timelineSpan']);
+const unknownOf = (o, known) => Object.fromEntries(Object.entries(o && typeof o === 'object' && !Array.isArray(o) ? o : {}).filter(([k]) => !known.has(k)));
+/** Put the items that could not be read back where they stood (as near as the list now allows). */
+function withAside(list, where) {
+  const out = [...list];
+  for (const a of carried.aside.filter((x) => x.in === where).sort((x, y) => x.at - y.at)) out.splice(Math.min(a.at, out.length), 0, a.raw);
+  return out;
+}
+/**
+ * The mark of the tool's own example: true when it has just been made, then its fingerprint as it was first saved.
+ * While the story on screen still has that fingerprint it is the example and nobody's work; once it differs the mark
+ * is dropped. The mark is saved with the story, so it is still known on the next visit.
+ */
+const markOf = (doc) => (doc?.story?.example === true || (typeof doc?.story?.example === 'string' && doc.story.example) ? doc.story.example : null);
 /** The exact text this page last read from, or wrote to, the browser's storage (null: there was none). */
 let seenText = null;
 /** True once another tab has been found to have saved the browser's copy after this page read or wrote it. */
@@ -40,12 +90,75 @@ export function fingerprintOf(doc) {
 /** The tag and counter of the story on screen, with the fingerprint of the story as it is on screen right now. */
 export function currentStamp() { return { id: identity.id, rev: identity.rev, d: fingerprintOf(serializeScenario()) }; }
 /** The story on screen as this page last saved or loaded it: { id, rev, d }. */
-export const storyIdentity = () => ({ ...identity });
+export const storyIdentity = () => ({ id: identity.id, rev: identity.rev, d: identity.d });
+/**
+ * Is the story on screen the tool's own example, unchanged (and so not the user's work)? Yes while it carries the
+ * example's mark and still has the fingerprint it was made with; and also for a story with no tag at all whose objects
+ * and events are exactly the example's (an older copy of the tool saved the example: it records no marks).
+ */
+export function isExample({ strict = false } = {}) {
+  const doc = serializeScenario();
+  if (identity.example === true) return true;
+  if (identity.example) return fingerprintOf(doc) === identity.example;
+  // (strict: only what is KNOWN to be the untouched example. Whether a story needs keeping is decided strictly; whether
+  // it may be offered for writing into a story file, loosely.)
+  return !strict && identity.id == null && looksLikeExample(doc);
+}
+function looksLikeExample(doc) {
+  try {
+    const ex = exampleScenario();
+    const shape = (d) => JSON.stringify([d.name, d.objects.map((o) => [o.id, o.name, o.type, o.motion?.kind]), (d.events ?? []).map((e) => [e.id, e.title])]);
+    return shape(doc) === shape(ex);
+  } catch { return false; }
+}
 /**
  * Say which version the story on screen is (after a file's story, or an earlier copy, has been put on screen).
  * With `d` the fingerprint the next save compares with: the counter goes up at that save only if the story differs.
  */
-export function setStoryIdentity({ id = null, rev = 0, d = null } = {}) { identity = { id, rev, d }; }
+export function setStoryIdentity({ id = null, rev = 0, d = null, example = identity.example } = {}) { identity = { id, rev, d, example }; noteLineage(rev, d); }
+/**
+ * The story on screen becomes a story of its own, with a new tag: it is about to go into a file of its own ("Save to a
+ * file…"), or it came from an import. Two files never share a tag. No version of any file is on record for it.
+ * @returns {string} the new tag
+ */
+export function startNewLineage() {
+  identity = { id: newStoryId(), rev: identity.rev, d: identity.d, example: identity.example };
+  fileBase = null; fileTried = [];
+  return identity.id;
+}
+/** The versions whose writing to the story file was begun since `fileBase` (see fileTried). */
+export const getFileTried = () => fileTried.map((t) => ({ ...t }));
+/**
+ * A write of this version to the story file is about to begin: note it with the browser's copy at once, quietly, under
+ * the same condition as setFileBase (only beside a stored story that is this version or a later one of this page's).
+ */
+export function noteFileTried(stamp) {
+  if (!stamp?.d) return;
+  fileTried = [...fileTried.filter((t) => !(t.d === stamp.d && t.rev === stamp.rev && (t.id ?? null) === (stamp.id ?? null))), { id: stamp.id ?? null, rev: stamp.rev ?? 0, d: stamp.d }].slice(-8);
+  quietly(() => grewOutOfHere(stamp), (doc) => { doc.fileTried = fileTried; });
+}
+/**
+ * Is the story in the browser's storage, as this page knows it, version `d` or one that grew out of it ON THIS PAGE?
+ * (Tag and counter do not say so: after a full storage the stored story is an old one with a plausible counter, and
+ * marking it as grown out of the file's newer version is what once let it overwrite that file.)
+ */
+function grewOutOfHere(stamp) {
+  if (!stamp || stamp.d == null || storedAs.d == null) return false;
+  const at = lineage.indexOf(versionKey(stamp)), stored = lineage.lastIndexOf(versionKey(storedAs));
+  return at >= 0 && stored >= at;
+}
+/** Change the stored text without a new version of the story, if it is still the text this page last read or wrote. */
+function quietly(may, change) {
+  if (saveHeld || damagedHeld || behind || seenText == null || !may()) return;
+  try {
+    if (storedText() !== seenText) return; // another tab has saved: its copy is not this page's to mark
+    const doc = JSON.parse(seenText);
+    change(doc);
+    const text = JSON.stringify(doc);
+    localStorage.setItem(STORAGE_KEY, text);
+    seenText = text;
+  } catch { /* it goes in with the next save */ }
+}
 export const getFileBase = () => (fileBase ? { ...fileBase } : null);
 /**
  * Record which version of the story file the story on screen grew out of (after the file was written or read).
@@ -56,19 +169,11 @@ export const getFileBase = () => (fileBase ? { ...fileBase } : null);
  */
 export function setFileBase(stamp) {
   fileBase = stamp ? { id: stamp.id ?? null, rev: stamp.rev ?? 0, d: stamp.d } : null;
-  if (saveHeld || damagedHeld || behind || seenText == null) return;
-  try {
-    if (storedText() !== seenText) return; // another tab has saved: its copy is not this page's to mark
-    const doc = JSON.parse(seenText);
-    const there = storyOf(doc);
-    if (fileBase) {
-      if ((there.id ?? null) !== (fileBase.id ?? null) || there.rev < fileBase.rev) return; // the stored story is not that version or a later one
-      doc.fileBase = fileBase;
-    } else delete doc.fileBase;
-    const text = JSON.stringify(doc);
-    localStorage.setItem(STORAGE_KEY, text);
-    seenText = text;
-  } catch { /* it goes in with the next save */ }
+  fileTried = []; // (the file is KNOWN to hold this version now, and no write is under way: nothing begun earlier can still land)
+  quietly(() => !fileBase || grewOutOfHere(fileBase), (doc) => {
+    if (fileBase) doc.fileBase = fileBase; else delete doc.fileBase;
+    delete doc.fileTried;
+  });
 }
 /** Has another tab saved the browser's copy since this page read or wrote it? (This page then saves nothing.) */
 export const behindOtherTab = () => behind;
@@ -76,9 +181,29 @@ export const behindOtherTab = () => behind;
 export function storedText() { try { return localStorage.getItem(STORAGE_KEY) || null; } catch { return null; } } // (an empty text is nothing)
 /** Told (by the browser's storage event) that another tab has just saved. */
 export function noteOtherTabSaved() {
-  if (behind) return;
+  if (behind) { tell({ behind: true }); return; } // (the other tab has saved again: what is said about it may have changed)
   const now = storedText();
-  if (now != null && now !== seenText) { behind = true; tell({ behind: true }); }
+  if (now != null && now !== seenText && !onlyTheViewDiffers(now)) { behind = true; tell({ behind: true }); }
+}
+/**
+ * Another tab has saved, but the story in its text is word for word the story this page last saved or loaded (it only
+ * moved its clock or its camera, or an older copy of the tool saved the same story without its tag). That takes
+ * nothing from anybody: this page notes the text as seen and goes on saving. (Being "behind" for a moved clock was how
+ * a whole evening's work in this tab used to vanish.)
+ */
+function onlyTheViewDiffers(there) {
+  if (identity.d == null) return false;
+  try {
+    const doc = JSON.parse(there);
+    const s = storyOf(doc);
+    if (s.id != null && identity.id != null && s.id !== identity.id) return false;
+    if (fingerprintOf(doc) !== identity.d) return false;
+    identity = { ...identity, rev: Math.max(identity.rev, s.rev) };
+    const b = baseOf(doc.fileBase);
+    if (b && !fileBase) fileBase = b;
+    seenText = there; storedD = identity.d; storedAs = { id: identity.id, rev: identity.rev, d: identity.d };
+    return true;
+  } catch { return false; }
 }
 /**
  * "Keep this tab's version instead": the story on screen takes the place of what the other tab saved. The caller has
@@ -94,9 +219,17 @@ export function takeOverFromOtherTab() {
   return saveNow();
 }
 
+/** The story's tag, counter and (for the tool's own example, unchanged) its mark, as they go into a document. */
+function storyField() {
+  // past: the texts this story has been before, oldest first. Tags and counters cannot prove that one version contains
+  // another (two computers can each count up from the same point); a version that names another one in its past can.
+  return { ...(identity.id ? { id: identity.id } : {}), rev: identity.rev, ...(identity.example ? { example: identity.example } : {}), ...(lineage.length ? { past: lineage.slice(-PAST_KEPT) } : {}) };
+}
+
 /** Serialize the current state into a scenario document. */
 export function serializeScenario(state = store.get()) {
   return {
+    ...carried.extra, // (fields this version does not know: carried along untouched)
     version: SCENARIO_VERSION,
     // which generation of positions the solved times belong to (optional field; see src/sim/migrate.js)
     ephemeris: EPHEMERIS_VERSION,
@@ -105,14 +238,15 @@ export function serializeScenario(state = store.get()) {
     name: state.scenarioName,
     savedAt: new Date().toISOString(),
     // the story's tag and counter (optional fields: older builds ignore them, and drop them when they save)
-    story: identity.id ? { id: identity.id, rev: identity.rev } : { rev: identity.rev },
-    objects: state.objects,
+    story: storyField(),
+    objects: withAside(state.objects, 'objects'),
     // the motions kept for deleted objects, each once, by the names the objects use (optional field: src/sim/dependants.js)
     ...keptTable(state.objects),
-    events: state.events,
+    events: withAside(state.events, 'events'),
     // (optional: a scenario without factions is written as it always was; src/sim/factions.js)
     ...(state.factions?.length ? { factions: state.factions } : {}),
     view: {
+      ...carried.viewExtra,
       // "View from here" borrows the clock, the selection and the followed object. What is saved is what "Leave"
       // would put back, so closing or reloading the page inside the view does not move the story date.
       jd: state.beThere?.prev ? state.beThere.prev.jd : state.jd,
@@ -141,34 +275,51 @@ export function validateScenario(doc) {
   if (errors.length) return { ok: false, errors };
   const factions = readFactions(doc), known = new Set(factions.map((f) => f.id));
   errors.push(...factionProblems(doc));
-  const objects = [];
+  // Nothing is dropped. An item this version cannot read is kept aside exactly as it is (`aside`), carried along and
+  // written back; `notShown` says in plain words what it is. Fields it does not know stay on their object or event.
+  const objects = [], aside = [], notShown = [];
+  const setAside = (where, at, raw, why) => { aside.push({ in: where, at, raw }); notShown.push(why); };
+  // (an id that is missing is made from the item itself, so that the same file is the same story at every reading)
+  const madeId = (kind, i, raw) => `${kind}-${fingerprint(JSON.stringify(raw)).slice(2, 12)}-${i}`;
   doc.objects.forEach((o, i) => {
-    if (!o || typeof o !== 'object') { errors.push(`objects[${i}] is not an object.`); return; }
-    if (!o.motion || !MOTION_KINDS.includes(o.motion.kind)) { errors.push(`objects[${i}] (${o.name ?? 'unnamed'}): unknown motion kind.`); return; }
-    if (o.motion.kind === 'route' && !Array.isArray(o.motion.stops)) { errors.push(`objects[${i}] (${o.name ?? 'unnamed'}): route without stops.`); return; }
+    const called = o && typeof o === 'object' && typeof o.name === 'string' && o.name ? `“${o.name}”` : `object ${i + 1}`;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) { setAside('objects', i, o, `${called} is not an object this tool can read`); return; }
+    if (!o.motion || !MOTION_KINDS.includes(o.motion.kind)) { setAside('objects', i, o, `${called} moves in a way this version of the tool does not know`); return; }
+    if (o.motion.kind === 'route' && !Array.isArray(o.motion.stops)) { setAside('objects', i, o, `${called} is a route without stops`); return; }
     objects.push({
-      id: String(o.id ?? newId()), name: String(o.name ?? 'Unnamed'), type: OBJECT_TYPES.includes(o.type) ? o.type : 'other',
+      ...o, // (fields this version does not know are kept on the object)
+      id: String(o.id ?? madeId('o', i, o)), name: String(o.name ?? 'Unnamed'), type: OBJECT_TYPES.includes(o.type) ? o.type : 'other',
       color: typeof o.color === 'string' ? o.color : '#ff8800', notes: String(o.notes ?? ''),
       tags: Array.isArray(o.tags) ? o.tags.map(String) : [],
       existsFromJd: Number.isFinite(o.existsFromJd) ? o.existsFromJd : null,
       existsUntilJd: Number.isFinite(o.existsUntilJd) ? o.existsUntilJd : null,
       showPath: o.showPath !== false, motion: o.motion,
-      ...(validDrive(o.drive) ? { drive: validDrive(o.drive) } : {}),
+      drive: validDrive(o.drive) ?? undefined,
+      // (what it says of its factions is read by the factions code, which leaves out what cannot be: src/sim/factions.js)
+      faction: undefined, factionWas: undefined,
       ...objectFactions(o, known),
     });
+    for (const k of ['drive', 'faction', 'factionWas']) if (objects.at(-1)[k] === undefined) delete objects.at(-1)[k];
   });
   const events = [];
   (doc.events ?? []).forEach((e, i) => {
-    if (!e || !Number.isFinite(e.jd)) { errors.push(`events[${i}] has no numeric jd.`); return; }
-    events.push({ id: String(e.id ?? newId()), jd: e.jd, title: String(e.title ?? 'Event'), notes: String(e.notes ?? ''), color: typeof e.color === 'string' ? e.color : '#ffcc66', ...eventLinks(e, known) });
+    if (!e || typeof e !== 'object' || !Number.isFinite(e.jd)) { setAside('events', i, e, `event ${i + 1}${e && typeof e.title === 'string' ? ` (“${e.title}”)` : ''} has no date this tool can read`); return; }
+    events.push({ ...e, id: String(e.id ?? madeId('e', i, e)), jd: e.jd, title: String(e.title ?? 'Event'), notes: String(e.notes ?? ''), color: typeof e.color === 'string' ? e.color : '#ffcc66', faction: undefined, place: undefined, ...eventLinks(e, known) });
+    for (const k of ['faction', 'place']) if (events.at(-1)[k] === undefined) delete events.at(-1)[k];
   });
+  const view = doc.view && typeof doc.view === 'object' ? doc.view : null;
   return {
-    ok: true, errors,
+    ok: true, errors, notShown,
     scenario: {
+      // what is carried along untouched, and the settled form of what the fingerprint covers besides (see contentKey)
+      aside, extra: unknownOf(doc, DOC_FIELDS), viewExtra: unknownOf(view, VIEW_FIELDS),
+      hidden: Array.isArray(view?.hiddenIds) ? [...new Set(view.hiddenIds.filter((x) => typeof x === 'string'))] : [],
+      layers: { ...DEFAULT_TOGGLES, ...(view?.toggles && typeof view.toggles === 'object' ? view.toggles : {}) },
       version: SCENARIO_VERSION, ephemeris: Number(doc.ephemeris) >= 1 ? Math.floor(Number(doc.ephemeris)) : 1,
       upgrade: Number(doc.upgrade) >= 1 ? Math.floor(Number(doc.upgrade)) : 1,
       name: String(doc.name ?? 'Imported scenario'), objects: adoptKept(objects, doc.kept), events, factions, view: doc.view ?? null,
-      story: storyOf(doc), fileBase: baseOf(doc.fileBase),
+      story: { ...storyOf(doc), example: markOf(doc), past: pastOf(doc) }, fileBase: baseOf(doc.fileBase),
+      fileTried: Array.isArray(doc.fileTried) ? doc.fileTried.map(baseOf).filter(Boolean).slice(-8) : [],
     },
   };
 }
@@ -218,7 +369,11 @@ export function applyScenario(sc, mode = 'replace') {
   const objects = sc.objects;
   // The story on screen is now this one: its tag and counter are its own. (No fingerprint yet: the next save counts
   // as a change, unless the caller says otherwise with setStoryIdentity.)
-  identity = { ...storyOf(sc), d: null };
+  identity = { ...storyOf(sc), d: null, example: markOf(sc) };
+  // The story's own past comes with it (a new story, the example and an import have none). But a text with an item
+  // that cannot be read may be damaged, and what such a text says about its past is not believed.
+  epoch++; lineage = (sc.aside ?? []).length ? [] : [...pastOf(sc)];
+  carried = { extra: sc.extra ?? {}, viewExtra: sc.viewExtra ?? {}, aside: sc.aside ?? [] };
   // Whether the object list and the inspector are open. In a scenario saved before they became sheets over the
   // picture, "open" was how they always stood, beside the picture: it opens with the list closed, as the tool now
   // starts, and with the inspector there when something is selected.
@@ -247,6 +402,8 @@ export function applyScenario(sc, mode = 'replace') {
     multiSelection: [],
     command: null,
   });
+  // the tool's own example, just made: its mark is the fingerprint it has now, before anybody has touched it
+  if (identity.example === true) identity = { ...identity, example: fingerprintOf(serializeScenario()) };
   // Another story is on screen now. Undo does not reach back into the one before: that one is kept among the earlier
   // copies by whoever replaced it (src/sim/storyFile.js), and with a story file in use a different file is written.
   history.clear();
@@ -285,7 +442,7 @@ export function releaseDamaged() { if (!damagedHeld) return; damagedHeld = false
 export function loadStored() {
   let raw = null;
   try { raw = localStorage.getItem(STORAGE_KEY); } catch { return { status: 'none' }; }
-  seenText = raw || null; behind = false; fileBase = null;
+  seenText = raw || null; behind = false; fileBase = null; fileTried = []; storedD = null; storedAs = { id: null, rev: 0, d: null };
   if (!raw) return { status: 'none' };
   const damaged = (reason, errors = []) => { damagedHeld = true; return { status: 'damaged', raw, reason, errors, kept: keepDamaged(raw) }; };
   let doc;
@@ -297,11 +454,28 @@ export function loadStored() {
   // drop them for good. Keep the whole text first, and hold saving until the user has been told.
   let kept;
   if (res.errors.length) { damagedHeld = true; kept = keepDamaged(raw); }
-  const partly = res.errors.length ? { skipped: res.errors, kept } : {};
+  // (notShown: what is in the text and carried along, but cannot be put on screen by this version: said in plain words)
+  const partly = { ...(res.errors.length ? { skipped: res.errors, kept } : {}), notShown: res.notShown ?? [] };
   // the version this text is, and the version of the story file it grew out of, as they were recorded with it
-  const found = { ...res.scenario.story, d: fingerprint(contentKey(res.scenario)) };
-  const base = res.scenario.fileBase;
-  const adopt = () => { identity = { ...found }; fileBase = base; };
+  // A story read with parts left out is NOT that version of the story: it gets a tag of its own and no version of the
+  // file on record, so it can never pass for a later version of what the story file holds (it once deleted an object
+  // from a healthy file that way).
+  // (Since items that cannot be read are carried along, nothing is left out any more. But a text in the browser's own
+  // storage that holds an item this version cannot read is not trusted as a plain later version of the story file: it
+  // may be damage. It keeps its tag, and no version of the file is on record for it, so the file is asked about.)
+  const whole = res.errors.length === 0;
+  const sound = whole && (res.notShown ?? []).length === 0;
+  const found = whole
+    ? { id: res.scenario.story.id, rev: res.scenario.story.rev, d: fingerprint(contentKey(res.scenario)), example: res.scenario.story.example }
+    : { id: newStoryId(), rev: 0, d: fingerprint(contentKey(res.scenario)), example: null };
+  const base = sound ? res.scenario.fileBase : null;
+  const tried = sound ? res.scenario.fileTried : [];
+  const adopt = () => {
+    identity = { ...found }; fileBase = base; fileTried = tried;
+    // (a text with an item that cannot be read may be damaged: what it says about its own past is not believed)
+    lineage = [...(sound ? res.scenario.story.past : []).filter((x) => x !== versionKey(found)), versionKey(found)];
+    storedD = found.d; storedAs = { id: found.id, rev: found.rev, d: found.d };
+  };
   try {
     let sc = res.scenario;
     // an older copy of the tool has saved it since, and dropped the factions: they are put back
@@ -379,19 +553,24 @@ export function onSave(fn) { saveListeners.add(fn); return () => saveListeners.d
  */
 export function saveNow() {
   if (saveHeld || damagedHeld) return false;
-  if (behind) return false;
+  // (a page that is behind saves nothing; it tells its listeners each time, so that what it holds is kept as a copy)
+  if (behind) { tell({ behind: true }); return false; }
   const there = storedText();
-  if (there != null && there !== seenText) { behind = true; tell({ behind: true }); return false; }
+  if (there != null && there !== seenText && !onlyTheViewDiffers(there)) { behind = true; tell({ behind: true }); return false; }
   const plain = serializeScenario();
   const d = fingerprintOf(plain);
+  // the example's mark: it takes the fingerprint the example was made with, and goes when the story is no longer that
+  if (identity.example === true) identity = { ...identity, example: d };
+  else if (identity.example && identity.example !== d) identity = { ...identity, example: null };
   if (d !== identity.d) identity = { ...identity, rev: identity.rev + 1, d };
-  const doc = { ...plain, story: identity.id ? { id: identity.id, rev: identity.rev } : { rev: identity.rev } };
+  noteLineage(identity.rev, d);
+  const doc = { ...plain, story: storyField() };
   // (which version of the story file this grew out of goes into the same text: the two are never from different moments)
-  const text = JSON.stringify(fileBase ? { ...doc, fileBase } : doc);
+  const text = JSON.stringify({ ...doc, ...(fileBase ? { fileBase } : {}), ...(fileTried.length ? { fileTried } : {}) });
   let ok = true, error = null;
-  try { localStorage.setItem(STORAGE_KEY, text); seenText = text; } catch (err) { ok = false; error = err; }
+  try { localStorage.setItem(STORAGE_KEY, text); seenText = text; storedD = d; storedAs = { id: identity.id, rev: identity.rev, d }; } catch (err) { ok = false; error = err; }
   if (ok) keepRecord(doc);
-  tell({ ok, error, doc, stamp: { ...identity } });
+  tell({ ok, error, doc, stamp: storyIdentity() });
   return ok;
 }
 
@@ -499,7 +678,7 @@ export function exampleScenario(now = nowJd()) {
     { id: 'ev-opposition', jd: t + 400, title: 'Opposition watch', notes: '', color: '#5aa9ff' },
   ];
   return {
-    version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, upgrade: UPGRADE_RULES, name: 'Example scenario', story: { id: newStoryId(), rev: 0 }, objects, events,
+    version: SCENARIO_VERSION, ephemeris: EPHEMERIS_VERSION, upgrade: UPGRADE_RULES, name: 'Example scenario', story: { id: newStoryId(), rev: 0, example: true }, objects, events,
     view: { jd: t, focus: 'sun', selection: null, toggles: { ...DEFAULT_TOGGLES }, markerPx: 4, cameraDistance: 3.5 },
   };
 }
