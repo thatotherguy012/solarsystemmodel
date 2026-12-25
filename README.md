@@ -29,17 +29,19 @@ when it was last saved.
 - **Inside the browser** (always). That copy belongs to this browser and this browser profile on this computer. Open
   the app with another browser and it is not there; a private/incognito window forgets it when closed; clearing the
   browser's data deletes it.
-- **In a story file** (Microsoft Edge and Google Chrome). **The scenario's name at the top → Save to a file…** asks where; from then on
-  every change to the story is also written to that file. Each time you open the app the label reads **Keep saving
+- **In a scenario file** (Microsoft Edge and Google Chrome). **The scenario's name at the top → Save to a file…** asks where
+  (choose a new name there: to carry on with a file you already have, use **Open a scenario file…**); from then on
+  every change to the scenario is also written to that file. Each time you open the app the label reads **Keep saving
   to …**: click it, and when the browser asks “Allow this site to edit …?” choose **Allow** (in Edge the highlighted
   button is the other one). Edge asks this on every visit to a page opened from disk.
-- **The file is never overwritten on a guess.** If it does not hold exactly the version your story grew out of, the
-  app asks which to use and keeps the other as a copy first.
-- **To move to another computer**, wait for "saved", copy the story file across and choose
-  **the scenario's name at the top → Open a story file…** there.
-- **Earlier copies**: the story as you left it on each of the 14 most recent days it changed, and the 20 most recent
-  copies made before a story was replaced, under **the scenario's name at the top → Go back to an earlier copy…**.
-- **Firefox** cannot write to a file of yours: the story is in the browser only. Use **the scenario's name at the top → Download a copy**
+- **The file is never overwritten on a guess.** If it does not hold a version your scenario grew out of, the
+  app asks which to use and keeps the other as a copy first. The label says "saved" only when the app has read the
+  file and found in it exactly what is on screen.
+- **To move to another computer**, wait for "saved", copy the scenario file across and choose
+  **the scenario's name at the top → Open a scenario file…** there.
+- **Earlier copies**: the scenario as you left it on each of the 14 most recent days it changed, and the 20 most recent
+  copies made before a scenario was replaced, under **the scenario's name at the top → Go back to an earlier copy…**.
+- **Firefox** cannot write to a file of yours: the scenario is in the browser only. Use **the scenario's name at the top → Download a copy**
   to keep a file, and **the scenario's name at the top → Import** to load one.
 
 More under [Saving](#saving).
@@ -56,7 +58,7 @@ After changing the code, regenerate the file with `npm run build:standalone`.
 | In this repository | yes | **no**: the maps are large and not ours to redistribute here, so the folder is built on your own computer |
 
 Both run from disk with no server and no internet, and everything except the pictures is identical. In Chrome and
-Edge the two share your saved scenario, the remembered story file and the earlier copies; a browser that keeps a
+Edge the two share your saved scenario, the remembered scenario file and the earlier copies; a browser that keeps a
 separate store for every file opened from disk (Firefox may) will not, and there **the scenario's name at the top → Download a copy** and
 **Import** carry a scenario across. To build the full edition once (needs Node.js, about 5.3 GB of downloads
 and 7 GB of free disk; the downloads are kept in `map-sources/` so a second run is quick):
@@ -140,7 +142,7 @@ and in the app under **Help → Maps & picture credits**.
 ![Command mode: Ardent, decelerating toward Mars, is being sent to Venus instead — the dashed preview path and the tooltip with arrival, trip time, peak speed and delta-v](docs/screenshots/08-command-mode-preview.jpg)
 
 ![The asteroid belt from above (each asteroid drawn at its average distance): the Kirkwood gaps (dashed rings), the Hildas and the two Trojan clouds 60° ahead of and behind Jupiter](docs/screenshots/07-belt-kirkwood-trojans.jpg)
-- **Autosave** in the browser and, if you choose one, in a **story file** of your own; **earlier copies** by day;
+- **Autosave** in the browser and, if you choose one, in a **scenario file** of your own; **earlier copies** by day;
   **export/import** as JSON (merge or replace), and an example scenario. A save that fails says so on screen.
 
 ## Quick start
@@ -449,7 +451,7 @@ factions, and drops them when it saves. So before factions, or ships in fleets, 
 story as it was among the earlier copies and says so. If an older version in the same browser has saved the story since, the
 factions are put back when it is opened here again, and a line says how many. The same when a file that an older version has saved is brought in with
 **Import**: if this browser still has the factions of that story, the import offers to put them back. (It has those of the story last
-saved in it.) Otherwise, and with **Open a story file…**, they are gone from that file: the earlier copies of this version still have them. A story that only has
+saved in it.) Otherwise, and with **Open a scenario file…**, they are gone from that file: the earlier copies of this version still have them. A story that only has
 fleets and no factions loses nothing in an older version.
 
 **Damaged data.** What cannot be read of factions (someone in a faction that is not in the story, a change without a date, two factions with one mark)
@@ -695,9 +697,9 @@ arrows in the top row, to the left of **Add**, do the same; each says in its too
 - **What undo does not bring back.** The list of changes lasts as long as the page is open: closing or reloading the
   page empties it (the story itself is saved, as always). And putting another story in the place of this one is not
   undone by Ctrl+Z: **New empty scenario**, **Load the example scenario**, an **Import** that replaces, **Open a
-  story file…**, **Go back to an earlier copy…**, and loading the newer story from another tab. Each of those keeps
+  scenario file…**, **Go back to an earlier copy…**, and loading the newer story from another tab. Each of those keeps
   the story you had among the earlier copies instead: **the scenario's name at the top → Go back to an earlier copy…** brings it back.
-  (With a story file in use they also change which file is written, which is why they are not steps of undo.)
+  (With a scenario file in use they also change which file is written, which is why they are not steps of undo.)
 
 ### Deleting
 
@@ -741,7 +743,7 @@ the trip's stops and dates go. There are three ways an object comes to be set as
   A course or an edit that would make such a circle is refused, with the reason, in a moment and before anything is
   saved. Things that merely refer to each other are fine: a shuttle that left a ship, and is later met by that ship,
   is no circle; nor is a chase that sets out after the quarry has passed.
-- **A figure saved for it cannot be read.** An orbit of size 0, or a word where a number belongs, in a story file
+- **A figure saved for it cannot be read.** An orbit of size 0, or a word where a number belongs, in a scenario file
   that was changed by hand or damaged. The reason names the figure ("the size of its orbit"). Edit the object and
   enter it again.
 
@@ -749,66 +751,105 @@ An object that depends on one that is set aside is set aside with it, and comes 
 
 ### Saving
 
-Every change is saved within a few seconds, in two places.
+Every change is saved within a few seconds: in the browser always, and in a file of your own if you have chosen one.
 
 **In the browser.** `localStorage`, key `ssm.scenario.v1`. This is as it always was.
 
-**In a story file, once you have chosen one.** **The scenario's name at the top → Save to a file…** asks where to put
-`<name>.solarsystem.json`. After that every change to the story is also written to the file, and the label beside the
-scenario's name shows the file's name and the time of the last save. The file is the same scenario document as an
-export (format version 1, below), so any copy of the app can open or import it. While only the clock or the camera
-moves, the file is rewritten at most once a minute.
+**In a scenario file, once you have chosen one.** **The scenario's name at the top → Save to a file…** first says what
+the browser's Save dialog does, then opens it for `<name>.solarsystem.json`. After that every change to the scenario is
+also written to the file, and the label beside the scenario's name shows the file's name and how it stands. The file is
+the same scenario document as an export (format version 1, below), so any copy of the app can open or import it. While
+only the clock or the camera moves, the file is rewritten at most once a minute.
 
 - **Coming back.** The app remembers the file. The browser decides whether it may be used again without asking:
   Microsoft Edge 159, for a page opened from disk, asks on every visit and only after a click. So each time the app is
   opened the label reads **Keep saving to …**; click it, the browser asks “Allow this site to edit …?”, and the answer
   is **Allow** (Edge highlights “Don't Allow”). Nothing is laid over the view for this. Until then changes go to the
-  browser only; afterwards the file is brought up to date. Where a browser does not ask, saving just carries on.
-- **The order of versions is recorded, never guessed.** A story carries a tag and a counter (`"story": { "id", "rev" }`)
-  in the browser's copy and in the file; the counter goes up each time the story itself is saved changed. The browser's
-  copy also says which version of the file it grew out of (`"fileBase"`, never written to the file). The file is written
-  without a question only when it holds exactly a version the story on screen grew out of. In every other case the app
-  asks, and never offers the older one as the default:
-  the file has the higher counter (changed on another computer, or this browser's copy fell behind because its storage
-  was full or another tab put an old story back): **Use the file** is the default; the same counter on both sides:
-  no default; an older copy of the app saved the browser's copy, so it has no counter: both are offered, no default;
-  another story, or the app's own example after the browser's text was lost: it is **not offered for writing into the
-  file** at all. The file is read again when you answer; if it changed meanwhile, the question is put afresh.
+  browser only; afterwards the file is brought up to date. Where a browser does not ask, saving just carries on. If the
+  remembered file belongs to another scenario than the one on screen, the label reads **Open …** instead.
+- **One road to the file, and it begins with a read.** Nothing in the app remembers "the file is up to date". Every
+  write goes the same way: read the file as it is now; decide from what was read; keep first what would be replaced;
+  write into the browser's temporary file; read the real file once more just before the swap and give up if it has
+  changed; read back afterwards. A read that fails is never taken to mean "nothing there".
+- **"Saved" is what the file was found to hold.** The label says **saved** and a time only while the last completed
+  read of the file found exactly the scenario that is on screen. From the first change until the read-back it says
+  **saving…**. A write whose end the browser never reports is in doubt: the label says **NOT saved**, and nothing more
+  is written to that file until a read has shown what it holds.
+- **When the file is looked at.** A page is not told when a file changes on disk. The app reads the file when you come
+  back to the tab, once a minute while the tab is in view, before every write, and on **Try again**. A change made
+  elsewhere is found at the next of those moments, not sooner.
+- **The order of versions is recorded, never guessed.** A scenario carries a tag, a counter and the list of its last
+  40 versions (`"story": { "id", "rev", "past" }`) in the browser's copy and in the file. The browser's copy also says
+  which version of the file it grew out of (`"fileBase"`, never written to the file). The file is written without a
+  question only when it holds a version the scenario on screen grew out of. In every other case the app asks:
+  **Use the file** is highlighted only when the file's own list of versions names exactly the version this browser has
+  (the file went on from here, and nothing was changed here since); when both have changes, or one of them was saved
+  by an older copy of the app, which keeps no record, **no button is highlighted**; another scenario, or the app's own
+  example after the browser's text was lost, is **not offered for writing into the file** at all. Each question has a
+  number; an answer counts only for the question it was given to, and if the file has changed meanwhile the question
+  is put afresh.
 - **Kept first, and checked.** Whatever is about to be replaced (the file's content when it is not a plain
-  continuation, the story on screen) is stored as a copy and read back. If the copy cannot be made, nothing is
-  replaced: a message offers the text as a download, and **Go ahead** becomes available only after that download.
-- **A different story does not go into the file.** New empty scenario, Load the example and Import with Replace keep
-  the present story as a copy, leave its file exactly as it is, and start the new one in the browser only, until you
-  choose Save to a file… for it. Go back to an earlier copy… stays with the same file; Open a story file… switches
-  to the opened one.
-- **Files that are not plain continuations.** A file with parts the app cannot read is named as such before it is
-  opened, kept as it is among the copies, and not written to until you say so. A file from before the positions were
-  corrected has its original text kept and offered as a download before it is rewritten with the new dates.
-- **Another computer.** Wait for "saved", copy the file across and choose **the scenario's name at the top → Open a story file…** there.
+  continuation, the scenario on screen) is stored as a copy and read back. If the copy cannot be made, nothing is
+  replaced: a message offers that text to be saved as a file, and **Go ahead** becomes available only when it has been
+  written where you said and read back (in Firefox, which cannot tell a page that: "after you have saved the
+  download"). Only the copy of that very text is then skipped.
+- **Choosing a file that already exists.** The browser's Save dialog can empty an existing file before the page is
+  handed it, so the message before the dialog says to choose a new name and points to **Open a scenario file…** for
+  an existing one. If the chosen file still holds something when the app gets it, the app shows what it holds, with no
+  button highlighted, and replaces only that very text, which is kept among the earlier copies first.
+- **A different scenario does not go into the file.** New empty scenario, Load the example and Import with Replace keep
+  the present scenario as a copy, leave its file exactly as it is, and start the new one in the browser only, until you
+  choose Save to a file… for it. Their question brings the file up to date first where that needs no question, and
+  says whether the file holds the scenario you have now. **Go back to an earlier copy…** goes by the copy's own tag:
+  an earlier state of the file's scenario stays with the file; a copy of another scenario leaves the file alone; a
+  copy from before tags were recorded is asked about, both ways, with nothing highlighted. **Open a scenario file…**
+  switches to the opened one.
+- **Nothing in a scenario is dropped.** A field the app does not know stays on its object, event or document. An
+  object or event it cannot read at all (a newer version may have written it) is not shown; the app says so, carries
+  it along as it was found and writes it back in its place. The fingerprint that tells one version from another
+  covers the name, the objects, the events, the hidden list, the layers, the factions, the unknown fields and what is
+  carried along; not the clock or the camera.
+- **Files that need a question.** A file whose faction data is damaged is named as such before it is opened, kept as
+  it is among the copies, and not written to until you say so. A file from before the positions were corrected has
+  its original text kept and offered as a download before it is rewritten with the new dates. A file in a newer
+  format version is left exactly as it is and cannot be replaced from here. For a file that is empty, cannot be read
+  or is no longer where it was, the app asks, and no button that writes is highlighted.
+- **Another computer.** Wait for "saved", copy the file across and choose **the scenario's name at the top → Open a scenario file…** there.
   A change made in the last second before the app is closed is in the browser and reaches the file on the next visit
   to this computer: a browser does not let a page finish writing a file while it is closing.
-- **Earlier copies.** One for each of the 14 most recent days on which the story changed (the story as it was left
-  that day; a dated copy is only ever replaced by a later version of the same story), plus a copy whenever a story is
-  about to be replaced, of which the 20 most recently kept stay. **The scenario's name at the top → Go back to an earlier copy…** lists
-  them by date, opens one (the present story is kept as a copy first) or downloads it. They are kept in the browser
+- **Earlier copies.** One for each of the 14 most recent days on which the scenario changed (the scenario as it was left
+  that day; a dated copy is only ever replaced by a version known to contain it), plus a copy whenever a scenario is
+  about to be replaced, of which the 20 most recently kept stay. They are counted by a running number, not by the
+  computer's clock, so a wrong clock deletes nothing. **The scenario's name at the top → Go back to an earlier copy…** lists
+  them by date, opens one (the present scenario is kept as a copy first) or downloads it. They are kept in the browser
   (IndexedDB, database `ssm-story`). Click the label, then **Keep the earlier copies in its folder too…**, and they are
-  also written as ordinary files in a sub-folder beside the story file, “<name> - earlier copies”. For that the browser
-  must be given the folder the story file is in; it refuses a whole Documents, Desktop or Downloads folder, so keep
-  the story in a folder of its own.
-- **When saving fails.** The label says **NOT saved** and one line under the top row says why (the browser's
-  storage is full; the file is open in another program, read-only, gone, or the write has not finished after 20
-  seconds; the browser was not allowed to write). The line covers no control and can be put aside; the label keeps
-  saying it. "Saved" is shown only when a write has finished.
+  also written as ordinary files in a sub-folder beside the scenario file, “<name> - earlier copies”. For that the browser
+  must be given the folder the scenario file is in; it refuses a whole Documents, Desktop or Downloads folder, so keep
+  the scenario in a folder of its own.
+- **When saving fails.** The label says **NOT saved** or **NOT saving** and one line under the top row says why (the
+  browser's storage is full; the file is open in another program, read-only, gone, or the write has not finished after
+  20 seconds; the browser was not allowed to write). The line covers no control, its reason is never cut short (a long
+  file name is shortened instead), and it can be put aside; the label keeps saying it.
 - **When the saved text cannot be read on opening** (cut short, or written by a newer version of the app) it is not
   replaced by the example. It is set aside as it was found (`ssm.scenario.v1.damaged`, and among the copies),
-  nothing is saved over it, and nothing at all is written to the story file, until the message about it has been
-  closed. The same when only part of it can be read: the part is loaded and named, the whole text is kept.
-- **Two tabs.** A tab that has changed nothing writes nothing. A tab that finds the story saved from another tab
-  after it loaded stops saving, says so, and offers to load the newer story (what it has is kept as a copy first). An
-  older copy of the app in another tab does not follow this and can still overwrite the browser's copy; the story
-  file is then not touched without a question.
+  nothing is saved over it, and nothing at all is written to the scenario file, until the message about it has been
+  closed. The message comes up at once, before the scenario file has been looked for.
+- **Two tabs.** A tab that has changed nothing writes nothing. A tab that finds the scenario saved from another tab
+  after it loaded stops saving and says so. What it holds is kept as a copy at once, and again with every change, so
+  work done there is never on screen only (if the copy store refuses, it says so and offers a download; closing such
+  a tab brings the browser's "Leave?" question). It offers both ways on: **Load what the other tab saved** is
+  highlighted only when that is a later version of what this tab had and nothing was changed here; beside an older
+  copy of the app, or when both have changes, nothing is highlighted. New, Load the example, Import and Open a
+  scenario file… put that choice first in such a tab.
+- **What a page cannot do.** It is not told when a file changes; it cannot lock a file (a change by another program
+  in the thousandths of a second between the last read and the swap goes unnoticed); it cannot stop a write that the
+  browser has begun to close; the "Leave this page?" question is the browser's, and can be switched off there; and
+  the real Save dialog and the browser's real permission question cannot be driven by a test (see the build log).
 - **Firefox** has no way for a page to write to a file of yours. There the label says "In this browser only";
   **the scenario's name at the top → Download a copy** gives a file, and the earlier copies and the messages work as above.
+- **A build without it.** `node scripts/build-edition.mjs … --no-story-file` makes an edition that cannot reach a file
+  of yours at all: no menu items, no label, a remembered file neither read nor forgotten. The scenario is kept in the
+  browser, with its earlier copies, as in every build.
 
 **The scenario's name at the top → Download a copy** (the old Export) downloads `<name>.solarsystem.json`; **the scenario's name at the top → Import**
 previews a file and merges it into, or replaces, the current scenario. The same menu starts a new empty scenario or
@@ -816,7 +857,12 @@ reloads the example. Rename the scenario with **Rename…**, the first item of t
 
 Code: `src/sim/storyRules.js` (the rules, no browser needed), `src/sim/storyFile.js` (the file, the copies),
 `src/sim/fileAccess.js` (the browser's file functions and IndexedDB), `src/ui/storyFileUi.js` and
-`src/styles-story-file.css` (what is shown).
+`src/styles-story-file.css` (what is shown). (The source says "story" where the app says "scenario": the names of
+the files and functions were left as they were.) Tests: `tests/numeric/story-file*.test.mjs` (the rules and the
+engine on a pretend disk), `tests/lib/story-fuzz` with `tests/numeric/story-file-fuzz.test.mjs` (a random tester
+written by another hand: thousands of sequences of edits, visits, two tabs, a second computer and failing disks, with
+a record of its own of what must never be lost; `node tests/lib/story-fuzz/cli.mjs --seeds 20000` runs more),
+`tests/e2e/story-file.spec.js` and `tests/e2e/story-promises.spec.js` (click for click in the built page).
 
 ### Keyboard shortcuts
 
@@ -921,12 +967,18 @@ the fleet was on. `"atWorld": true` on a stop at a fleet (a trip that ends at on
 the world where the fleet stands on that date, as a stay with `joined` always does: the trip is then worked out as if it left that world, or arrived there, itself. A stop
 at a fleet without it, as in every story saved before fleets held ships, is worked out as it always was.
 
-Three optional top-level fields say which version of a story a document is; the format is still version 1, files
+Three optional top-level fields say which version of a scenario a document is; the format is still version 1, files
 without them open as before, and older copies of the app ignore them (and leave them out when they save):
-`"ephemeris": 3` (which correction of positions the solved times belong to), `"story": { "id": "k3f9zq81abx2m7", "rev": 42 }`
-(a tag for the story and a counter that goes up each time the story itself is saved changed; a story file is never
-overwritten unless it holds exactly a version the story on screen grew out of), and, in the browser's own copy only,
-`"fileBase": { "id", "rev", "d" }` (the version of the story file that copy grew out of; `d` is a fingerprint of the story).
+`"ephemeris": 3` (which correction of positions the solved times belong to),
+`"story": { "id": "k3f9zq81abx2m7", "rev": 42, "past": ["41:2.9f3c…", "42:2.1b7e…"] }`
+(a tag for the scenario; a counter that goes up each time the scenario itself is saved changed; `past`, the last 40
+versions it went through, each as counter and fingerprint, by which one version is known to have grown out of another;
+and `"example": true` on the app's own example for as long as it has not been changed; a scenario file is never
+overwritten unless it holds a version the scenario on screen grew out of), and, in the browser's own copy only,
+`"fileBase": { "id", "rev", "d" }` (the version of the scenario file that copy grew out of; `d` is a fingerprint of the scenario)
+and `"fileTried"` (versions whose writing to the file was begun since then and not yet seen to have arrived: a file
+later found to hold one of them is this scenario's own). An item of `"objects"` or `"events"` that this version cannot read, and any field it does not know, is
+written back as it was found.
 
 ## Accuracy & data sources
 
@@ -1026,7 +1078,8 @@ scripts/dev/                screenshot, picture-set and speed-measuring tools us
 tests/numeric/              unit tests (node --test), including the v0.3.0 baseline that guards against regressions
 tests/e2e/                  click-through tests (Playwright): dev server, light edition from disk, full edition
 tests/real/                 the delivered full edition itself, in Edge on the real graphics card (npm run test:real)
-tests/lib/                  shared by the tests: the numeric snapshot, and a pretend browser and disk for the story file
+tests/lib/                  shared by the tests: the numeric snapshot, and a pretend browser and disk for the scenario file,
+                            and the random tester of the scenario file (tests/lib/story-fuzz)
 docs/                       the brief, the build log, map credits, screenshots
 scripts/fetch-data.mjs      downloads SBDB + Horizons data into src/data/*.json
 scripts/fetch-small-orbits.mjs  downloads the orbits of the named small bodies, 1900 to 2300 (Horizons), into
