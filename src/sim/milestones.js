@@ -11,6 +11,7 @@ import { onTrajectoryUpdate } from './trajectory.js';
 import { legData, legSpec, legArrival, nameOf, nameOfStop, positionOf, isWaypoint, isHold, terminalDrift, driftResult, derivedContext, isSetAside, atPlace } from './custom.js';
 import { ballisticSummary, routeFlybys, thrustSummary } from './legPhysics.js';
 import { getBody, getPerturbers } from './ephemeris.js';
+import { computeTrips } from './trips.js';
 
 /** Milestone kinds with display labels (order = typical order along a leg). */
 export const MILESTONE_KINDS = {
@@ -250,6 +251,8 @@ function routeMilestones(o, ctx, out) {
 // ------------------------------------------------------------------ live service (debounced, store-driven)
 
 let current = [];
+/** the trips that go with `current` (src/sim/trips.js), worked out when they are first asked for */
+let trips = null;
 let version = 0;
 let started = false;
 let timer = null;
@@ -259,6 +262,7 @@ function recompute() {
   timer = null;
   const s = store.get();
   current = computeMilestones(s.objects, s.ctx);
+  trips = null;
   version++;
   for (const fn of listeners) {
     try { fn(current); } catch (err) { console.error(err); }
@@ -286,6 +290,13 @@ export function startMilestones() {
 export function getMilestones() {
   if (!started) startMilestones();
   return current;
+}
+
+/** The trips of the current routes, as of the same moment as the milestones (src/sim/trips.js). */
+export function getTrips() {
+  const list = getMilestones(), s = store.get();
+  trips ??= computeTrips(s.objects, s.ctx, list);
+  return trips;
 }
 
 /** Increments whenever the list is recomputed. */
