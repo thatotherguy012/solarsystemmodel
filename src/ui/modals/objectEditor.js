@@ -154,6 +154,7 @@ function toDraft(o, s) {
           ref: kept ? KEPT_REF : lost ? null : st.ref ?? FIXED_REF, kept, lostWas: lost ? st.was ?? null : null,
           x: point ? String(st.x) : '', y: point ? String(st.y) : '', z: point ? String(st.z) : '',
           arriveStr: (st.solved && (m.profile === 'brachistochrone' && m.accelG && !st.leg)) || legThrust ? '' : jdStr(st.arriveJd), departStr: flyby ? '' : jdStr(st.departJd),
+          atWorld: st.atWorld === true, savedRef: st.ref ?? null,
           parkAltStr: st.parkAltKm != null ? String(st.parkAltKm) : '', flyby,
           leg: legChoiceOf(st.leg), legAccel: st.leg?.accelG != null ? String(st.leg.accelG) : '',
         };
@@ -792,6 +793,8 @@ export function openObjectEditor(app, id = null, prefill = null) {
           return {
             // (a stop that has lost its place is passed on as lost, so that the check says so and not "fixed point")
             ref: st.kept || st.ref === FIXED_REF ? null : st.ref ?? LOST_REF, kept: st.kept ?? null, x: st.x, y: st.y, z: st.z, arriveStr: ep === 'thrust' ? '' : st.arriveStr, departStr: st.departStr,
+            // (a stop at a fleet counts as the world where it stands; one saved without that mark keeps being worked out as it was: berthOf in custom.js)
+            atWorld: st.atWorld === true || (!st.kept && st.ref !== st.savedRef),
             parkAltStr: ep === 'ballistic' && !(st.flyby && i > 0 && i < r.stops.length - 1) ? (st.parkAltStr ?? '') : '',
             flyby: !!st.flyby, leg: legDef,
           };

@@ -26,7 +26,7 @@ import { statusOf, tripFacts, whenText } from './status.js';
 import { askDeleteObject } from './deleteObject.js';
 import { viewFromObject, viewFromSurface } from './beThere.js';
 import { hasSolidSurface, hasPlace, placeText, worldName } from './globePicker.js';
-import { groupsNow, staysOf, isFleet, FLEET_SHIPS } from '../sim/fleets.js';
+import { groupsNow, groupsOf, staysOf, isFleet, FLEET_SHIPS } from '../sim/fleets.js';
 import { changeFaction, detach, askAddShips, askJoin, askNewFleet } from './fleetUi.js';
 
 const TABS = [['overview', 'Overview'], ['distances', 'Distances'], ['orbit', 'Orbit']];
@@ -227,7 +227,10 @@ export function initInspector(app) {
       const f = s.factions.find((x) => x.id === fac);
       setHtml(slot, inOne && !fleet ? `<span title="In a fleet a ship has the fleet's faction">${esc(f?.name ?? 'In no faction')}</span> · `
         : `<select data-faction aria-label="Faction" title="Its faction">${[...s.factions.map((x) => `<option value="${esc(x.id)}" ${x.id === fac ? 'selected' : ''}>${esc(x.name)}</option>`), `<option value="" ${f ? '' : 'selected'}>In no faction</option>`].join('')}</select> · `);
-      if (o.factionWas?.length && (!inOne || fleet)) html += row('Before', o.factionWas.map((w) => `${esc(s.factions.find((x) => x.id === w.faction)?.name ?? 'no faction')} <span class="muted">until ${dayOf(w.until)}</span>`).join('<br>'));
+      // (its own changes and those of the fleets it has been in: what it was in, not what is noted on it)
+      const all = groupsOf(s).factionsOf(id), called = (w) => esc(s.factions.find((x) => x.id === w.faction)?.name ?? 'no faction'), before = all.filter((w) => w.until <= s.jd), later = all.filter((w) => w.from > s.jd);
+      if (before.length) html += row('Before', before.slice(-3).map((w) => `${called(w)} <span class="muted">until ${dayOf(w.until)}</span>`).join('<br>'));
+      if (later.length) html += row('Later', later.slice(0, 3).map((w) => `${called(w)} <span class="muted">from ${dayOf(w.from)}</span>`).join('<br>'));
     }
     if (inOne && fleet) html += row('Travels with', `${name(inId)}${since} <button class="lk" data-act="detach" title="${esc(nameOf(inId, s.ctx))} sets the course until then">Detach</button>`);
     else if (inOne) html += row('Fleet', `${name(inId)}${since} <button class="lk" data-act="detach" title="Take it out of the fleet on the clock's date">Detach</button>`);

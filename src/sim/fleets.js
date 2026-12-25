@@ -17,7 +17,7 @@ import { vsub, vlen } from '../astro/vec3.js';
 import { AU_KM } from '../astro/constants.js';
 import {
   createContext, carrierAt, isJoined, isWaypoint, isHold, legSpec, routePhase, routeState, terminalDrift,
-  customPosition, velocityOf, positionOf, stopStateOf, hostWorldId, existsAt, isSetAside, dependentsOf, settleDrift, checkTrips, stopFrameBodyOf, nameOf, driveOf, DEFAULT_ACCEL_G, alongLeg, problemIfSaved,
+  customPosition, velocityOf, positionOf, stopStateOf, hostWorldId, existsAt, isSetAside, dependentsOf, settleDrift, checkTrips, stopFrameBodyOf, nameOf, driveOf, DEFAULT_ACCEL_G, alongLeg, problemIfSaved, berthOf,
 } from './custom.js';
 import { hasBody } from './ephemeris.js';
 import { workOut } from './upgradeRoutes.js';
@@ -52,8 +52,26 @@ export function staysOf(o) {
 }
 /** The stay an object is in at a date, or null. (On the date it leaves it has left.) */
 export const stayAt = (o, jd) => staysOf(o).find((b) => jd >= b.from && jd < b.until) ?? null;
-/** The id of the fleet an object is in, or attached to, at a date; or null. */
+/** The id of the fleet an object is in, or attached to, at a date; or null. (Whether that fleet exists then: see memberAt.) */
 export const fleetAt = (o, jd) => stayAt(o, jd)?.fleet ?? null;
+/**
+ * The stay an object is in at a date, in a fleet that exists then; or null. Being in a fleet never makes a ship stop existing: before
+ * its fleet is formed, and after it has ended, it is a ship on its own.
+ */
+export function memberAt(o, jd, ctx) { const b = stayAt(o, jd), f = b && ctx.byId.get(b.fleet); return f && existsAt(f, jd) ? b : null; }
+
+/**
+ * An object that is with a fleet which does not exist at a date (not formed yet, or ended) is on its own, and is and does what the
+ * fleet's own course says: that course as an object of this one's name. Any other object: itself.
+ */
+export function stoodFor(o, jd, ctx) {
+  for (let k = 0; k < 40; k++) {
+    const b = stayAt(o, jd), f = b && ctx.byId.get(b.fleet);
+    if (!f || existsAt(f, jd)) return o;
+    o = { ...f, name: o.name, type: o.type, existsFromJd: null, existsUntilJd: null };
+  }
+  return o;
+}
 
 /** The object's own faction at a date (not that of a fleet it may be in): `factionWas` holds the earlier ones. */
 export function ownFactionAt(o, jd) {
@@ -92,7 +110,7 @@ export function buildGroups(objects, factions) {
     const fleetOf = new Map(), ships = new Map(), attached = new Map(), factionOf = new Map();
     for (const o of objects) {
       const f = fleetAt(o, jd);
-      if (f == null || f === o.id || !byId.has(f)) continue;
+      if (f == null || f === o.id || !byId.has(f) || !existsAt(byId.get(f), jd)) continue;
       fleetOf.set(o.id, f);
       if (!existsAt(o, jd)) continue;
       const into = isFleet(o) ? attached : ships;
@@ -128,8 +146,26 @@ export function buildGroups(objects, factions) {
       colorOf: (id) => factionById.get(factionOf.get(id))?.color ?? byId.get(id)?.color ?? '#9aa6b8',
     };
   }
+  /** The faction of one object at a date, a ship's in a fleet being the fleet's. */
+  const factionAt = (o, jd, depth = 0) => {
+    const f = isFleet(o) || depth > 8 ? null : byId.get(fleetAt(o, jd));
+    if (f && f !== o && existsAt(f, jd)) return factionAt(f, jd, depth + 1);
+    const own = ownFactionAt(o, jd);
+    return own != null && factionById.has(own) ? own : null;
+  };
   return {
     any, factions, factionById, dates: at, epoch,
+    /** Every faction an object is in, one after the other: [{ faction, from, until }] (from -Infinity, until Infinity), whether by itself or through a fleet. */
+    factionsOf(id) {
+      const o = byId.get(id), out = [];
+      if (!o) return out;
+      for (const [i, t] of [-Infinity, ...at].entries()) {
+        const faction = factionAt(o, i ? t : (at[0] ?? 0) - 1), last = out[out.length - 1];
+        if (!last) out.push({ faction, from: t, until: Infinity });
+        else if (last.faction !== faction) { last.until = t; out.push({ faction, from: t, until: Infinity }); }
+      }
+      return out;
+    },
     /** Who is in what at a date. The same object for every date of the same stretch. */
     at(jd) {
       const k = epoch(jd);
@@ -153,8 +189,14 @@ export const groupsNow = (state) => groupsOf(state).at(state.jd);
 
 /** The place alone of a stop: without its dates, and without what belongs to the trip that led there. */
 function bareStop(s) {
-  const { arriveJd: _a, departJd: _d, leg: _l, flyby: _f, aborted: _x, solved: _s, joined: _j, left: _w, ...place } = clone(s);
-  return place;
+  const { arriveJd: _a, departJd: _d, leg: _l, flyby: _f, aborted: _x, solved: _s, joined, left: _w, ...place } = clone(s);
+  return joined ? { ...place, atWorld: true } : place;
+}
+/** The same stop for one that is not in that fleet itself: at the fleet, and at the world where it stands (berthOf in custom.js). */
+function unjoined(s) {
+  if (!s.joined) return s;
+  const { joined: _j, ...x } = s;
+  return { ...x, atWorld: true };
 }
 /** The place of a motion that is no route, as a stop. */
 const stopOfMotion = (m) => (m.kind === 'colocated' && m.parent && !isJoined(m) && m.lat == null ? { ref: m.parent } : { ref: null, kind: 'hold', motion: clone(m) });
@@ -210,9 +252,28 @@ function historyUntil(o, jd, ctx) {
 /** The world an object is at or round at a date; also at the very moment it sets out from it, or gets there. */
 function worldAt(id, jd, ctx) {
   const c = carrierAt(id, jd, ctx);
-  if (c?.kind !== 'leg') return hostWorldId(id, jd, ctx);
-  const A = c.obj.motion.stops[c.leg], B = c.obj.motion.stops[c.leg + 1];
-  return A.departJd === jd ? stopFrameBodyOf(A, ctx) : !B.aborted && B.arriveJd === jd ? stopFrameBodyOf(B, ctx) : null;
+  return c?.kind === 'leg' ? stopFrameBodyOf(berthOf({ ref: id, joined: true }, jd, ctx) ?? null, ctx, jd) : hostWorldId(id, jd, ctx);
+}
+/** Where a fleet is at rest at a date, as a bare stop (at the very moment it sets out it still is); null while it is under way or drifts. */
+function restingAt(fleetId, jd, ctx) {
+  let s = { ref: fleetId, joined: true };
+  for (let k = 0; k < 40; k++) {
+    const b = berthOf(s, jd, ctx);
+    if (b === undefined) return bareStop(isHold(s) && s.motion && s.was == null ? stopOfMotion(s.motion) : s);
+    if (b === null) return null;
+    s = b;
+  }
+  return null;
+}
+/**
+ * The stop from which a ship of a fleet starts on a course of its own at a date: the place where the fleet is at rest, or the point
+ * where it drifts. [] when the fleet is under way: the ship then starts from the stay itself, at the fleet's speed. Null: nowhere.
+ */
+function startsFrom(fleetId, jd, ctx) {
+  const rest = restingAt(fleetId, jd, ctx);
+  if (rest) return [{ ...rest, arriveJd: jd, departJd: jd, left: true, leg: { ...HOP } }];
+  const c = carrierAt(fleetId, jd, ctx);
+  return !c ? null : c.kind === 'leg' ? [] : [{ ...stopsAfterLeaving(fleetId, jd, ctx)[0], departJd: jd }];
 }
 /** Are two objects at the same place at a date: at the same world, or at one point of the same course? */
 export function areTogether(a, b, jd, ctx) {
@@ -283,16 +344,18 @@ function stopsAfterLeaving(fleetId, jd, ctx) {
   return [{ ...(c.stop ? bareStop(c.stop) : stopOfMotion(c.obj.motion)), arriveJd: jd, departJd: null, left: true, leg: { ...HOP } }];
 }
 
-/** The motion of an object that leaves its fleet at a date, or null when it is in none then. */
-export function leaveMotion(o, jd, ctx) {
+/**
+ * The motion of an object that leaves its fleet at a date, or null when it is in none then. `back`: one that came straight from another
+ * fleet at that very moment is in that one again (false: it leaves both).
+ */
+export function leaveMotion(o, jd, ctx, back = true) {
   const b = stayAt(o, jd);
   if (!b) return null;
   const keep = historyUntil(o, jd, ctx), end = keep[keep.length - 1];
-  if (!isJoined(end)) { // (it joined at this very moment: it is as if it had not)
+  if (!isJoined(end) || (b.from === jd && back)) { // (it joined at this very moment: it is as if it had not, also when it came straight from another fleet)
     end.departJd = null;
     return tidy({ ...routeDefaults(o), stops: keep });
   }
-  // (the fleet the history ends in: when it came straight from another at this very moment, that other one)
   const next = stopsAfterLeaving(end.ref, jd, ctx);
   return next ? { ...routeDefaults(o), stops: [...keep, ...next] } : null;
 }
@@ -306,19 +369,24 @@ export function leaveForCourse(o, jd, ctx) {
   if (!b) return null;
   const keep = historyUntil(o, jd, ctx), end = keep[keep.length - 1];
   if (!isJoined(end)) return keep;
-  const c = carrierAt(end.ref, jd, ctx);
-  if (!c) return null;
-  if (c.kind !== 'leg') keep.push({ ...stopsAfterLeaving(end.ref, jd, ctx)[0], departJd: jd });
-  return keep;
+  const start = startsFrom(end.ref, jd, ctx);
+  return start && [...keep, ...start];
 }
 
-/** What an object was still to do after a date, in few words for a message, or ''. */
+/**
+ * What an object is still to do after a date (null: all it ever does), and would no longer do if it joined a fleet then: in words,
+ * "Earth → Mars → Ceres", and the date it sets out. Null when it has nothing planned.
+ * @returns {{text:string, from:number|null}|null}
+ */
 export function laterPlans(o, jd, ctx) {
   const m = o.motion;
-  if (m?.kind !== 'route') return '';
-  const ph = routePhase(m, jd), from = ph.kind === 'transit' ? ph.leg + 1 : (ph.stop ?? 0) + 1;
-  const names = m.stops.slice(from).map((s) => s.aborted ?? s).filter((s) => !s.left && (s.ref || s.was)).map((s) => (s.ref ? nameOf(s.ref, ctx) : `where ${s.was} was`));
-  return names.join(' → ');
+  if (m?.kind !== 'route' || !m.stops?.length) return null;
+  const ph = jd == null ? { kind: 'before', stop: 0 } : routePhase(m, jd), at = ph.kind === 'transit' ? null : ph.stop ?? 0, from = at == null ? ph.leg + 1 : at + 1;
+  const named = (s) => (s.ref ? nameOf(s.ref, ctx) : s.was ? `where ${s.was} was` : isWaypoint(s) ? null : 'a point in space');
+  const to = m.stops.slice(from).map((s) => s.aborted ?? s).filter((s) => !s.left).map(named).filter(Boolean);
+  if (!to.length) return null;
+  const A = at == null ? null : m.stops[at], world = A && stopFrameBodyOf(A, ctx, A.departJd);
+  return { text: [...(world ? [nameOf(world, ctx)] : []), ...to].join(' → '), from: A?.departJd ?? null };
 }
 
 // ---------------------------------------------------------------------------------------------- factions on objects
@@ -335,13 +403,21 @@ function withFaction(o, was, faction) {
   return { ...rest, ...(faction != null ? { faction } : {}), ...(list.length ? { factionWas: list } : {}) };
 }
 /**
- * The object in another faction.
- * @param {number|null} fromJd from this date on, the days before staying as they were; null: for the whole story
+ * The object in another faction (null: in none).
+ * @param {number|null} fromJd from this date until the next change that is noted, or for good; the days before and that later change
+ *   stay as they are. Null: for the whole story
  */
 export function setFactionOf(o, faction, fromJd = null) {
   if (fromJd == null) return withFaction(o, [], faction);
-  const was = (o.factionWas ?? []).filter((w) => w.until < fromJd);
-  return withFaction(o, [...was, { until: fromJd, faction: ownFactionAt(o, fromJd - 1e-9) }], faction);
+  const was = o.factionWas ?? [], head = was.filter((w) => w.until <= fromJd), rest = was.filter((w) => w.until > fromJd);
+  if (head[head.length - 1]?.until !== fromJd) head.push({ until: fromJd, faction: ownFactionAt(o, fromJd) });
+  // (a change that is noted for a later date stays: this one holds until then)
+  return rest.length ? withFaction(o, [...head, { until: rest[0].until, faction }, ...rest.slice(1)], o.faction ?? null) : withFaction(o, head, faction);
+}
+/** The next change of faction that is noted for an object after a date: { jd, faction }, or null. */
+export function nextFactionChange(o, jd) {
+  const w = (o?.factionWas ?? []).find((x) => x.until > jd);
+  return w ? { jd: w.until, faction: ownFactionAt(o, w.until) } : null;
 }
 /** The object without a faction that is being deleted. */
 export function withoutFaction(o, id) {
@@ -358,8 +434,10 @@ function withFactionsOf(o, X, from, until) {
 /** One that leaves a fleet stays in the fleet's faction from then on; the days before it was in the fleet keep its own. */
 function keepFleetFaction(o, faction, jd, sinceEver) {
   if (isFleet(o) || ownFactionAt(o, jd) === faction) return o;
-  return setFactionOf(o, faction, sinceEver ? null : jd);
+  return setFactionOf(o, faction, sinceEver && !o.factionWas?.length ? null : jd);
 }
+/** Has this stay lasted since ever: from the beginning, in a fleet that has none? */
+const sinceEver = (b, fleet) => b.from === -Infinity && fleet?.existsFromJd == null;
 
 // ---------------------------------------------------------------------------------------------- the changes, on lists
 
@@ -411,15 +489,24 @@ export function problemAfter(candidate, objects) {
 export function leaveFleet(objects, ids, jd, ctx, factionOf) {
   const map = new Map();
   for (const id of ids) {
-    const o = ctx.byId.get(id), b = o && stayAt(o, jd), motion = b && leaveMotion(o, jd, ctx);
-    if (motion) map.set(id, keepFleetFaction({ ...o, motion }, factionOf(id), jd, b.from === -Infinity));
+    const o = ctx.byId.get(id), b = o && stayAt(o, jd);
+    let motion = b && leaveMotion(o, jd, ctx);
+    // (back in the fleet it came from, unless that has been sent to it meanwhile: each would wait for the other)
+    if (motion && b.from === jd && stayAt({ motion }, jd) && problemIfSaved({ ...o, motion }, objects)) motion = leaveMotion(o, jd, ctx, false);
+    // (put in and taken out again at one moment: it has never been in that fleet, and not in its faction either)
+    if (motion) map.set(id, b.from === jd ? { ...o, motion } : keepFleetFaction({ ...o, motion }, factionOf(id), jd, sinceEver(b, ctx.byId.get(b.fleet))));
   }
   return replaced(objects, map);
 }
-/** Give objects that are in a fleet a new motion of their own (a course set from there): they keep the fleet's faction. */
-export function leftByCourse(o, motion, jd, faction) {
+/**
+ * An object that is in a fleet given a new motion of its own (a course set from there): it keeps the fleet's faction.
+ * `factionAt(jd)`: its faction at a date. (One that was put in at this very moment has not been in it, but in what it came from.)
+ */
+export function leftByCourse(o, motion, jd, factionAt, ctx) {
   const b = stayAt(o, jd), now = { ...o, motion };
-  return b && !stayAt(now, jd) ? keepFleetFaction(now, faction, jd, b.from === -Infinity) : now;
+  if (!b || stayAt(now, jd)) return now;
+  const from = b.from === jd ? staysOf(o).find((x) => x.until === jd) : b;
+  return from ? keepFleetFaction(now, factionAt(from === b ? jd : jd - 1e-6), jd, sinceEver(from, ctx.byId.get(from.fleet))) : now;
 }
 
 /**
@@ -432,12 +519,12 @@ function itinerary(X, from, until, keepJoined, ctx) {
   // (with its leg spelt out: the route it goes into may have other defaults)
   const plain = (s, i) => {
     const x = clone(s), end = x.aborted ?? x;
-    if (!keepJoined) delete x.joined;
+    if (!keepJoined && x.joined) { delete x.joined; x.atWorld = true; }
     if (i > 0 && !end.leg) { const { profile, mode, accelG } = legSpec(m, i - 1); end.leg = { profile, mode, ...(accelG != null ? { accelG } : {}) }; }
     return x;
   };
   if (m.kind !== 'route') {
-    const place = isJoined(m) ? { ref: m.parent, ...(keepJoined ? { joined: true } : {}) } : stopOfMotion(m);
+    const place = isJoined(m) ? { ref: m.parent, ...(keepJoined ? { joined: true } : { atWorld: true }) } : stopOfMotion(m);
     return { stops: [{ ...place, arriveJd: from === -Infinity ? null : from, departJd: until === Infinity ? null : until, left: true }], cutAt: null };
   }
   const ph = from === -Infinity ? { kind: 'before', stop: 0 } : routePhase(m, from);
@@ -479,7 +566,7 @@ export function onItsOwn(o, X, ctx, asKept = false) {
   if (motion.kind === 'colocated') {
     const m = X.motion || {};
     motion = clone(m);
-    if (!own) { delete motion.joined; for (const s of motion.stops ?? []) delete s.joined; }
+    if (!own) { delete motion.joined; if (motion.stops) motion.stops = motion.stops.map(unjoined); }
   } else if (!asKept) {
     for (const b of [...stays].reverse()) { // (from the last to the first, so that the numbers of the stops hold)
       const stops = motion.stops.slice(), next = stops[b.stop + 1];
@@ -501,7 +588,7 @@ export function onItsOwn(o, X, ctx, asKept = false) {
         // it left at the very moment X set out, and made that trip to its end: X's stops of that moment come with it
         const along = alongLeg(stops[b.stop], next.aborted ?? next, ctx), from = X.motion.stops?.indexOf(it.last) ?? -1;
         if (along?.obj.id === X.id && from >= 0) {
-          for (let k = from + 1; k <= along.leg; k++) { const s = clone(X.motion.stops[k]); if (!own) delete s.joined; if (k === along.leg) s.departJd = b.until; put.push(s); }
+          for (let k = from + 1; k <= along.leg; k++) { const s = own ? clone(X.motion.stops[k]) : unjoined(clone(X.motion.stops[k])); if (k === along.leg) s.departJd = b.until; put.push(s); }
           const whole = clone(next);
           delete (whole.aborted ?? whole).leg.along;
           put.push(whole);
@@ -538,13 +625,13 @@ const anyDated = (objects) => objects.some((o) => staysOf(o).some((b) => b.from 
  * a place where it no longer is stays where it was. Nothing is touched where the fleet is and does what it did.
  * @param {Object[]} objects the new list
  * @param {import('./custom.js').CustomContext} before the context of the list before
- * @returns {{objects:Object[], moved:string[], missed:{id:string, fleet:string, jd:number}[]}} moved: ships whose later
- *   trips were worked out again; missed: ships that no longer join
+ * @returns {{objects:Object[], moved:string[], missed:{id:string, fleet:string, jd:number}[], ended:{id:string, fleet:string, jd:number}[]}}
+ *   moved: ships whose later trips were worked out again; missed: ships that no longer join; ended: ships that leave a fleet on the day it ends
  */
 export function followFleets(objects, before) {
-  const moved = new Set(), missed = [];
-  if (!anyDated(objects)) return { objects, moved: [], missed };
-  let list = objects;
+  const moved = new Set(), missed = [], ended = [];
+  let list = endStays(objects, before, ended);
+  if (!anyDated(list)) return { objects: list, moved: [], missed, ended };
   // One ship at a time, each on the story as it then is, until there is nothing more to do. (The limit is a last net.)
   for (let k = 0; k < 4 * objects.length + 8; k++) {
     const ctx = createContext(list);
@@ -567,7 +654,64 @@ export function followFleets(objects, before) {
     if (found.missed) missed.push(found.missed); else moved.add(found.obj.id);
     list = list.map((o) => (o.id === found.obj.id ? found.obj : o));
   }
-  return { objects: list, moved: [...moved], missed };
+  return { objects: list, moved: [...moved], missed, ended };
+}
+
+// ---- a fleet that ends
+//
+// A ship is in its fleet no longer than the fleet exists. When a fleet is given an end (or a ship joins one that has one) its ships leave
+// it on that day, as if they had been detached then. When the end is moved further away, or taken off, those that left for that reason
+// alone are in it again.
+
+const isEnd = Number.isFinite;
+/** Bring stays in line with the ends of their fleets, where a fleet or a ship has changed. `ended`: is told who leaves when. */
+function endStays(objects, before, ended) {
+  const fleets = new Map(objects.filter(isFleet).map((f) => [f.id, f]));
+  if (![...fleets.values()].some((f) => isEnd(f.existsUntilJd) || isEnd(before.byId.get(f.id)?.existsUntilJd))) return objects;
+  let list = objects;
+  for (const { id } of objects) {
+    let o = list.find((x) => x.id === id);
+    const start = o, put = (x) => { list = list.map((y) => (y.id === id ? x : y)); o = x; };
+    for (const b of staysOf(o)) {
+      const e0 = before.byId.get(b.fleet)?.existsUntilJd, e1 = fleets.get(b.fleet)?.existsUntilJd;
+      if (isEnd(e0) && b.until === e0 && fleets.has(b.fleet) && (e1 == null || e1 > e0)) { const x = rejoined(o, b, fleets.get(b.fleet), before); if (x) { put(x); break; } }
+    }
+    for (let k = 0; k < 20; k++) {
+      const b = staysOf(o).find((x) => { const f = fleets.get(x.fleet), e = f?.existsUntilJd; return isEnd(e) && x.from < e && x.until > e && (before.byId.get(id) !== o || before.byId.get(f.id) !== f); });
+      if (!b) break;
+      const f = fleets.get(b.fleet), x = endStay(o, b, f.existsUntilJd, createContext(list));
+      if (!x) break;
+      put(keepFleetFaction(x, ownFactionAt(f, f.existsUntilJd), f.existsUntilJd, false));
+      ended.push({ id, fleet: b.fleet, jd: f.existsUntilJd });
+    }
+    // (moved from one end to another: in the message only when it leaves on another day than before)
+    if (o !== start && JSON.stringify(o) === JSON.stringify(before.byId.get(id))) put(before.byId.get(id));
+  }
+  return list;
+}
+/** The object with a stay that ends on this date; what it did after the stay it still does, from where it then is. */
+function endStay(o, b, jd, ctx) {
+  if (b.until === Infinity) { const motion = leaveMotion({ ...o }, jd, ctx); return motion && { ...o, motion }; }
+  const stops = o.motion.stops, next = stops[b.stop + 1], fresh = stopsAfterLeaving(b.fleet, jd, ctx);
+  if (!fresh) return null;
+  const head = [...stops.slice(0, b.stop).map(clone), { ...clone(stops[b.stop]), departJd: jd }], tail = stops.slice(b.stop + (next.left ? 2 : 1)).map(clone), [place] = fresh;
+  const goes = next.left ? next.departJd : b.until, first = tail[0]?.aborted ?? tail[0];
+  if (first?.leg?.along) delete first.leg.along; // (the rest of a trip that its fleet, which has ended, no longer makes: its own now)
+  if (tail.length && isWaypoint(place)) { // (it drifts on until then)
+    const probe = { ...o, motion: { ...o.motion, stops: [...head, place] } }, c = createContext([...ctx.byId.values()].map((x) => (x.id === o.id ? probe : x)));
+    settleDrift(probe, goes, c);
+    if (goes > jd) fresh.push(waypointAt(routeState(probe, goes, c), goes, { leg: { profile: 'drift' } }));
+  } else place.departJd = tail.length ? Math.max(goes, place.arriveJd) : place.departJd ?? null;
+  return workOut({ ...o, motion: { ...o.motion, stops: [...head, ...fresh, ...tail] } }, ctx, b.stop);
+}
+/** The object in its fleet again, if it left it only because the fleet ended, and has done nothing since; or null. */
+function rejoined(o, b, fleet, before) {
+  const fresh = stopsAfterLeaving(b.fleet, b.until, before), stops = o.motion.stops ?? [], tail = stops.slice(b.stop + 1);
+  if (!fresh || tail.length !== fresh.length || JSON.stringify(tail.map(bareStop)) !== JSON.stringify(fresh.map(bareStop)) || (tail[0].departJd != null && !isWaypoint(tail[0]))) return null;
+  const now = { ...o, motion: tidy({ ...o.motion, stops: [...stops.slice(0, b.stop).map(clone), { ...clone(stops[b.stop]), departJd: null }] }) };
+  // (the faction it kept from the fleet on that day)
+  const was = o.factionWas ?? [], w = was[was.length - 1];
+  return w?.until === b.until && (o.faction ?? null) === ownFactionAt(fleet, b.until) ? withFaction(now, was.slice(0, -1), w.faction ?? null) : now;
 }
 
 /** A stay whose fleet is no longer at the place where the ship was to join it: the ship stays where it was. */
@@ -602,8 +746,10 @@ function resume(o, b) {
 /** A stay that ends while the fleet now does something else than it did: what follows is worked out from there again. */
 function releave(o, b, ctx, before) {
   if (b.until === Infinity) return null;
-  if (before.byId.has(b.fleet) && doing(b.fleet, b.until, before) === doing(b.fleet, b.until, ctx) && leavesSoundly(o, b, ctx)) return null;
   const stops = o.motion.stops, next = stops[b.stop + 1];
+  // (the place it stayed at may itself have moved: a ship it was docked at, which has been sent elsewhere since)
+  const there = !(next.left && !isWaypoint(next) && !besides(next, b, ctx));
+  if (there && before.byId.has(b.fleet) && doing(b.fleet, b.until, before) === doing(b.fleet, b.until, ctx) && leavesSoundly(o, b, ctx)) return null;
   const head = stops.slice(0, b.stop + 1).map(clone);
   let tail = stops.slice(b.stop + 1).map(clone);
   const fresh = stopsAfterLeaving(b.fleet, b.until, ctx);
@@ -611,7 +757,19 @@ function releave(o, b, ctx, before) {
   // (it went straight over to another fleet that has been deleted since, whose course is kept: is that still where this one is?)
   const over = !next.left && !isJoined(next) && !next.aborted && next.leg?.profile === HOP.profile && next.arriveJd === b.until;
   if (over && besides(next, b, ctx)) return null;
-  if (next.left || over) {
+  // (it was given a course of its own at that moment, from the place where the fleet was: it starts from where the fleet is now)
+  const sent = next.left && next.arriveJd === b.until && next.departJd === b.until && tail.length > 1;
+  if (sent) {
+    const start = startsFrom(b.fleet, b.until, ctx), rest = tail.slice(1);
+    if (!start) return null;
+    if (isWaypoint(rest[0]) && rest[0].leg?.profile === 'drift' && rest[0].arriveJd === b.until) {
+      // (it cut its engines there and then: it drifts on from where the fleet is now, or stays there if the fleet is at rest)
+      rest.shift();
+      if (start.length && !isWaypoint(start[0])) start[0].departJd = rest.length ? b.until : null;
+      else { settleDrift(ctx.byId.get(b.fleet), b.until, ctx); start.splice(0, 1, waypointAt({ r: customPosition(ctx.byId.get(b.fleet), b.until, ctx), v: velocityOf(b.fleet, b.until, ctx) }, b.until, { leg: { profile: 'drift' } })); }
+    }
+    tail = [...start, ...rest];
+  } else if (next.left || over) {
     // it stayed where the fleet was: it stays where the fleet is now, or finishes the trip the fleet is now on
     const [place] = fresh;
     if (place.left) { place.departJd = isWaypoint(place) ? b.until : tail[0].departJd; if (tail[0].parkAltKm != null) place.parkAltKm = tail[0].parkAltKm; }
@@ -630,7 +788,7 @@ function releave(o, b, ctx, before) {
     const first = tail[0], to = first.aborted ?? first;
     const same = fresh[0].leg?.along && alongLeg({ ...head[b.stop] }, { ...to, leg: { ...to.leg, along: true } }, ctx);
     if (to.leg?.along && !same) delete to.leg.along;
-    if (fresh[0].left) tail.unshift({ ...fresh[0], departJd: b.until });
+    if (!same) { const start = startsFrom(b.fleet, b.until, ctx); if (!start) return null; tail.unshift(...start); }
   }
   const again = workOut({ ...o, motion: { ...o.motion, stops: [...head, ...tail] } }, ctx, b.stop);
   if (JSON.stringify(again.motion) === JSON.stringify(o.motion)) return null;
@@ -639,7 +797,7 @@ function releave(o, b, ctx, before) {
 /** Is a stop at the world where the fleet is when a stay ends, or at the same point? */
 function besides(stop, b, ctx) {
   const id = stop.keptId ?? stop.ref, there = worldAt(b.fleet, b.until, ctx);
-  if (there && (hasBody(id) ? id : id && worldAt(id, b.until, ctx)) === there) return true;
+  if (there && (id && !hasBody(id) ? worldAt(id, b.until, ctx) : stopFrameBodyOf(stop, ctx, b.until)) === there) return true;
   const p = stopStateOf(stop, b.until, ctx)?.r, q = positionOf(b.fleet, b.until, ctx);
   return !!p && !!q && vlen(vsub(p, q)) * AU_KM < TOGETHER_KM;
 }

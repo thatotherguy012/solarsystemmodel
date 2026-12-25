@@ -457,6 +457,8 @@ export function carrierAt(id, jd, ctx, depth = 0) {
   const s = m.stops[ph.stop];
   if (isJoined(s)) return carrierAt(s.ref, jd, ctx, depth + 1);
   if (ph.kind === 'arrived' && terminalDrift(o, ctx, depth)) return { kind: 'drift', obj: o };
+  // (a stay in a fleet that has been deleted since, whose course is kept: it goes on being carried by that)
+  if (s?.atWorld && s.keptId) return carrierAt(s.keptId, jd, ctx, depth + 1);
   return { kind: 'place', obj: o, stop: s };
 }
 
@@ -534,7 +536,7 @@ function keptDraft(raw, routeProfile) {
   const profile = raw.leg?.profile ?? routeProfile;
   const flyby = !!raw.flyby || (raw.arriveJd != null && raw.arriveJd === raw.departJd);
   return {
-    ref: null, kept: { motion: raw.motion, was: raw.was, keptId: raw.keptId ?? null }, x: '', y: '', z: '',
+    ref: null, kept: { motion: raw.motion, was: raw.was, keptId: raw.keptId ?? null }, atWorld: raw.atWorld === true, x: '', y: '', z: '',
     arriveStr: profile === 'thrust' || raw.arriveJd == null ? '' : String(raw.arriveJd),
     departStr: flyby || raw.departJd == null ? '' : String(raw.departJd),
     parkAltStr: raw.parkAltKm != null ? String(raw.parkAltKm) : '', flyby, leg: raw.leg ?? null,
@@ -762,9 +764,34 @@ function motionFrameBody(m, ctx, depth) {
   return depth + 1 > MAX_DEPTH ? null : motionFrameBody(g.motion, ctx, depth + 1);
 }
 
-/** stopFrameBody for a whole stop (hold stops in orbit about / co-located with a body use that body). */
-export function stopFrameBodyOf(stop, ctx) {
+/**
+ * A STOP AT A FLEET THAT STANDS AT A WORLD is a stop at that world. So it is for a ship that was in the fleet (`joined`), and for a trip
+ * to a fleet (`atWorld`, written by the commands): the trip leaves the world, or arrives there, and is worked out as if the fleet
+ * were not between. (Without that the world's own pull at the very place the ship starts from is reckoned in, no exact course is
+ * found, and the ship flies a rough one.) Which world, depends on the date: the fleet moves. A stop at any other object, and
+ * every stop saved before fleets held ships, is without such a mark and is worked out as it always was.
+ * @returns {Object|null|undefined} the stop the fleet is at on that date; null: at none, it is under way; undefined: not such a stop
+ */
+export function berthOf(stop, jd, ctx) {
+  if (!stop || !(stop.joined === true || stop.atWorld === true)) return undefined;
+  const t = jd ?? stop.departJd ?? stop.arriveJd, id = stop.ref ?? stop.keptId ?? stop.motion?.parent ?? stop.motion?.parentKeptId ?? null;
+  if (!id || t == null || hasBody(id)) return undefined;
+  const c = carrierAt(id, t, ctx);
+  if (c?.kind === 'place') return c.stop ?? { ref: null, kind: 'hold', motion: c.obj.motion };
+  if (c?.kind !== 'leg') return null;
+  // (at the very moment it sets out it is still there, and at the very moment it arrives it is there already)
+  const A = c.obj.motion.stops[c.leg], B = c.obj.motion.stops[c.leg + 1];
+  return A.departJd === t ? A : !B.aborted && B.arriveJd === t ? B : null;
+}
+
+/**
+ * stopFrameBody for a whole stop (hold stops in orbit about / co-located with a body use that body). `jd`: the date, for a stop at a
+ * fleet (see berthOf); without it the date the stop is left, or else reached.
+ */
+export function stopFrameBodyOf(stop, ctx, jd = null, depth = 0) {
   if (!stop) return null;
+  const berth = depth < 8 ? berthOf(stop, jd, ctx) : undefined;
+  if (berth !== undefined) return stopFrameBodyOf(berth, ctx, jd ?? stop.departJd ?? stop.arriveJd, depth + 1);
   if (stop.ref) return stopFrameBody(stop.ref, ctx);
   const g = stopStandIn(stop);
   if (g) return motionFrameBody(g.motion, ctx, 0);
@@ -779,14 +806,16 @@ export function stopFrameBodyOf(stop, ctx) {
  * stop's own velocity (zero for a fixed point, the stored velocity for a waypoint).
  */
 export function stopFrameVelocity(stop, t, ctx, depth = 0) {
-  const b = stopFrameBodyOf(stop, ctx);
+  const b = stopFrameBodyOf(stop, ctx, t);
   if (b) return getState(b, t).v;
   return stopVelocity(stop, t, ctx, depth);
 }
 
-/** Perturber whose gravity is switched off near this stop (patched-conic endpoint), or null. */
-export function stopPerturberId(stop, ctx) {
+/** Perturber whose gravity is switched off near this stop (patched-conic endpoint), or null. `jd`: the date the leg leaves it, or arrives. */
+export function stopPerturberId(stop, ctx, jd = null, depth = 0) {
   const look = (id) => objectOf(id, ctx);
+  const berth = depth < 8 ? berthOf(stop, jd, ctx) : undefined;
+  if (berth !== undefined) return stopPerturberId(berth, ctx, jd ?? stop.departJd ?? stop.arriveJd, depth + 1);
   if (stop?.ref) return perturberIdFor(stop.ref, look);
   const g = stopStandIn(stop);
   if (g) return perturberIdFor(g.id, look);
@@ -796,6 +825,9 @@ export function stopPerturberId(stop, ctx) {
   if (m.kind === 'lagrange') return perturberIdFor(m.primary === 'sun' ? m.secondary : m.primary, look);
   return null;
 }
+
+/** The perturbers at the two ends of a leg from A, left at t0, to B, reached at t1. */
+export const legEndpoints = (A, t0, B, t1, ctx) => [...new Set([stopPerturberId(A, ctx, t0), stopPerturberId(B, ctx, t1)].filter(Boolean))];
 
 /** True when stop i of a route is a zero-dwell intermediate stop (arrival == departure) at a body: a flyby. */
 export function isFlybyStop(stops, i) {
@@ -846,6 +878,8 @@ function stopDynamic(stop, ctx) {
 /**
  * Constant-thrust leg setup: kinematic (gravity-free) solution from the departure state `dep` at t0 to stop B, and
  * the parameters of the gravity-refinement job (cache key built from the stop data).
+ * @param {string[] | ((arriveJd:number) => string[])} endpointIds the perturbers at its ends (legEndpoints), or a function that gives
+ *   them for the date of arrival, which is only known here
  * @returns {{a:number, kin:Object, targetFn:Function, params:Object|null}}
  */
 export function thrustSetup(dep, t0, B, spec, endpointIds, ctx) {
@@ -869,6 +903,7 @@ export function thrustSetup(dep, t0, B, spec, endpointIds, ctx) {
   if (B.ref && hasBody(B.ref)) tgtKey = B.ref;
   else if (B.ref || isKeptPlace(B) || (isHold(B) && B.motion)) tgtKey = `obj@${stateKey(targetFn(kin.arriveJd).r, [0, 0, 0])}@${stateKey(targetFn(t0).r, [0, 0, 0])}`;
   else tgtKey = `pt:${stateKey(targetFn(t0).r, targetFn(t0).v)}`;
+  if (typeof endpointIds === 'function') endpointIds = endpointIds(kin.arriveJd);
   const key = [t0.toFixed(7), stateKey(dep.r, dep.v), spec.mode, a.toPrecision(12), tgtKey, endpointIds.join('+')].join('|');
   // (`kin`: the job refines this very solution under gravity. It was found here, where a ship that is asked about
   // while its own trip is in hand answers as if it had not left; looked for again by the job, later and without
@@ -884,8 +919,7 @@ export function thrustSetup(dep, t0, B, spec, endpointIds, ctx) {
 export function solveThrustLegNow(fromStop, toStop, t0, spec, ctx) {
   for (const s of [fromStop, toStop]) if (stopSetAside(s, ctx)) return { ok: false, reason: `${nameOfStop(s, ctx)} is set aside and has no place` };
   const dep = stopStateOf(fromStop, t0, ctx, 0, '');
-  const endpointIds = [...new Set([stopPerturberId(fromStop, ctx), stopPerturberId(toStop, ctx)].filter(Boolean))];
-  const th = thrustSetup(dep, t0, toStop, spec, endpointIds, ctx);
+  const th = thrustSetup(dep, t0, toStop, spec, (t1) => legEndpoints(fromStop, t0, toStop, t1, ctx), ctx);
   if (!th.params) return { ok: false, kin: th.kin, reason: th.kin.reason || 'the solver did not converge' };
   const res = computeTrajectoryNow('thrust', th.params);
   const sol = res?.ok ? res.sol : th.kin;
@@ -1145,7 +1179,7 @@ function workOutLeg(obj, i, ctx, depth, spec) {
     const leg = legData(fleet.obj, fleet.leg, ctx, depth + 1);
     if (!leg.setAside) return { ...leg, i, tEnd, cut: !!Bcut.aborted, cutStop: Bcut.aborted ? Bcut : null, arrFlyby: isFlybyStop(m.stops, i + 1), tStart: t0, alongOf: fleet.obj.id, trajGroup: obj.trajGroup ?? 'route' };
   }
-  const endpointIds = [...new Set([stopPerturberId(A, ctx), stopPerturberId(B, ctx)].filter(Boolean))];
+  const endpointIds = legEndpoints(A, t0, B, t1, ctx);
   const data = {
     i, t0, t1, tEnd, T: t1 - t0, P0: null, V0: null, P1: null, D: NaN, profile: spec.profile, mode: spec.mode, accelG: spec.accelG,
     cut: !!Bcut.aborted, fromId: A.ref ?? null, toId: B.ref ?? null, accel: NaN, vPeak: NaN, dv: NaN, vAvg: NaN, fallback: false,
@@ -1165,7 +1199,8 @@ function workOutLeg(obj, i, ctx, depth, spec) {
   } else if (spec.profile === 'thrust') {
     const dep = stopStateOf(A, t0, ctx, depth, obj.id);
     data.P0 = dep.r; data.V0 = dep.v;
-    const th = thrustSetup(dep, t0, B, spec, endpointIds, ctx);
+    const th = thrustSetup(dep, t0, B, spec, (when) => legEndpoints(A, t0, B, when, ctx), ctx);
+    if (th.params) data.endpointIds = th.params.endpointIds;
     data.thrust = { a: th.a, kin: th.kin, mode: spec.mode };
     data.targetFn = th.targetFn;
     data.accel = th.a;
@@ -1783,6 +1818,7 @@ export function resolveRoute(draft, ctx, parseDateToJd) {
     }
     // (a kept place, "where Gateway Station was", is a stop like any other: its arrival is solved against it again)
     const stop = d.kept ? { ref: null, kind: 'hold', ...(d.kept.motion ? { motion: d.kept.motion } : {}), was: d.kept.was, ...(d.kept.keptId ? { keptId: d.kept.keptId } : {}), arriveJd: null, departJd: null } : { ref: d.ref || null, arriveJd: null, departJd: null };
+    if (d.atWorld && (d.kept || ctx.byId.get(stop.ref)?.type === 'fleet')) stop.atWorld = true; // (see berthOf)
     const legDef = i > 0 ? normalizeLegDef(d.leg) : null;
     if (legDef) stop.leg = legDef;
     const profile = legDef?.profile ?? draft.profile;

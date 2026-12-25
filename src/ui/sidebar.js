@@ -11,7 +11,7 @@ import { TYPE_GLYPHS, existsAt, nameOf, problemOf, onProblems } from '../sim/cus
 import { askDeleteObject } from './deleteObject.js';
 import { whereShort } from './status.js';
 import { groupsNow, isFleet } from '../sim/fleets.js';
-import { filterOf } from '../sim/filter.js';
+import { filterOf, countText } from '../sim/filter.js';
 import { esc } from './format.js';
 
 const EYE_PATH = 'M1.2 8S3.7 3.3 8 3.3 14.8 8 14.8 8 12.3 12.7 8 12.7 1.2 8 1.2 8Z';
@@ -41,7 +41,7 @@ export function initSidebar(app) {
   const saveUi = () => { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } };
 
   const none = document.getElementById('search-none');
-  none.querySelector('button').addEventListener('click', () => store.set({ search: '' }));
+  none.querySelector('button').addEventListener('click', () => { if (none.dataset.filter) store.set({ filter: null }); else store.set({ search: '' }); });
 
   const bodies = allBodies();
   /** row elements by id for highlight / filter */
@@ -113,12 +113,11 @@ export function initSidebar(app) {
       const id = f?.id ?? null, mine = sorted.filter((o) => g.factionOf(o.id) === id);
       if (!mine.length) return '';
       const key = `f:${id ?? ''}`, open = isOpen(key), ids = all.filter((o) => g.factionOf(o.id) === id).map((o) => o.id);
-      const ships = ids.filter((x) => { const o = s.ctx.byId.get(x); return (o.type === 'ship' || o.type === 'probe') && existsAt(o, s.jd); }).length;
       return `
       <div class="row-wrap faction" data-wrap="${esc(key)}">
         <div class="row faction-row" data-fold="${esc(key)}" role="button" tabindex="0" aria-expanded="${open}" title="${open ? 'Fold' : 'Open'} ${esc(f?.name ?? 'what is in no faction')}">
           <span class="twisty">${open ? '▾' : '▸'}</span><span class="dot" style="${f ? `background:${esc(f.color)}` : 'background:none;box-shadow:inset 0 0 0 1.5px var(--muted)'}"></span>
-          <span class="row-name">${esc(f?.name ?? 'In no faction')}</span><span class="row-warn" hidden></span><span class="row-count2">${ships ? `${ships} ship${ships === 1 ? '' : 's'}` : ids.length}</span>
+          <span class="row-name">${esc(f?.name ?? 'In no faction')}</span><span class="row-warn" hidden></span><span class="row-count2">${countText(ids.map((x) => s.ctx.byId.get(x)), s.jd)}</span>
           <button class="eye" data-eyes="${esc(ids.join(' '))}" data-name="${esc(f?.name ?? 'what is in no faction')}" aria-pressed="false">${EYE}</button>
         </div>
         <div class="children" ${open ? '' : 'hidden'}>${mine.map((o) => objectRow(o, g, 1)).join('')}</div>
@@ -218,6 +217,7 @@ export function initSidebar(app) {
         inner = customRows(s);
         const f = filterOf(s);
         count = f ? s.objects.filter((o) => f.object(o.id)).length : s.objects.length;
+        if (f) count = `${count} thing${count === 1 ? '' : 's'}`; // (under a heading that names no kind of thing)
         if (f) title = `Only ${esc(f.label)}`;
         folds = s.objects.length > FEW && /data-fold/.test(inner);
       } else {
@@ -315,7 +315,12 @@ export function initSidebar(app) {
     }
     // an empty list says why, and has the way out beside it
     none.hidden = [...host.querySelectorAll('.group')].some((sec) => !sec.hidden);
-    none.querySelector('span').textContent = `Nothing matches “${store.get().search.trim()}”.`;
+    const f = filterOf(store.get()), out = f ? store.get().objects.filter((o) => !f.object(o.id) && matches(o.id, q)) : [], words = store.get().search.trim();
+    // (what the filter leaves out is not said to be nowhere: it is named, with the way to it)
+    none.hidden = none.hidden && !out.length;
+    none.dataset.filter = out.length ? '1' : '';
+    none.querySelector('span').textContent = out.length ? `${out.length === 1 ? `${out[0].name} is` : `${out.length} things that match “${words}” are`} hidden by the filter (Only ${f.label}).` : `Nothing matches “${words}”.`;
+    none.querySelector('button').textContent = out.length ? `Show ${out.length === 1 ? 'it' : 'them'}` : 'Show everything again';
   }
 
   /** What changes with the date: whether each of the user's objects exists yet, and where it is. */

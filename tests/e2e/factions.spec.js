@@ -65,15 +65,16 @@ test('a faction is made, named, coloured and given members; colours come and go;
   await expect(label(app, 'Ares').locator('.glyph').first()).toHaveAttribute('style', /#f0607e/);
   await app.locator('[data-a="done"]').click();
   await expect(app.locator('.fp-card')).toContainText('1 fleet, 1 ship');
-  await expect(app.locator('.fp-now')).toHaveText('Mars 2');
+  await expect(app.locator('.fp-now')).toHaveText('at Mars 1 ship and 1 fleet');
   // taken out again: its own colour is back
   await app.locator('.fp-name').click();
   await app.locator('[data-out]').nth(1).click();
+  await app.locator('dialog[open]').getByRole('button', { name: /For the whole story/ }).click();
   await expect(label(app, 'Ares').locator('.glyph').first()).toHaveAttribute('style', /#8fb8ff/);
   // delete: the question is true, and nothing moves
   await app.locator('[data-a="delete"]').click();
   const ask = app.locator('dialog[open]');
-  await expect(ask).toContainText('Mars Republic goes; nothing that is in it does. 1 object (1 fleet among them, with their ships) is then in no faction');
+  await expect(ask).toContainText('Mars Republic goes; nothing that is in it does. 1 fleet with its ships is then in no faction');
   await ask.getByRole('button', { name: 'Delete' }).click();
   expect(await state(app, 'factions')).toEqual([]);
   await app.locator('body').click({ position: { x: 700, y: 620 } });
@@ -95,7 +96,7 @@ test('a change from one faction to another asks since when, and prefers neither 
   await set(app, { jd: T0 + 10 });
   await box.selectOption({ label: 'Mars Republic' });
   const ask = app.locator('dialog[open]');
-  await expect(ask).toContainText('Venturer is in Navy. Since when is it in Mars Republic?');
+  await expect(ask).toContainText('Venturer is in Navy on this date. Since when is it in Mars Republic?');
   await expect(ask.locator('.btn.primary')).toHaveCount(0);
   expect(await app.evaluate(() => document.activeElement.matches('.since-choice button'))).toBe(false);
   // thought better of it: nothing has changed, and the box says so
@@ -260,7 +261,7 @@ test('the war: folded in the list, one line per faction where names pile up, a l
   await expect(app.locator('.tl-row.lane').first()).toContainText('First Fleet×20');
   await app.locator('.tl-row.lane .tl-tw[data-fold="fl-second-fleet"]').click();
   await expect(app.locator('.tl-row.ships').first()).toContainText('Harrier');
-  await expect(app.locator('.tl-next')).toContainText('Under way: 5 fleets, 7 ships');
+  await expect(app.locator('.tl-next')).toContainText('Under way: 5 fleets and 7 ships');
 });
 
 test('one filter for the list, the view and the timeline; a plain sign, and one click clears it', async ({ app }) => {

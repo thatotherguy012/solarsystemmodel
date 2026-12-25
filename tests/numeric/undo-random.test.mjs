@@ -155,6 +155,9 @@ function assertSound(when) {
 /** Every ship is where its fleet is for as long as it is in it, and nothing jumps when it joins or leaves. */
 function assertFleets(when) {
   const { objects, ctx } = store.get();
+  // being in a fleet never makes a ship stop existing: where its fleet does not exist, it is on its own
+  const groups = F.groupsOf(store.get());
+  for (const f of objects) if (F.isFleet(f)) for (const t of [f.existsFromJd - 1, f.existsUntilJd + 1]) if (f.existsFromJd != null || f.existsUntilJd != null) if (!C.existsAt(f, t)) for (const o of objects) assert.notEqual(groups.at(t).fleetOf(o.id), f.id, `${when}: ${o.name} is in ${f.name} on ${formatJd(t)}, when that does not exist`);
   const km = (a, b, t) => { const p = C.positionOf(a, t, ctx), q = C.positionOf(b, t, ctx); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) * KM; };
   for (const o of objects) for (const b of F.staysOf(o)) {
     if (!ctx.byId.has(b.fleet) || ctx.problems.size) continue;
@@ -174,7 +177,7 @@ function assertFleets(when) {
     // (its fleet itself may have moved at that very moment, from one place round a world to another: attached there and then)
     const [x, y] = [b.until - 1e-6, b.until + 1e-6].map((t) => C.positionOf(b.fleet, t, ctx)), theirs = Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) * KM;
     // (or it went over to another fleet at the same world at that moment, and that one was deleted since: its place there is the ship's own)
-    const next = o.motion.stops[b.stop + 1], worlds = [b.until - 1e-6, b.until + 1e-6].map((t) => C.hostWorldId(o.id, t, ctx));
+    const next = o.motion.stops[b.stop + 1], worlds = [C.hostWorldId(o.id, b.until - 1e-6, ctx) ?? C.hostWorldId(b.fleet, b.until + 1e-6, ctx), C.hostWorldId(o.id, b.until + 1e-6, ctx)]; // (also at the moment the fleet arrives there)
     const round = next.left && worlds[0] && worlds[0] === worlds[1] ? 1e6 : 0;
     assert.ok(gap < 60 + slack + theirs + round, `${when}: ${o.name} jumps ${gap} km when it leaves its fleet on ${formatJd(b.until)}: ${JSON.stringify(o.motion)}`);
   }
@@ -217,7 +220,12 @@ function watchDelete(id, r, full) {
   }
   const places = (ctx) => others.map((oid) => dates.map((t) => C.positionOf(oid, t, ctx)));
   // (a drift hangs on the least change of speed: with one in it, both sides are worked out exactly, as the page does in the background)
-  const exact = (ctx) => { if (C.terminalDrift(gone, s.ctx)) for (let pass = 0; pass < 3; pass++) for (const o of ctx.byId.values()) if (!C.isSetAside(o.id, ctx)) C.settleDrift(o, T + 3000, ctx); };
+  const exact = (ctx) => { if (F.isFleet(gone) || C.terminalDrift(gone, s.ctx)) {
+    // (those concerned, and whatever their courses hang on)
+    const all = new Set(concerned);
+    for (const x of all) for (const ref of C.referencedIds(ctx.byId.get(x) ?? gone)) if (ref != null && ctx.byId.has(ref)) all.add(ref);
+    for (let pass = 0; pass < 2; pass++) for (const x of all) if (ctx.byId.has(x) && !C.isSetAside(x, ctx)) C.settleDrift(ctx.byId.get(x), T + 3000, ctx);
+  } };
   exact(s.ctx);
   if (full) settle(s.ctx, concerned);
   const was = places(s.ctx);
@@ -272,7 +280,7 @@ function edit(r, n, full = false) {
   };
   const drivers = objs.filter((o) => C.driveOf(o) && !C.isSetAside(o.id, s.ctx));
 
-  switch (r.int(26)) {
+  switch (r.int(28)) {
     case 0: case 1: { // add
       const id = `n-${n}`, type = r.pick(TYPES);
       const motion = newMotion(id);
@@ -398,6 +406,15 @@ function edit(r, n, full = false) {
       formFleet(f, all.map((o) => o.id));
       return 'form a fleet';
     }
+    case 26: case 27: { // a fleet is formed on a date, ends on one, or neither any more
+      const fleets = objs.filter(F.isFleet);
+      if (!fleets.length) return null;
+      const f = r.pick(fleets), from = r.chance(0.4) ? s.jd - r.int(60) : null, until = r.chance(0.6) ? s.jd + 1 + r.int(150) : null, next = { ...f, existsFromJd: from, existsUntilJd: until };
+      if (F.problemAfter(next, objs)) return null;
+      upsertObject(next);
+      for (const o of store.get().objects) for (const b of F.staysOf(o)) if (b.fleet === f.id && until != null && b.from < until) assert.ok(b.until <= until, `${o.name} is in ${f.name} after it has ended`);
+      return 'a fleet\'s dates';
+    }
     case 21: { // a faction: made, renamed, recoloured, its notes typed
       const list = s.factions, k = list.length ? r.int(4) : 0, f = list.length ? r.pick(list) : null;
       if (k === 0) upsertFaction({ id: `fa-${n}`, name: `Faction ${n}`, color: r.pick(COLORS), notes: '' });
@@ -481,6 +498,8 @@ for (let seed = FROM; seed <= SEEDS; seed++) {
       tries++;
       // look somewhere else between edits: another date, another selection, another followed object (never a step)
       if (r.chance(0.5)) store.set({ jd: T + r.int(400) - 20 });
+      // (often on the very date on which something sets out, arrives, joins or leaves: "Next event" puts the clock there)
+      if (r.chance(0.3)) { const at = store.get().objects.flatMap((o) => (o.motion?.stops ?? []).flatMap((x) => [x.arriveJd, x.departJd])).filter((t) => t > T - 50 && t < T + 500); if (at.length) store.set({ jd: r.pick(at) }); }
       if (r.chance(0.3)) { const o = store.get().objects; store.set({ selection: o.length && r.chance(0.7) ? r.pick(o).id : null, focus: o.length && r.chance(0.3) ? r.pick(o).id : 'sun' }); }
       // a burst of undo, and of redo, in between the edits
       if (past.length > 1 && r.chance(0.12)) {
@@ -569,7 +588,7 @@ for (let seed = FROM; seed <= SEEDS; seed++) {
 test('the runs between them made every kind of edit', { skip: SEEDS - FROM < 9 ? 'too few seeds' : false }, () => {
   const RUNS = SEEDS - FROM + 1;
   const kinds = ['add', 'edit', 'rename', 'recolour', 're-route', 'course', 'cut', 'drive', 'delete', 'delete (depended on)', 'event', 'notes', 'name', 'place', 'merge',
-    'join', 'leave', 'attach', 'detach', 'form a fleet', 'faction', 'assign', 'delete a faction', 'event links'];
+    'join', 'leave', 'attach', 'detach', 'form a fleet', 'a fleet\'s dates', 'faction', 'assign', 'delete a faction', 'event links'];
   for (const k of kinds) assert.ok((tally[k] ?? 0) > 0, `${k}: made ${tally[k] ?? 0} times (${JSON.stringify(tally)})`);
   if (RUNS >= 8) {
     assert.ok(bursts > RUNS, `undo and redo were mixed in between the edits ${bursts} times`);

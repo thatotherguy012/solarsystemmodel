@@ -32,7 +32,7 @@ import { surfaceOf } from '../data/surfaces.js';
 import { atmosphereOf, verticalOpticalDepths } from '../data/atmospheres.js';
 import { allBodies, getBody, getState, getStateUncached, getBodyFrame, moonsOf, getMu } from './ephemeris.js';
 import { existsAt, positionOf, isSetAside } from './custom.js';
-import { fleetAt, isFleet } from './fleets.js';
+import { memberAt, isFleet } from './fleets.js';
 import { observerState, radiiOf } from './observer.js';
 
 /** The Moon's apparent diameter from Earth, degrees: the yardstick of sizeInWords (it ranges from 0.49 to 0.56). */
@@ -324,7 +324,7 @@ export function skyFrom(obs, jd, ctx, opts = {}) {
   const objects = [];
   for (const o of ctx?.byId?.values() ?? []) {
     if (o.id === obs.id || !existsAt(o, jd) || isSetAside(o.id, ctx)) continue; // (set aside: it has no place in any sky)
-    if (!isFleet(o) && fleetAt(o, jd) != null && ctx.byId.has(fleetAt(o, jd))) continue; // (a ship in a fleet is where the fleet is, and that is listed)
+    if (!isFleet(o) && memberAt(o, jd, ctx)) continue; // (a ship in a fleet is where the fleet is, and that is listed)
     // where a viewer aboard it would be (so a parked ship is on its parking orbit, not at the planet's centre);
     // a base with no place yet is put at its world's centre, which is right to within the world's own disc
     const there = observerState({ kind: 'object', id: o.id }, jd, ctx);

@@ -23,7 +23,8 @@ const PLACE_MIN_PX = 14;
 const PILE_OVER = 4;
 /** A moon this far (px) from its planet has a pile of its own; nearer, what is at it counts with the planet. */
 const MOON_APART_PX = 46;
-/** The id of a folded line, as the picking hands it on: what kind, the world (or the leading fleet), the faction. */
+/** The id of a folded line, as the picking hands it on: what kind (w: at a world, b: a body of fleets, c: names that had no room), the world
+ * (or the leading fleet, or the first of those things), the faction. */
 export const pileId = (kind, at, faction = '') => `pile|${kind}|${at}|${faction}`;
 export const readPileId = (id) => { if (typeof id !== 'string' || !id.startsWith('pile|')) return null; const [, kind, at, faction] = id.split('|'); return { kind, at, faction }; };
 
@@ -185,7 +186,7 @@ export function createCustomObjects(scene, opts = {}) {
     opts.onLabelCreated?.(el, o.id);
     const e = {
       id: o.id, obj: o, sig: signature(o), color, marker, shape, label, labelEl: el, errEl: null, labelKey: '',
-      labelW: 0, paths: [], rings: [], pathSig: '', orbitLine: null, orbitBuilt: null, marginPx: -1,
+      labelW: 0, paths: [], rings: [], pathSig: '', orbitLine: null, orbitBuilt: null,
       refsCustom: referencedIds(o).some((id) => ctx.byId.has(id)),
     };
     if (o.motion?.kind === 'orbit') {
@@ -233,7 +234,6 @@ export function createCustomObjects(scene, opts = {}) {
       const el = document.createElement('div');
       el.className = 'label label-custom label-pile';
       el.dataset.id = id;
-      el.style.marginLeft = `${MARKER_PX + 5}px`;
       const label = new CSS2DObject(el);
       label.center.set(0, 0.5);
       group.add(marker); labelGroup.add(label);
@@ -276,7 +276,7 @@ export function createCustomObjects(scene, opts = {}) {
       const pinned = o.id === sel || o.id === foc;
       const all = g.attachedTo(o.id).length ? g.bodyOf(o.id) : null, body = all && filter ? all.filter(filter.object) : all;
       // (an object that is set aside has no place: it is in the list, with the reason, and not in the picture)
-      let visible = !hidden.has(o.id) && (toggles.custom || pinned) && existsAt(o, jd) && !isSetAside(o.id, ctx) && (!filter || (body ? body.length > 0 : filter.object(o.id)));
+      let visible = !hidden.has(o.id) && (toggles.custom || pinned) && existsAt(o, jd) && !isSetAside(o.id, ctx) && (!filter || o.id === sel || (body ? /* (what is selected is always drawn, also what the filter leaves out) */ body.length > 0 : filter.object(o.id)));
       const W = positionOf(o.id, jd, ctx) ?? [0, 0, 0];
       let rel = [W[0] - F[0], W[1] - F[1], W[2] - F[2]];
       const m = o.motion || {};
@@ -386,6 +386,21 @@ export function createCustomObjects(scene, opts = {}) {
       return false;
     };
     const margin = MARKER_PX + 5;
+    /**
+     * Put a name beside its mark: to the right of it or to the left, so many pixels higher or lower; from one that is higher or lower a
+     * thin line leads to the mark. (The styles are touched only when that changes.)
+     */
+    const shifter = (owner, el) => (left, dy) => {
+      const key = left ? dy - 1000 : dy;
+      if (owner.shift === key) return;
+      owner.shift = key;
+      owner.label.center.set(left ? 1 : 0, 0.5);
+      el.style.marginLeft = `${left ? -margin : margin}px`;
+      el.style.marginTop = dy ? `${dy}px` : '';
+      el.classList.toggle('moved', dy !== 0);
+      el.classList.toggle('to-left', left);
+      if (dy) { el.style.setProperty('--lead', `${Math.hypot(margin - 3, dy).toFixed(1)}px`); el.style.setProperty('--lean', `${Math.atan2(-dy, left ? margin : -margin).toFixed(4)}rad`); }
+    };
 
     // ---- the folded lines
     const inUse = new Set();
@@ -400,7 +415,7 @@ export function createCustomObjects(scene, opts = {}) {
       p.marker.scale.setScalar((MARKER_PX / pxPerRad) * camDist);
       p.label.position.set(rel[0], rel[1], rel[2]);
       const scr = fc.project(rel[0], rel[1], rel[2]);
-      const item = { id: l.id, kind: 'pile', x: scr.x, y: scr.y, behind: scr.behind, r: MARKER_PX, visible, priority: 420, label: p.label, labelEl: p.el, labelW: p.labelW, wantLabel: visible && toggles.labels && !scr.behind, rel, camDist };
+      const item = { id: l.id, kind: 'pile', x: scr.x, y: scr.y, behind: scr.behind, r: MARKER_PX, visible, priority: 440, label: p.label, labelEl: p.el, labelW: p.labelW, wantLabel: visible && toggles.labels && !scr.behind, rel, camDist, shift: shifter(p, p.el) };
       fc.items.push(item);
       fc.screen.set(l.id, item);
     }
@@ -506,12 +521,12 @@ export function createCustomObjects(scene, opts = {}) {
       e.errEl.hidden = !err;
       if (err) e.labelEl.title = err; else e.labelEl.removeAttribute('title');
       const scr = fc.project(rel[0], rel[1], rel[2]);
-      if (margin !== e.marginPx) { e.labelEl.style.marginLeft = `${margin}px`; e.marginPx = margin; }
       const item = {
         id: o.id, kind: 'custom', x: scr.x, y: scr.y, behind: scr.behind, r: MARKER_PX, visible,
-        priority: 400 + (o.id === sel ? 1000 : 0) + (o.id === foc ? 800 : 0),
+        // (where names meet, those of fleets come before the others: src/scene/labels.js)
+        fleet: isFleet(o), priority: 400 + (isFleet(o) ? 30 : 0) + (o.id === sel ? 1000 : 0) + (o.id === foc ? 800 : 0),
         label: e.label, labelEl: e.labelEl, labelW: e.labelW, wantLabel: visible && toggles.labels && !scr.behind,
-        rel, camDist,
+        rel, camDist, shift: shifter(e, e.labelEl),
       };
       fc.items.push(item);
       fc.screen.set(o.id, item);

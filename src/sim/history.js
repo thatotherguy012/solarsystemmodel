@@ -196,6 +196,14 @@ export function createHistory(store, { limit = 100, cleanUp = null, viewKeys = [
       emit();
       return st.label;
     },
+    /** The latest change of one object that can still be undone: the object before it and after it (null: not in the story), and the objects of the story then; or null. */
+    lastChange(id) {
+      for (let k = done.length - 1; k >= 0; k--) {
+        const [before, after] = [done[k].before, done[k].after].map((x) => x.objects.find((o) => o.id === id) ?? null);
+        if (before !== after) return { before, after, then: done[k].before.objects };
+      }
+      return null;
+    },
     canUndo: () => done.length > 0,
     canRedo: () => undone.length > 0,
     /** What Undo would undo ("delete Olympus Base"), or null. */

@@ -29,13 +29,13 @@ export function defaultParkAltKm(body) {
 }
 
 /**
- * Gravity context of a route stop for departure/capture burns.
+ * Gravity context of a route stop for departure/capture burns. `jd`: the date of the burn (for a stop at a fleet, which moves).
  * @returns {{bodyId:string|null, gm:number, radiusKm?:number, parkAltKm?:number, parkRadiusAu?:number,
  *   source?:'stop'|'object'|'default', gmEstimated?:boolean}}
  *   gm = 0 means "no parking orbit": the burn is a straight velocity match (Δv = v∞).
  */
-export function stopGravity(stop, ctx) {
-  const bodyId = stopFrameBodyOf(stop, ctx);
+export function stopGravity(stop, ctx, jd = null) {
+  const bodyId = stopFrameBodyOf(stop, ctx, jd);
   if (!bodyId || bodyId === 'sun') return { bodyId, gm: 0 };
   const b = getBody(bodyId);
   let altKm, source;
@@ -56,9 +56,9 @@ export function stopGravity(stop, ctx) {
  * @param {boolean} flyby the stop is a zero-dwell flyby (no burn here; see routeFlybys)
  * @returns {{kind:'flyby'|'park'|'direct'|'intercept'|'cut', dv:number, g?:Object}}
  */
-export function endBurn(stop, vinf, ctx, flyby) {
+export function endBurn(stop, vinf, ctx, flyby, jd = null) {
   if (flyby) return { kind: 'flyby', dv: 0 };
-  const g = stopGravity(stop, ctx);
+  const g = stopGravity(stop, ctx, jd);
   if (!(g.gm > 0)) return { kind: 'direct', dv: vinf, g };
   return { kind: 'park', dv: parkingOrbitDeltaV(vinf, g.gm, g.parkRadiusAu), g };
 }
@@ -78,8 +78,8 @@ export function ballisticSummary(leg, ctx) {
   const bl = leg.ballistic;
   const v0 = useNb ? nb.v0 : bl.v1, v1 = useNb ? nb.vEnd : bl.v2;
   const vinfDep = vlen(vsub(v0, bl.vFrameDep)), vinfArr = vlen(vsub(v1, bl.vFrameArr));
-  const dep = endBurn(leg.fromStop, vinfDep, ctx, leg.depFlyby);
-  const arr = leg.cut ? { kind: 'cut', dv: 0 } : leg.mode === 'intercept' ? { kind: 'intercept', dv: 0 } : endBurn(leg.toStop, vinfArr, ctx, leg.arrFlyby);
+  const dep = endBurn(leg.fromStop, vinfDep, ctx, leg.depFlyby, leg.t0);
+  const arr = leg.cut ? { kind: 'cut', dv: 0 } : leg.mode === 'intercept' ? { kind: 'intercept', dv: 0 } : endBurn(leg.toStop, vinfArr, ctx, leg.arrFlyby, leg.t1);
   return {
     status: useNb ? 'nbody' : nb ? 'failed' : 'pending',
     vinfDep, vinfArr, dep, arr, totalDv: dep.dv + arr.dv,
@@ -162,7 +162,7 @@ function pathOf(leg, ctx) {
   // The Sun, the planets and the dwarf planets are always looked at, and their moons where the path comes near. A
   // small body (asteroid, comet) only when the leg starts or ends in its neighbourhood: nothing meets one by chance.
   const local = new Set();
-  if (ctx) for (const st of [leg.fromStop, leg.toStop]) { try { const id = stopFrameBodyOf(st, ctx); if (id) local.add(id); } catch { /* no frame body */ } }
+  if (ctx) for (const [st, jd] of [[leg.fromStop, leg.t0], [leg.toStop, leg.t1]]) { try { const id = stopFrameBodyOf(st, ctx, jd); if (id) local.add(id); } catch { /* no frame body */ } }
   return { key: pathKey(leg, t1, sol, local), t0, t1, local };
 }
 

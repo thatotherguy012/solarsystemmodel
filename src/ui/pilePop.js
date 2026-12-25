@@ -15,19 +15,20 @@ export function initPilePop(app) {
   pop.className = 'pile-pop';
   pop.hidden = true;
   host.appendChild(pop);
-  let shown = null; // { kind, at, open: Set of factions }
+  let shown = null; // { kind, at, open: Set of factions, ids: what had no room for its name (kind c) }
 
   function render() {
     const s = store.get(), g = groupsNow(s), trips = getTrips();
     const body = shown.kind === 'b' ? g.bodyOf(shown.at) : null;
-    const rows = body ? null : app.view.pileAt(shown.at);
-    if (body ? body.length < 2 : !rows?.length) { close(); return; }
+    const here = shown.kind === 'c' ? shown.ids.filter((id) => s.ctx.byId.has(id)) : null, rows = body || here ? null : app.view.pileAt(shown.at);
+    if (here ? !here.length : body ? body.length < 2 : !rows?.length) { close(); return; }
     const leaves = (id) => { const next = trips.filter((t) => t.objId === id && t.kind === 'trip' && t.a > s.jd).sort((a, b) => a.a - b.a)[0]; return next ? `leaves ${formatJd(next.a, { time: false })}` : ''; };
     const one = (id, cls) => { const o = s.ctx.byId.get(id), n = g.shipsOf(id).length; return `<button class="pp-row ${cls}" data-pick="${esc(id)}"><span class="glyph" style="color:${esc(g.colorOf(id))}">${TYPE_GLYPHS[o.type] ?? '●'}</span><span>${esc(o.name)}</span><em>${[n ? `×${n}` : '', leaves(id)].filter(Boolean).join(' ')}</em></button>`; };
     const ships = (ids) => ids.reduce((n, id) => { const o = s.ctx.byId.get(id); return n + (g.shipsOf(id).length || (isFleet(o) || o.type === 'ship' || o.type === 'probe' ? 1 : 0)); }, 0);
     const words = (n) => `${n} ship${n === 1 ? '' : 's'}`;
     let html;
-    if (body) html = `<div class="pp-head"><b>Travelling together</b><span class="muted">${esc(nameOf(body[0], s.ctx))} sets the course</span><button class="icon-btn small" data-x title="Close (Esc)" aria-label="Close">✕</button></div>${body.map((id) => one(id, '')).join('')}`;
+    if (here) html = `<div class="pp-head"><b>${here.length === 1 ? 'Also here' : `${here.length} more here`}</b><span class="muted"></span><button class="icon-btn small" data-x title="Close (Esc)" aria-label="Close">✕</button></div>${here.map((id) => one(id, '')).join('')}`;
+    else if (body) html = `<div class="pp-head"><b>Travelling together</b><span class="muted">${esc(nameOf(body[0], s.ctx))} sets the course</span><button class="icon-btn small" data-x title="Close (Esc)" aria-label="Close">✕</button></div>${body.map((id) => one(id, '')).join('')}`;
     else {
       const total = rows.reduce((n, r) => n + ships(r.ids), 0), several = rows.length > 1 || s.factions.length > 0;
       html = `<div class="pp-head"><b>At ${esc(nameOf(shown.at, s.ctx))}</b><span class="muted">${words(total)}</span><button class="icon-btn small" data-x title="Close (Esc)" aria-label="Close">✕</button></div>${rows.map((r) => {
@@ -43,12 +44,12 @@ export function initPilePop(app) {
   function open(id, ev) {
     const p = readPileId(id);
     if (!p) return;
-    shown = { ...p, open: new Set([p.faction]) };
+    shown = { ...p, open: new Set([p.faction]), ids: p.kind === 'c' ? app.view.hereAt(id) ?? [p.at] : null };
     delete pop.dataset.html;
     pop.hidden = false;
     render();
     if (pop.hidden) return;
-    const r = host.getBoundingClientRect(), it = app.view.items.find((x) => x.id === id), free = app.panels.freeSpan();
+    const r = host.getBoundingClientRect(), it = app.view.items.find((x) => x.id === (p.kind === 'c' ? p.at : id)), free = app.panels.freeSpan();
     const x = ev?.clientX ?? r.left + (it?.x ?? 200), y = ev?.clientY ?? r.top + (it?.y ?? 200), w = pop.offsetWidth, tall = pop.offsetHeight;
     const right = x + 90 + w < free.right;
     pop.style.left = `${Math.round(Math.max(free.left, right ? x + 90 : x - 40 - w))}px`;

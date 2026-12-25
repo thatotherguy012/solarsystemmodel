@@ -7,7 +7,7 @@ import {
   nameOf, nameOfStop, routePhase, legData, terminalDrift, velocityOf, existsAt, isWaypoint, isHold, legSpec, problemOf, parentName, isKeptPlace, atKeptPlace, isJoined,
 } from '../sim/custom.js';
 import { thrustSummary } from '../sim/legPhysics.js';
-import { stayAt, isFleet } from '../sim/fleets.js';
+import { memberAt, stoodFor, isFleet } from '../sim/fleets.js';
 import { fmtKmS, fmtDuration } from './format.js';
 
 /** "2187-05-14" (or with the time when it is less than 3 days away). */
@@ -46,8 +46,9 @@ export function whereShort(o, jd, ctx) {
   if (!existsAt(o, jd)) return o.existsFromJd != null && jd < o.existsFromJd ? 'not yet' : 'gone';
   const place = (m) => (m?.kind === 'orbit' || m?.kind === 'colocated' ? parentName(m, ctx)
     : m?.kind === 'lagrange' ? `${nameOf(m.primary, ctx)}–${nameOf(m.secondary, ctx)} ${m.point}` : 'in space');
+  if (stoodFor(o, jd, ctx) !== o) return whereShort(stoodFor(o, jd, ctx), jd, ctx);
   const m = o.motion || {};
-  const stay = stayAt(o, jd), fleet = stay && ctx.byId.get(stay.fleet);
+  const stay = memberAt(o, jd, ctx), fleet = stay && ctx.byId.get(stay.fleet);
   if (fleet) return isFleet(o) ? `with ${fleet.name}` : whereShort(fleet, jd, ctx); // (a ship is where its fleet is)
   if (m.kind !== 'route') return place(m);
   const at = (stop) => (stop.ref || stop.was ? nameOfStop(stop, ctx) : isHold(stop) ? place(stop.motion) : 'in space');
@@ -85,16 +86,23 @@ export function statusOf(id, jd, ctx) {
     if (b.type === 'moon') return { text: `In orbit around ${nameOf(b.parent, ctx)}`, kind: 'body' };
     return { text: 'Orbiting the Sun', kind: 'body' };
   }
-  const o = ctx.byId.get(id);
+  return statusOfObject(ctx.byId.get(id), jd, ctx);
+}
+function statusOfObject(o, jd, ctx) {
   if (!o) return { text: '', kind: 'static' };
-  const problem = problemOf(id, ctx);
+  const id = o.id, problem = problemOf(id, ctx);
   if (problem) return { text: `Set aside: ${problem.why}`, kind: 'inactive' };
   if (!existsAt(o, jd)) {
     return { text: o.existsFromJd != null && jd < o.existsFromJd ? `Does not exist yet (from ${whenText(o.existsFromJd, jd)})` : 'No longer exists', kind: 'inactive' };
   }
+  const own = stoodFor(o, jd, ctx);
+  if (own !== o) { // (its fleet is not formed yet, or has ended)
+    const st = statusOfObject(own, jd, ctx), f = ctx.byId.get(own.id);
+    return jd < f.existsFromJd ? { ...st, text: `${st.text} · joins ${f.name} ${whenText(f.existsFromJd, jd)} (${inText(f.existsFromJd, jd)})` } : st;
+  }
   const m = o.motion || {};
   // in a fleet, or travelling with one: what that fleet is doing, and which it is
-  const stay = stayAt(o, jd), fleet = stay && ctx.byId.get(stay.fleet);
+  const stay = memberAt(o, jd, ctx), fleet = stay && ctx.byId.get(stay.fleet);
   if (fleet) {
     const st = statusOf(fleet.id, jd, ctx), until = Number.isFinite(stay.until) ? ` until ${whenText(stay.until, jd)}` : '';
     return { text: `${isFleet(o) ? 'With' : 'In'} ${fleet.name}${until}${st.text ? ` · ${st.text[0].toLowerCase()}${st.text.slice(1)}` : ''}`, kind: st.kind };
@@ -143,7 +151,8 @@ export function statusOf(id, jd, ctx) {
 
 /** ETA, peak speed and Δv of the current (or next) leg of a ship, for the Simple inspector. */
 export function tripFacts(o, jd, ctx) {
-  const stay = stayAt(o, jd), fleet = stay && ctx.byId.get(stay.fleet);
+  if (stoodFor(o, jd, ctx) !== o) return tripFacts(stoodFor(o, jd, ctx), jd, ctx);
+  const stay = memberAt(o, jd, ctx), fleet = stay && ctx.byId.get(stay.fleet);
   if (fleet) return tripFacts(fleet, jd, ctx); // (its fleet's trip is its trip)
   const m = o.motion;
   if (m?.kind !== 'route') return null;

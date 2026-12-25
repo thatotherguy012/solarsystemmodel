@@ -9,13 +9,13 @@ import { esc } from './format.js';
 /** @param {Object} app */
 export function initFilterMenu(app) {
   const btn = document.getElementById('btn-filter'), menu = document.getElementById('filter-menu'), pill = document.getElementById('filter-pill');
-  const row = (kind, x) => { const f = store.get().filter, on = f?.kind === kind && f.id === x.id; return `<button role="menuitemradio" aria-checked="${on}" data-kind="${kind}" data-id="${esc(x.id ?? '')}"><i style="${x.color ? `background:${esc(x.color)}` : ''}"></i><span>${esc(x.name)}</span><em>${x.n || ''}</em></button>`; };
+  const row = (kind, x) => { const f = store.get().filter, on = f?.kind === kind && f.id === x.id; return `<button role="menuitemradio" aria-checked="${on}" data-kind="${kind}" data-id="${esc(x.id ?? '')}"><i style="${x.color ? `background:${esc(x.color)}` : ''}"></i><span>${esc(x.name)}</span><em>${x.text || ''}</em></button>`; };
 
   function draw() {
     const s = store.get(), c = filterChoices(s);
     const part = (title, html, none) => `<div class="menu-label">${title}</div>${html || `<p class="muted small">${none}</p>`}`;
     menu.innerHTML = `<div class="fm-title">Show only… <span class="muted">in the list, the view and the timeline</span></div>
-      ${part('Faction', c.factions.map((f) => row('faction', f)).join('') + (c.factions.length && c.none ? row('faction', { id: null, name: 'In no faction', n: c.none }) : ''), 'No factions yet: Objects, then the Factions tab.')}
+      ${part('Faction', c.factions.map((f) => row('faction', f)).join('') + (c.factions.length && c.none ? row('faction', { id: null, name: 'In no faction', text: c.none }) : ''), 'No factions yet: Objects, then the Factions tab.')}
       ${c.places.length ? part('Place <span>(there, or on the way there)</span>', c.places.map((p) => row('place', p)).join('')) : ''}
       ${c.tags.length ? part('Tag', c.tags.map((t) => row('tag', t)).join('')) : ''}
       ${s.filter ? '<hr><button data-clear>Show everything again</button>' : ''}`;

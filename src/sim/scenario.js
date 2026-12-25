@@ -2,7 +2,7 @@
 import { store, newId, DEFAULT_TOGGLES, history } from './store.js';
 import { createContext, resolveRoute, MOTION_KINDS, OBJECT_TYPES } from './custom.js';
 import { adoptKept, keptTable, remapKept } from './dependants.js';
-import { readFactions, objectFactions, eventLinks, mergeFactions, remapFactions, keepRecord, recoverFactions, noteRecovered } from './factions.js';
+import { readFactions, factionProblems, objectFactions, eventLinks, mergeFactions, remapFactions, keepRecord, recoverFactions, noteRecovered } from './factions.js';
 import { nowJd, parseDateToJd } from '../astro/time.js';
 import {
   EPHEMERIS_VERSION, UPGRADE_RULES, backupBeforeScenic, backupBeforeStops, keptStories, stopsChecked, markStopsChecked, migrateScenario, setMigrationReport, rememberUpgrade, lastUpgrade,
@@ -140,6 +140,7 @@ export function validateScenario(doc) {
   if (doc.events !== undefined && !Array.isArray(doc.events)) errors.push('"events" must be an array.');
   if (errors.length) return { ok: false, errors };
   const factions = readFactions(doc), known = new Set(factions.map((f) => f.id));
+  errors.push(...factionProblems(doc));
   const objects = [];
   doc.objects.forEach((o, i) => {
     if (!o || typeof o !== 'object') { errors.push(`objects[${i}] is not an object.`); return; }

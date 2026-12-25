@@ -8,7 +8,7 @@ import { getBody, allBodies, hasBody } from './ephemeris.js';
 import {
   positionOf, velocityOf, existsAt, nameOf, routePhase, legData, stopFrameBody, orbitMotionElements, terminalDrift, legSpec, isSetAside, parentName, atPlace, atKeptPlace, isJoined,
 } from './custom.js';
-import { buildGroups, stayAt, isFleet } from './fleets.js';
+import { buildGroups, memberAt, stoodFor, isFleet } from './fleets.js';
 import { computeMilestones, stopName, legFlipJd } from './milestones.js';
 import { thrustSummary } from './legPhysics.js';
 import { formatAge } from './lightlag.js';
@@ -126,9 +126,10 @@ export function objectStatus(obj, jd, ctx, speedUnit = 'kms') {
     if (obj.existsFromJd != null && jd < obj.existsFromJd) return `Not yet in existence (appears ${dateTime(obj.existsFromJd)}, ${relative(obj.existsFromJd - jd)})`;
     return `No longer exists (since ${dateTime(obj.existsUntilJd)})`;
   }
+  if (stoodFor(obj, jd, ctx) !== obj) return objectStatus(stoodFor(obj, jd, ctx), jd, ctx, speedUnit); // (its fleet is not formed yet, or has ended)
   const m = obj.motion || {};
   // in a fleet, or travelling with one: which, and what that one is doing
-  const stay = stayAt(obj, jd), fleet = stay && ctx.byId.get(stay.fleet);
+  const stay = memberAt(obj, jd, ctx), fleet = stay && ctx.byId.get(stay.fleet);
   if (fleet) {
     const until = Number.isFinite(stay.until) ? ` until ${dateTime(stay.until)}` : '', st = objectStatus(fleet, jd, ctx, speedUnit);
     return `${isFleet(obj) ? 'Travelling with' : 'In'} ${fleet.name}${until}: ${st[0].toLowerCase()}${st.slice(1)}`;

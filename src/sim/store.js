@@ -2,7 +2,7 @@
 import { createContext, isSetAside, referencedIds, hostWorldId } from './custom.js';
 import { createHistory } from './history.js';
 import { withoutObject } from './dependants.js';
-import { groupsNow, joinFleet, leaveFleet, leftByCourse, followFleets, setFactionOf, withoutFaction, isFleet } from './fleets.js';
+import { groupsNow, groupsOf, stayAt, joinFleet, leaveFleet, leftByCourse, followFleets, setFactionOf, withoutFaction, isFleet } from './fleets.js';
 import { hasBody } from './ephemeris.js';
 import { nowJd } from '../astro/time.js';
 import { EDITION } from '../edition.js';
@@ -399,15 +399,15 @@ const sameBut = (a, b, key) => JSON.stringify({ ...a, [key]: null }) === JSON.st
 
 // ---- what a change of a fleet's course means for ships that join or leave it later (src/sim/fleets.js, followFleets)
 
-/** What the last change did to other ships: { moved, missed } (see followFleets), for the line that says so. */
+/** What the last change did to other ships: { moved, missed, ended } (see followFleets), for the line that says so. */
 let news = null;
-/** What the last change did to ships that join or leave a fleet later: { moved: [ids], missed: [{ id, fleet, jd }] }, once. */
+/** What the last change did to ships that join or leave a fleet later, or on the day it ends: { moved: [ids], missed, ended: [{ id, fleet, jd }] }, once. */
 export function takeFleetNews() { const n = news; news = null; return n; }
 /** The list with those ships brought up to date (no time is spent when nothing joins or leaves a fleet on a date). */
 function followed(next) {
   news = null;
   const r = followFleets(next, store.get().ctx);
-  if (r.moved.length || r.missed.length) news = { moved: r.moved, missed: r.missed };
+  if (r.moved.length || r.missed.length || r.ended.length) news = { moved: r.moved, missed: r.missed, ended: r.ended };
   return r.objects;
 }
 
@@ -440,14 +440,14 @@ export function patchObject(id, patch, { label = null, merge = null } = {}) {
  * attached to one, has left it by that: it stays in the fleet's faction.
  */
 export function setMotions(changes, label) {
-  const s = store.get(), list = s.objects, now = groupsNow(s);
+  const s = store.get(), list = s.objects, groups = groupsOf(s);
   // Nothing is ever written that refers to something not in the story: such a course is left out, whoever hands it
   // in. (A course kept from before, put back after the station it started from had been deleted, once did this.)
   const there = new Set(list.map((o) => o.id));
   const sound = changes.filter((c) => referencedIds({ motion: c.motion }).every((id) => id == null || id === '' || hasBody(id) || there.has(id)));
   if (!sound.length) return null;
   const byId = new Map(sound.map((c) => [c.id, c.motion]));
-  const next = followed(list.map((o) => (byId.has(o.id) ? leftByCourse(o, byId.get(o.id), s.jd, now.factionOf(o.id)) : o)));
+  const next = followed(list.map((o) => (byId.has(o.id) ? leftByCourse(o, byId.get(o.id), s.jd, (jd) => groups.at(jd).factionOf(o.id), s.ctx) : o)));
   return history.step(label, () => store.set({ objects: next }));
 }
 
@@ -494,21 +494,34 @@ export function assignFaction(ids, faction, fromJd = null) {
 
 // ---- fleets (the rules are in src/sim/fleets.js; whether something can join is asked there first: whyNotJoin)
 
-/** Put ships in a fleet, or attach fleets to it, on the clock's date, or from the beginning. */
+/** Put ships in a fleet, or attach fleets to it, on the clock's date, or from the beginning: from the day it is formed, if it is formed on a day. */
 export function joinFleetNow(ids, fleetId, { fromStart = false } = {}) {
   const s = store.get(), fleet = s.ctx.byId.get(fleetId);
   if (!fleet || !ids.length) return null;
   const attach = ids.every((id) => isFleet(s.ctx.byId.get(id)));
-  const next = followed(joinFleet(s.objects, ids, fleetId, fromStart ? null : s.jd, s.ctx)), who = nameList(namesOf(ids), attach ? 'fleets' : 'ships');
+  const next = followed(joinFleet(s.objects, ids, fleetId, fromStart ? fleet.existsFromJd ?? null : s.jd, s.ctx)), who = nameList(namesOf(ids), attach ? 'fleets' : 'ships');
   return history.step(attach ? `attach ${who} to ${fleet.name}` : `put ${who} in ${fleet.name}`, () => store.set({ objects: next }));
 }
 
-/** Take ships out of their fleet, or fleets from the one they are attached to, on the clock's date. */
+/**
+ * The object as it was before it was put in a fleet, if that was at this very moment and nothing has been done with it since: its
+ * trips too, which were taken off then. Null when that cannot be known (the steps are kept only while the page is open), and when anything
+ * that its course hangs on has been given another since: it would not fit any more.
+ */
+function beforeJoining(id) {
+  const { ctx, jd } = store.get(), o = ctx.byId.get(id), c = stayAt(o, jd)?.from === jd ? history.lastChange(id) : null;
+  if (!c?.before || c.after !== o || stayAt(c.before, jd)?.fleet === stayAt(o, jd).fleet) return null;
+  const then = new Map(c.then.map((x) => [x.id, x])), all = new Set([id]);
+  for (const x of all) for (const ref of referencedIds(x === id ? c.before : then.get(x))) if (ref != null && ref !== '' && !hasBody(ref) && then.has(ref)) all.add(ref);
+  return [...all].every((x) => x === id || ctx.byId.get(x)?.motion === then.get(x).motion) ? c.before : null;
+}
+
+/** Take ships out of their fleet, or fleets from the one they are attached to, on the clock's date. One put in at this moment is as it was before. */
 export function leaveFleetNow(ids) {
   const s = store.get(), g = groupsNow(s), list = ids.filter((id) => g.fleetOf(id));
   if (!list.length) return null;
-  const from = s.ctx.byId.get(g.fleetOf(list[0]));
-  const next = followed(leaveFleet(s.objects, list, s.jd, s.ctx, (id) => g.factionOf(id)));
+  const from = s.ctx.byId.get(g.fleetOf(list[0])), was = new Map(list.map((id) => [id, beforeJoining(id)]).filter(([, o]) => o));
+  const next = followed(leaveFleet(s.objects, list.filter((id) => !was.has(id)), s.jd, s.ctx, (id) => g.factionOf(id)).map((o) => was.get(o.id) ?? o));
   return history.step(`detach ${nameList(namesOf(list), list.every((id) => isFleet(s.ctx.byId.get(id))) ? 'fleets' : 'ships')} from ${from?.name ?? 'the fleet'}`, () => store.set({ objects: next }));
 }
 

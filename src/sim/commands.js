@@ -15,11 +15,11 @@ import { solveRendezvousForTime } from '../astro/maneuver.js';
 import { hasBody } from './ephemeris.js';
 import { computeTrajectoryNow } from './trajectory.js';
 import {
-  routePhase, routeState, terminalDrift, legData, isWaypoint, stopStateOf, stopTargetFn, stopFrameVelocity, stopPerturberId,
-  thrustSetup, driveOf, nameOf, customPosition, velocityOf, DEFAULT_ACCEL_G, problemOf, problemIfSaved, carrierAt,
+  routePhase, routeState, terminalDrift, legData, isWaypoint, stopStateOf, stopTargetFn, stopFrameVelocity, legEndpoints,
+  thrustSetup, driveOf, nameOf, customPosition, velocityOf, DEFAULT_ACCEL_G, problemOf, problemIfSaved, carrierAt, berthOf,
 } from './custom.js';
 import { endBurn, solutionPeakSpeed } from './legPhysics.js';
-import { leaveForCourse, stayAt, problemAfter } from './fleets.js';
+import { leaveForCourse, stayAt, problemAfter, isFleet } from './fleets.js';
 
 const clone = (x) => structuredClone(x);
 
@@ -61,7 +61,7 @@ export function courseBase(obj, jd, ctx, opt = {}) {
       const s = { ref: m.parent, arriveJd: null, departJd: jd };
       return { stops: [s], dep: s, state: stopStateOf(s, jd, ctx), phase: 'static' };
     }
-    const hold = { ref: null, kind: 'hold', motion: clone(m), arriveJd: null, departJd: jd };
+    const hold = { ref: null, kind: 'hold', motion: clone(m), arriveJd: null, departJd: jd, ...(m.kind === 'colocated' && isFleet(ctx.byId.get(m.parent)) ? { atWorld: true } : {}) };
     return { stops: [hold], dep: hold, state: st, phase: 'static' };
   }
   const stops = m.stops;
@@ -95,8 +95,9 @@ export function courseBase(obj, jd, ctx, opt = {}) {
 }
 
 /** Destination stop for a target: { ref } (body or custom object) or { point: [x, y, z] } (heliocentric AU). */
-function destStopFor(target) {
-  if (target.ref) return { ref: target.ref, arriveJd: null, departJd: null };
+function destStopFor(target, ctx) {
+  // (a trip to a fleet that stands at a world ends at that world: berthOf in custom.js)
+  if (target.ref) return { ref: target.ref, arriveJd: null, departJd: null, ...(isFleet(ctx.byId.get(target.ref)) ? { atWorld: true } : {}) };
   const [x, y, z] = target.point;
   return { ref: null, x, y, z, arriveJd: null, departJd: null };
 }
@@ -153,12 +154,11 @@ export function planCourse(obj, target, opts, jd, ctx) {
     return p ? { ok: false, reason: `with this course, ${(p.root ?? p).why}` } : plan;
   };
   const base = courseBase(obj, jd, ctx);
-  const dest = destStopFor(target);
+  const dest = destStopFor(target, ctx);
   const dep = base.dep;
   const t0 = jd;
   const depState = stopStateOf(dep, t0, ctx, 0, obj.id);
   const targetFn = stopTargetFn(dest, ctx);
-  const endpointIds = [...new Set([stopPerturberId(dep, ctx), stopPerturberId(dest, ctx)].filter(Boolean))];
   const targetName = target.ref ? nameOf(target.ref, ctx) : 'point in space';
 
   if (drive.kind === 'torch') {
@@ -171,7 +171,7 @@ export function planCourse(obj, target, opts, jd, ctx) {
       accelG = auDay2ToMS2(s.accel) / G0_M_S2;
     }
     const spec = { profile: 'thrust', mode, accelG };
-    const th = thrustSetup(depState, t0, dest, spec, endpointIds, ctx);
+    const th = thrustSetup(depState, t0, dest, spec, (t1) => legEndpoints(dep, t0, dest, t1, ctx), ctx);
     if (!th.params) return { ok: false, reason: `no constant-thrust solution to ${targetName}` };
     const kin = th.kin;
     const preview = [];
@@ -206,10 +206,10 @@ export function planCourse(obj, target, opts, jd, ctx) {
     const sol = lambert(depState.r, tg.r, T, GM_SUN, true);
     if (!sol.ok) { scan.push({ T, ok: false }); continue; }
     const vinfDep = vlen(vsub(sol.v1, vFrameDep));
-    const depBurn = endBurn(dep, vinfDep, ctx, false);
+    const depBurn = endBurn(dep, vinfDep, ctx, false, t0);
     const vArrFrame = dest.ref ? stopFrameVelocity(dest, t1, ctx) : tg.v;
     const vinfArr = vlen(vsub(sol.v2, vArrFrame));
-    const arrBurn = mode === 'intercept' ? { kind: 'intercept', dv: 0 } : endBurn(dest, vinfArr, ctx, false);
+    const arrBurn = mode === 'intercept' ? { kind: 'intercept', dv: 0 } : endBurn(dest, vinfArr, ctx, false, t1);
     scan.push({ T, ok: true, v1: sol.v1, burnNow: depBurn.dv, depBurn, arrivalBurn: arrBurn.dv, arrBurn, closing: vlen(vsub(sol.v2, tg.v)),
       cost: mode === 'intercept' ? depBurn.dv : depBurn.dv + arrBurn.dv });
   }
@@ -249,7 +249,7 @@ export function planCutEngines(obj, jd, ctx) {
   if (stay) {
     const c = carrierAt(stay.fleet, jd, ctx);
     if (c?.kind === 'drift') return { ok: false, reason: `${obj.name}'s engines are already off` };
-    if (c?.kind !== 'leg') return { ok: false, reason: `${obj.name} is not under way: ${nameOf(stay.fleet, ctx)} is at rest` };
+    if (c?.kind !== 'leg' || berthOf({ ref: stay.fleet, joined: true }, jd, ctx)) return { ok: false, reason: `${obj.name} is not under way: ${nameOf(stay.fleet, ctx)} ${c?.kind === 'leg' ? 'only sets out at this moment' : 'is at rest'}` };
     const base = courseBase(obj, jd, ctx, { forceWaypoint: true }), drive = driveOf(obj);
     return { ok: true, motion: { ...(m.kind === 'route' ? m : { kind: 'route', profile: 'thrust', accelG: drive?.accelG ?? DEFAULT_ACCEL_G }), stops: base.stops }, speed: vlen(base.state.v) };
   }

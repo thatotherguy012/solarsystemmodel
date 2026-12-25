@@ -46,6 +46,40 @@ export function objectFactions(o, known) {
 /** The same for an event: { faction?, place? }. */
 export const eventLinks = (e, known) => ({ ...(text(e?.faction) && known.has(e.faction) ? { faction: e.faction } : {}), ...(text(e?.place) ? { place: e.place } : {}) });
 
+/**
+ * What of the factions in a document cannot be read and is left out, or read as something else: one sentence each, for the message that a part
+ * of the scenario could not be read. (That message keeps the text as it was before anything is saved over it: loadStored in scenario.js.)
+ */
+export function factionProblems(doc) {
+  const out = [], seen = new Map(), list = doc?.factions;
+  const called = (x) => (typeof x?.name === 'string' && x.name.trim() ? `“${x.name.trim()}”` : 'without a name');
+  if (list != null && !Array.isArray(list)) out.push('The list of factions cannot be read: there are none on screen.');
+  for (const f of Array.isArray(list) ? list : []) {
+    const id = text(f?.id);
+    if (!id) out.push(`A faction ${called(f)} has lost the mark by which things belong to it. It is left out.`);
+    else if (seen.has(id)) out.push(`Two factions carry the same mark: ${seen.get(id)} and ${called(f)}. Only the first is on screen, and what was in either is in that one.`);
+    else { seen.set(id, called(f)); if (f.color != null && !COLOR.test(f.color)) out.push(`The colour of the faction ${called(f)} cannot be read. It has another one.`); }
+  }
+  const gone = (id) => id != null && id !== '' && !(text(id) && seen.has(id));
+  for (const o of Array.isArray(doc?.objects) ? doc.objects : []) {
+    if (!o || typeof o !== 'object') continue;
+    if (gone(o.faction)) out.push(`${String(o.name ?? 'An object')} is in a faction that is not in this scenario. It is in none on screen.`);
+    if (o.factionWas == null) continue;
+    if (!Array.isArray(o.factionWas)) { out.push(`${String(o.name ?? 'An object')}: its earlier factions cannot be read.`); continue; }
+    const undated = o.factionWas.filter((w) => !Number.isFinite(w?.until)).length, lost = o.factionWas.filter((w) => Number.isFinite(w?.until) && gone(w.faction)).length;
+    if (undated) out.push(`${String(o.name ?? 'An object')}: ${undated === 1 ? 'a change of faction has' : `${undated} changes of faction have`} no date that can be read, and ${undated === 1 ? 'is' : 'are'} left out.`);
+    if (lost) out.push(`${String(o.name ?? 'An object')} was for a time in a faction that is not in this scenario. For that time it is in none on screen.`);
+  }
+  for (const e of Array.isArray(doc?.events) ? doc.events : []) {
+    if (e && gone(e.faction)) out.push(`The event “${String(e.title ?? 'Event')}” belongs to a faction that is not in this scenario. It belongs to none on screen.`);
+    if (e?.place != null && !text(e.place)) out.push(`The place of the event “${String(e.title ?? 'Event')}” cannot be read. It has none on screen.`);
+  }
+  return out.length > 12 ? [...out.slice(0, 11), `And ${out.length - 11} more of the same kind.`] : out;
+}
+
+/** Does a scenario hold what an older copy of the tool drops when it saves: factions, or events that belong to one or have a place? */
+export const usesFactions = ({ factions = [], events = [] }) => factions.length > 0 || events.some((e) => e.faction || e.place);
+
 /** Does a scenario hold anything an older copy of the tool does not know: factions, or ships that are members of fleets? */
 export function usesGroups({ objects = [], factions = [], events = [] }) {
   return factions.length > 0 || events.some((e) => e.place || e.faction)

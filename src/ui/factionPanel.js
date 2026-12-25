@@ -7,7 +7,7 @@ import { existsAt, nameOf, TYPE_GLYPHS } from '../sim/custom.js';
 import { FACTION_COLORS, freeColor } from '../sim/factions.js';
 import { whereabouts } from '../sim/filter.js';
 import { getTrips, onMilestonesChange } from '../sim/milestones.js';
-import { nextUp } from '../sim/trips.js';
+import { nextUp, movers } from '../sim/trips.js';
 import { soonText } from './timelineLayout.js';
 import { confirmModal, h } from './modal.js';
 import { changeFaction, askNewFleet } from './fleetUi.js';
@@ -51,18 +51,26 @@ export function initFactionPanel(app) {
     const bases = now.filter((o) => o.type === 'base').length;
     return [fleets && plural(fleets, 'fleet'), ships && plural(ships, 'ship'), places && (places === bases ? plural(places, 'base') : bases ? `${places} bases and stations` : plural(places, 'station'))].filter(Boolean).join(', ') || 'nothing on this date';
   }
-  /** "Earth 32 · Mars 4 · under way 25": where its ships are (a fleet with no ships listed counts as one). */
-  function whereNow(objs, s, g) {
-    const at = new Map();
-    let moving = 0, space = 0;
+  /**
+   * "At Earth 32 ships, Mars 4 · 2 fleets and 2 ships under way (25 ships in all)": where its ships are. What is under way is counted as the
+   * timeline counts it (movers), and what that comes to in ships is said beside it, so that the ships add up.
+   */
+  function whereNow(objs, s) {
+    const at = new Map(), bare = new Map(), ids = new Set(objs.map((o) => o.id)), g = groupsNow(s);
+    let moving = 0, space = 0, adrift = 0;
     for (const o of objs) {
-      if (!existsAt(o, s.jd) || !(SHIPS.has(o.type) || (isFleet(o) && !g.shipsOf(o.id).length))) continue;
+      if (!existsAt(o, s.jd)) continue;
       const w = whereabouts(o.id, s.jd, s.ctx);
-      if (w.moving || w.drifting) moving++; else if (w.at) at.set(w.at, (at.get(w.at) ?? 0) + 1); else space++;
+      if (isFleet(o) && !g.shipsOf(o.id).length && w.at) bare.set(w.at, (bare.get(w.at) ?? 0) + 1); // (a fleet whose ships are not listed)
+      if (!SHIPS.has(o.type)) continue;
+      if (w.moving) moving++; else if (w.drifting) adrift++; else if (w.at) at.set(w.at, (at.get(w.at) ?? 0) + 1); else space++;
     }
-    const parts = [...at].sort((a, b) => b[1] - a[1]).map(([id, n]) => `${esc(nameOf(id, s.ctx))} ${n}`);
-    if (space) parts.push(`in space ${space}`);
-    if (moving) parts.push(`<b>under way ${moving}</b>`);
+    const some = (id, i) => [at.has(id) && (i && !bare.has(id) ? at.get(id) : plural(at.get(id), 'ship')), bare.has(id) && plural(bare.get(id), 'fleet')].filter(Boolean).join(' and ');
+    const places = [...new Set([...[...at].sort((a, b) => b[1] - a[1]).map(([id]) => id), ...bare.keys()])].map((id, i) => `${esc(nameOf(id, s.ctx))} ${some(id, i)}`), parts = places.length ? [`at ${places.join(', ')}`] : [];
+    if (space) parts.push(`in space ${plural(space, 'ship')}`);
+    if (adrift) parts.push(`${plural(adrift, 'ship')} drifting`);
+    const up = movers(getTrips().filter((t) => ids.has(t.objId)), s.jd, s.ctx);
+    if (up.text) parts.push(`<b>${up.text} under way</b>${moving && moving !== up.ships ? ` (${plural(moving, 'ship')} in all)` : ''}`);
     return parts.join(' · ') || 'no ships';
   }
   function nextOf(objs, s) {
@@ -74,11 +82,11 @@ export function initFactionPanel(app) {
 
   // ---------------------------------------------------------------- drawing
 
-  const card = (f, objs, s, g) => `
+  const card = (f, objs, s) => `
     <div class="fp-card" data-f="${esc(f.id)}">
       <div class="fp-head"><button class="fp-name" data-a="edit" title="Change its name, colour, notes and what is in it"><i style="background:${esc(f.color)}"></i>${esc(f.name)}</button><button class="fp-only" data-a="only" title="Show only this faction in the list, the view and the timeline">Show only</button></div>
       <div class="fp-line">${holds(objs, s)}</div>
-      <div class="fp-line">Now <span class="fp-now">${whereNow(objs, s, g)}</span></div>
+      <div class="fp-line">Now <span class="fp-now">${whereNow(objs, s)}</span></div>
       <div class="fp-line" data-next>${nextOf(objs, s)}</div>
     </div>`;
 
@@ -134,7 +142,7 @@ export function initFactionPanel(app) {
       const el = panel.querySelector(`.fp-card[data-f="${CSS.escape(f.id)}"]`), dot = el?.querySelector('.fp-dot, .fp-name i');
       if (dot) dot.style.background = f.color;
       const now = el?.querySelector('.fp-now'), next = el?.querySelector('[data-next]');
-      if (now) now.innerHTML = whereNow(mem.get(f.id), s, g);
+      if (now) now.innerHTML = whereNow(mem.get(f.id), s);
       if (next) next.innerHTML = nextOf(mem.get(f.id), s);
     }
   }
@@ -201,8 +209,9 @@ export function initFactionPanel(app) {
     if (!f) return;
     // (counted over the whole story: what is in it on any date)
     const objs = s.objects.filter((o) => o.faction === id || (o.factionWas ?? []).some((w) => w.faction === id)), evs = s.events.filter((e) => e.faction === id).length;
-    const fleets = objs.filter(isFleet).length;
-    const body = h(`<div class="delete-question"><p>${objs.length ? `<b>${esc(f.name)}</b> goes; nothing that is in it does. ${plural(objs.length, 'object')}${fleets ? ` (${plural(fleets, 'fleet')} among them, with their ships)` : ''} ${objs.length === 1 ? 'is' : 'are'} then in no faction, where ${objs.length === 1 ? 'it was' : 'they were'} and doing what ${objs.length === 1 ? 'it was' : 'they were'} doing, in ${objs.length === 1 ? 'its' : 'their'} own colour again.` : `Nothing is in <b>${esc(f.name)}</b>, so nothing else changes.`}${evs ? ` ${plural(evs, 'story event')} that belong${evs === 1 ? 's' : ''} to it stay${evs === 1 ? 's' : ''}, in no faction.` : ''}${f.notes ? ' Its notes go with it.' : ''}</p>
+    const fleets = objs.filter(isFleet).length, rest = objs.length - fleets, places = objs.filter((o) => !isFleet(o) && !SHIPS.has(o.type)).length;
+    const what = [fleets && `${plural(fleets, 'fleet')} with ${fleets === 1 ? 'its' : 'their'} ships`, rest && (places ? places === rest ? plural(rest, 'place') : `${rest} ${fleets ? 'other ' : ''}things` : plural(rest, fleets ? 'other ship' : 'ship'))].filter(Boolean).join(' and ');
+    const body = h(`<div class="delete-question"><p>${objs.length ? `<b>${esc(f.name)}</b> goes; nothing that is in it does. ${what[0].toUpperCase()}${what.slice(1)} ${objs.length === 1 ? 'is' : 'are'} then in no faction, where ${objs.length === 1 ? 'it was' : 'they were'} and doing what ${objs.length === 1 ? 'it was' : 'they were'} doing, in ${objs.length === 1 ? 'its' : 'their'} own colour again.` : `Nothing is in <b>${esc(f.name)}</b>, so nothing else changes.`}${evs ? ` ${plural(evs, 'story event')} that belong${evs === 1 ? 's' : ''} to it stay${evs === 1 ? 's' : ''}, in no faction.` : ''}${f.notes ? ' Its notes go with it.' : ''}</p>
       <p class="muted">You can bring it back with Undo (Ctrl+Z).</p></div>`);
     if (!(await confirmModal(`Delete the faction ${f.name}?`, body, 'Delete', { cancelDefault: objs.length > 0 }))) return;
     const step = deleteFaction(id);

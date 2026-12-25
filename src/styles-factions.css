@@ -159,10 +159,6 @@
 .tl-names button { flex: none; padding: 0; border: 0; background: none; font-size: 11px; line-height: 21px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .tl-names button:hover { color: #fff; text-decoration: underline; }
 .tl-names button.on { color: #fff; font-weight: 600; }
-/* (a trip that is another fleet's: this one travels with it) */
-.tl-bar.shared { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--c) 62%, #10141c) 0 5px, color-mix(in srgb, var(--c) 36%, #10141c) 5px 10px); }
-.tl-bar.shared:hover { background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--c) 80%, #fff) 0 5px, color-mix(in srgb, var(--c) 50%, #10141c) 5px 10px); }
-.tl-bar.shared span { text-shadow: 0 0 3px #000, 0 0 2px #000; }
 .ship-names { font-size: 12.5px; line-height: 1.4; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ship-names b { color: var(--text); font-weight: 600; }
 .ship-names .lk { font-size: 12.5px; padding: 0; }
@@ -171,3 +167,18 @@
 #topbar .topgroup .btn:not(.icon-only) { padding-left: 9px; padding-right: 9px; } /* (the funnel's room, taken from between the words) */
 #topbar .topgroup .scenario-name { padding-right: 2px; }
 #topbar .topgroup #scenario-menu-btn { padding-left: 4px; }
+/* what putting ships in a fleet does besides: the trips it takes off, the faction they come into */
+.fc-also { margin: 0 0 9px; padding: 7px 10px; border-left: 3px solid #ffb454; background: rgba(255, 180, 84, 0.08); border-radius: 0 6px 6px 0; max-height: min(150px, 24vh); overflow-y: auto; }
+.fc-foot { width: 100%; }
+.fc-also p { margin: 0; } .fc-also p + div, .fc-also div + p { margin-top: 6px; }
+.fc-also ul { margin: 3px 0 0; padding-left: 18px; }
+/* names that had no room in the picture, counted beside their marks: "+3" opens the list of them */
+.label.label-here { position: absolute; left: 0; top: 0; min-width: 20px; padding: 0 4px; text-align: center; font-weight: 600; background: rgba(20, 28, 42, 0.72); border-radius: 8px; line-height: 15px; }
+.label.label-here[hidden] { display: none; }
+.label.label-here:hover { background: #2b5f97; }
+.tl-bar.joint { position: absolute; overflow: hidden; }
+.tl-bar.joint .tl-stripes { position: absolute; top: 0; bottom: 0; pointer-events: none; }
+.tl-bar.joint span { position: relative; text-shadow: 0 0 3px #000, 0 0 2px #000, 0 0 1px #000; }
+/* a name that had to move a line higher or lower: a thin line leads to its mark */
+.label-custom.moved::before { content: ''; position: absolute; left: 0; top: 50%; width: var(--lead); height: 1px; background: currentColor; opacity: 0.45; transform-origin: 0 50%; transform: rotate(var(--lean)); pointer-events: none; }
+.label-custom.moved.to-left::before { left: 100%; }

@@ -152,7 +152,8 @@ test('a merge joins factions of the same name and keeps the others apart', () =>
 test('damaged or strange faction data is read as far as it makes sense', () => {
   const r = SC.validateScenario({ version: 1, factions: [{ id: 'a', name: ' ', color: 'red' }, null, { name: 'no id' }, { id: 'a', name: 'twice' }, { id: 'b', name: 'B', color: '#010203', notes: 5 }],
     objects: [{ id: 'o', name: 'O', faction: { id: 'f1' }, motion: { kind: 'fixed', x: 1, y: 0, z: 0 } }, { id: 'p', name: 'P', faction: 'b', factionWas: [{ until: 'x', faction: 'a' }, { until: 9, faction: 'gone' }, { until: 5, faction: 'a' }], motion: { kind: 'fixed', x: 1, y: 0, z: 0 } }], events: [{ jd: 1, faction: 'zz', place: 7 }] });
-  assert.deepEqual(r.errors, []);
+  assert.equal(r.ok, true);
+  assert.equal(r.errors.length, 9, r.errors.join(' | ')); // (each is named, and the text is kept: see tests/numeric/factions-review.test.mjs, m12)
   assert.deepEqual(r.scenario.factions.map((f) => [f.id, f.name, f.notes]), [['a', 'Faction', ''], ['b', 'B', '5']]);
   assert.equal(r.scenario.objects[0].faction, undefined);
   assert.deepEqual(r.scenario.objects[1].factionWas, [{ until: 5, faction: 'a' }, { until: 9, faction: null }]);

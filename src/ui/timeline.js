@@ -26,7 +26,7 @@ import { store, history, upsertEvent, newId, selectedIds } from '../sim/store.js
 import { setPlaying } from '../sim/clock.js';
 import { formatJd } from '../astro/time.js';
 import { getMilestones, getTrips, onMilestonesChange, startMilestones, MILESTONE_KINDS } from '../sim/milestones.js';
-import { laneTree, laneRows, tripsIn, mergeTrips, tripDensity, nextUp, moments, stepMoment } from '../sim/trips.js';
+import { laneTree, laneRows, tripsIn, mergeTrips, tripDensity, nextUp, movers, moments, stepMoment } from '../sim/trips.js';
 import { YEAR, MAX_SPAN, clampSpan, axisTicks, spanLabel, gapText, fromClock, soonText, layoutEvents, datesNear, inkOn } from './timelineLayout.js';
 import { groupsOf, groupsNow, isFleet } from '../sim/fleets.js';
 import { filterOf } from '../sim/filter.js';
@@ -53,6 +53,8 @@ const MARKS_KEY = 'ssm.ui.autoMilestones';
 const readFlag = (k, dflt) => { try { const v = localStorage.getItem(k); return v == null ? dflt : v === '1'; } catch { return dflt; } };
 const writeFlag = (k, v) => { try { localStorage.setItem(k, v ? '1' : '0'); } catch { /* ignore */ } };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+/** The trip of the leading fleet that this one is, or is made together with (see computeTrips: an attached fleet's is "<its id>~<that trip>"). */
+const rootOf = (t) => t.id.slice(t.id.lastIndexOf('~') + 1);
 /** Up to `max` names, then how many more. */
 const someNames = (list, max) => (list.length <= max ? list.join(', ') : `${list.slice(0, max).join(', ')} and ${list.length - max} more`);
 const shortDate = (jd) => formatJd(jd).replace(' UTC', '');
@@ -117,6 +119,7 @@ export function initTimeline(app) {
   let epoch = -1;             // which stretch of dates the lanes are drawn for (who is in what: src/sim/fleets.js)
   let tree = [], rows = [];   // the lanes (src/sim/trips.js)
   let byTrip = new Map();     // trip id -> trip
+  let together = new Map();   // a trip that fleets make together: the leading fleet's trip id -> its trip and those of the others
   let shownTrips = [];        // the trips the filter lets through (all of them without one)
   let ms = [];                // milestones, as the marks refer to them (data-ms = index)
   let steps = null;           // the moments that "previous" and "next" stop at
@@ -221,8 +224,9 @@ export function initTimeline(app) {
     const line = (t, obj) => `<button class="tl-line${t.kind === 'drift' ? ' drift' : ''}${sel.has(obj.id) ? ' sel' : ''}" data-trip="${esc(t.id)}" style="${place(t.a, t.b)};--c:${esc(colorOfTrip(t))}" tabindex="-1" aria-label="${esc(obj.name)}, ${esc(tripName(t))}"></button>`;
     const rowOf = (l) => `<div class="tl-line-row">${l.trips.filter((t) => inSight(t.a, t.b)).map((t) => line(t, l.obj)).join('')}</div>`;
     let html;
+    // (a trip that fleets make together is one)
     const band = (list, cls, color, who) => {
-      const dens = tripDensity(list.filter((t) => t.kind === 'trip')), most = Math.max(1, ...dens.map((d) => d.n));
+      const dens = tripDensity(list.filter((t) => t.kind === 'trip' && !(who && t.shared))), most = Math.max(1, ...dens.map((d) => d.n));
       return `<div class="tl-line-row ${cls}">${dens.filter((d) => inSight(d.a, d.b)).map((d) => `<i data-n="${d.n}" data-who="${esc(who)}" style="${place(d.a, d.b)};opacity:${(0.3 + 0.7 * (d.n / most)).toFixed(2)}${color ? `;background:${esc(color)}` : ''}"></i>`).join('')}</div>`;
     };
     const named = tree.filter((g) => g.name !== '');
@@ -258,28 +262,42 @@ export function initTimeline(app) {
     const ships = g.shipsOf(o.id).length, opened = ships > 0 && isOpenGroup(o.id), leader = isFleet(o) ? g.fleetOf(o.id) : null;
     const bars = shown.map((t, i) => {
       const x1 = px(Math.min(t.b, start + span)), w = x1 - px(Math.max(t.a, start));
-      const color = colorOfTrip(t), whose = t.shared ? s.ctx.byId.get(t.shared)?.name ?? '' : '';
+      const color = colorOfTrip(t), whose = companions(t);
       const full = `${tripName(t)}${whose ? ` · with ${whose}` : ''}`, half = `→ ${t.to || 'open space'}`;
       const label = t.kind === 'drift' ? (w > 60 ? 'drifting' : '') : w > textWidth(full) * 1.08 + 14 ? full : w > textWidth(half) * 1.08 + 14 ? half : '';
       // no room in the bar: after it, if the next one leaves enough
       const free = (shown[i + 1] ? px(shown[i + 1].a) : width) - x1 - 12;
       const beside = label || t.kind === 'drift' || t.b > start + span ? '' : free > textWidth(full) ? full : free > textWidth(half) ? half : '';
-      return `<button class="tl-bar${t.kind === 'drift' ? ' drift' : ''}${t.cut ? ' cut' : ''}${t.shared ? ' shared' : ''}" data-trip="${esc(t.id)}" style="${place(t.a, t.b)};--c:${esc(color)};--ink:${t.shared ? '#f2f5fa' : inkOn(color)}" aria-label="${esc(o.name)}, ${esc(full)}">${label ? `<span>${esc(label)}</span>` : ''}</button>${beside ? `<span class="tl-beside" style="left:${(x1 + 5).toFixed(1)}px">${esc(beside)}</span>` : ''}`;
+      return `<button class="tl-bar${t.kind === 'drift' ? ' drift' : ''}${t.cut ? ' cut' : ''}${whose ? ' joint' : ''}${t.shared ? ' shared' : ''}" data-trip="${esc(t.id)}" style="${place(t.a, t.b)};--c:${esc(color)};--ink:${whose ? '#f2f5fa' : inkOn(color)}" aria-label="${esc(o.name)}, ${esc(full)}">${whose ? stripes(t) : ''}${label ? `<span>${esc(label)}</span>` : ''}</button>${beside ? `<span class="tl-beside" style="left:${(x1 + 5).toFixed(1)}px">${esc(beside)}</span>` : ''}`;
     }).join('');
     // (on a short bar the flip is only drawn: it sits in the middle, where a click is meant for the bar)
     const marks = shown.flatMap((t) => t.marks.filter((m) => (marksOn || m.kind === 'impact') && m.jd >= start && m.jd <= start + span)
       .map((m) => markBtn(m, m.kind === 'flip' && px(t.b) - px(t.a) < SHORT_BAR_PX ? ' quiet' : ''))).join('');
-    return `<div class="tl-row lane${hi ? ' hi' : ''}" data-lane="${esc(o.id)}" style="top:${top}px;--d:${r.depth}"><div class="tl-head">${r.fac ? `<i class="tl-dot" style="background:${esc(r.fac.color ?? '#7d8798')}" title="${esc(r.fac.name)}"></i>` : ''}${ships ? `<button class="tl-tw" data-fold="${esc(o.id)}" aria-expanded="${opened}" title="${opened ? 'Hide' : 'Show'} the ships of ${esc(o.name)}">${opened ? '▾' : '▸'}</button>` : s.factions.length && !r.fac ? '<span class="tl-tw"></span>' : ''}<button class="tl-name" data-obj="${esc(o.id)}" title="Select ${esc(o.name)}">${esc(o.name)}</button>${ships ? `<span class="tl-x">×${ships}</span>` : ''}${leader ? `<span class="tl-n" title="It travels with ${esc(nameOf(leader))}, which sets the course">with ${esc(nameOf(leader))}</span>` : r.fac ? `<span class="tl-n">${esc(r.fac.name)}</span>` : ''}</div><div class="tl-track">${bars}${marks}</div></div>`;
+    return `<div class="tl-row lane${hi ? ' hi' : ''}" data-lane="${esc(o.id)}" style="top:${top}px;--d:${r.depth}"><div class="tl-head">${r.fac ? `<i class="tl-dot" style="background:${esc(r.fac.color ?? '#7d8798')}" title="${esc(r.fac.name)}"></i>` : ''}${ships ? `<button class="tl-tw" data-fold="${esc(o.id)}" aria-expanded="${opened}" title="${opened ? 'Hide' : 'Show'} the ships of ${esc(o.name)}">${opened ? '▾' : '▸'}</button>` : s.factions.length && !r.fac ? '<span class="tl-tw"></span>' : ''}<button class="tl-name" data-obj="${esc(o.id)}" title="Select ${esc(o.name)}">${esc(o.name)}</button>${ships ? `<span class="tl-x">×${ships}</span>` : ''}${leader ? `<span class="tl-n" title="It travels with ${esc(nameOf(leader))}, which sets the course">with ${esc(nameOf(leader))}</span>` : isFleet(o) && g.attachedTo(o.id).length ? `<span class="tl-n" title="It sets the course for ${esc(g.bodyOf(o.id).slice(1).map(nameOf).join(', '))}">with ${esc(someNames(g.bodyOf(o.id).slice(1).map(nameOf), 1))}</span>` : r.fac ? `<span class="tl-n">${esc(r.fac.name)}</span>` : ''}</div><div class="tl-track">${bars}${marks}</div></div>`;
   }
 
   const nameOf = (id) => store.get().ctx.byId.get(id)?.name ?? '';
+  const partyOf = (t) => (together.get(rootOf(t)) ?? [t]).filter((x) => x === t || (x.a < t.b && x.b > t.a));
+  /** Who else makes this trip: "First Fleet", "Home Guard and 1 more"; '' for a trip that one makes alone. */
+  function companions(t) {
+    const others = [...new Set(partyOf(t).filter((x) => x !== t).sort((x, y) => !!x.shared - !!y.shared).map((x) => nameOf(x.objId)))];
+    return others.length > 2 ? `${others[0]} and ${others.length - 1} more` : others.join(' and ');
+  }
+  /** The part of a bar that others share, striped in the colours of all of them, the leading fleet's first: the same on every one of their lanes. */
+  function stripes(t) {
+    const party = partyOf(t).sort((x, y) => !!x.shared - !!y.shared), colors = [...new Set(party.map(colorOfTrip))], a = Math.max(t.a, start), b = Math.min(t.b, start + span);
+    const [from, to] = [Math.max(a, Math.min(...party.filter((x) => x.shared).map((x) => x.a))), Math.min(b, Math.max(...party.filter((x) => x.shared).map((x) => x.b)))];
+    if (!(to > from)) return '';
+    const bands = colors.length > 1 ? colors.map((c) => `color-mix(in srgb, ${c} 78%, #10141c)`) : [`color-mix(in srgb, ${colors[0]} 66%, #10141c)`, `color-mix(in srgb, ${colors[0]} 38%, #10141c)`];
+    return `<i class="tl-stripes" style="left:${(((from - a) / (b - a)) * 100).toFixed(2)}%;width:${(((to - from) / (b - a)) * 100).toFixed(2)}%;background:repeating-linear-gradient(-45deg, ${esc(bands.map((c, i) => `${c} ${i * 7}px ${(i + 1) * 7}px`).join(', '))})"></i>`;
+  }
   /** The ships of an opened fleet, by name: they make its trips. */
   const shipsHtml = (r, sel, top) => `<div class="tl-row ships" style="top:${top}px;--d:${r.depth}"><div class="tl-head"><span class="tl-its">${r.first ? 'Its ships, on every trip of it' : ''}</span></div><div class="tl-names">${r.ids.map((id) => `<button data-obj="${esc(id)}" class="${selectedIds().includes(id) ? 'on' : ''}" title="Select ${esc(nameOf(id))}">${esc(nameOf(id))}</button>`).join('')}</div></div>`;
 
   /** A named group: folded, when anything of it is under way; its impacts always. */
   function groupHtml(r, sel, top) {
     const g = r.group, all = tripsIn(g), real = all.filter((t) => t.kind === 'trip'), jd = store.get().jd;
-    const under = new Set(real.filter((t) => t.a <= jd && t.b > jd).map((t) => t.objId)).size;
+    const under = movers(all, jd, store.get().ctx).text;
     const has = (x) => x.lanes.some((l) => sel.has(l.obj.id)) || x.groups.some(has);
     const objs = store.get().ctx.byId;
     const blocks = mergeTrips(real).filter((b) => inSight(b.a, b.b)).map((b) => {
@@ -288,7 +306,7 @@ export function initTimeline(app) {
       const text = b.trips.length === 1 ? `${names[0]} → ${b.trips[0].to}` : `${b.trips.length} trips: ${someNames(names, 4)}`;
       return `<button class="tl-block" data-fold="${esc(g.id)}" data-tip="${esc(text)}" style="${place(b.a, b.b)};--c:${esc(g.color ?? '#7d8798')}" tabindex="-1">${!r.open && w > textWidth(text) * 1.08 + 14 ? `<span>${esc(text)}</span>` : ''}</button>`;
     }).join('');
-    return `<div class="tl-row group${!r.open && has(g) ? ' hi' : ''}" data-group="${esc(g.id)}" style="top:${top}px;--d:${r.depth}"><div class="tl-head"><button class="tl-fold" data-fold="${esc(g.id)}" aria-expanded="${r.open}" title="${r.open ? 'Fold' : 'Open'} ${esc(g.name)}">${r.open ? '▾' : '▸'}<i style="background:${esc(g.color ?? '#7d8798')}"></i><b>${esc(g.name)}</b></button><span class="tl-n">${under ? `${under} under way` : ''}</span></div><div class="tl-track">${blocks}${impacts(all).map((m) => markBtn(m)).join('')}</div></div>`;
+    return `<div class="tl-row group${!r.open && has(g) ? ' hi' : ''}" data-group="${esc(g.id)}" style="top:${top}px;--d:${r.depth}"><div class="tl-head"><button class="tl-fold" data-fold="${esc(g.id)}" aria-expanded="${r.open}" title="${r.open ? 'Fold' : 'Open'} ${esc(g.name)}">${r.open ? '▾' : '▸'}<i style="background:${esc(g.color ?? '#7d8798')}"></i><b>${esc(g.name)}</b></button><span class="tl-n" title="${under ? `${under} under way` : ''}">${under ? `${under} under way` : ''}</span></div><div class="tl-track">${blocks}${impacts(all).map((m) => markBtn(m)).join('')}</div></div>`;
   }
 
   // ---------------------------------------------------------------- the clock's line, the measured gap, the line above
@@ -325,8 +343,8 @@ export function initTimeline(app) {
     const up = nextUp(shownTrips, eventsShown(s), s.jd);
     const nameOf = (t) => s.ctx.byId.get(t.objId)?.name ?? '';
     const parts = [];
-    const going = new Set(up.underWay.map((x) => x.objId)), fleets = [...going].filter((id) => isFleet(s.ctx.byId.get(id))).length, single = going.size - fleets;
-    if (going.size > 1) parts.push(`<span>Under way: ${[fleets && plural(fleets, 'fleet'), single && plural(single, 'ship')].filter(Boolean).join(', ')}</span>`);
+    const going = movers(shownTrips, s.jd, s.ctx);
+    if (going.ids.size > 1) parts.push(`<span>Under way: ${going.text}</span>`);
     const t = up.arrival ?? up.departure;
     if (t) {
       const text = t === up.arrival ? `Next arrival: ${nameOf(t)} ${/^where /.test(t.to) ? '' : 'at '}${t.to} ${soonText(t.b, s.jd)}` : `Next: ${nameOf(t)} → ${t.to || 'open space'}, leaving ${soonText(t.a, s.jd)}`;
@@ -347,6 +365,9 @@ export function initTimeline(app) {
     shownTrips = f ? getTrips().filter(f.trip) : getTrips();
     ms = getMilestones();
     byTrip = new Map(shownTrips.map((t) => [t.id, t]));
+    together = new Map();
+    for (const t of getTrips()) { const r = rootOf(t); if (!together.has(r)) together.set(r, []); together.get(r).push(t); }
+    for (const [r, l] of together) if (l.length < 2) together.delete(r);
     tree = laneTree(s.objects, shownTrips, grouping);
     epoch = groupsNow(s).epoch;
     lineUp();
@@ -451,7 +472,7 @@ export function initTimeline(app) {
     if (trip) {
       const t = byTrip.get(trip.dataset.trip), o = t && s.ctx.byId.get(t.objId);
       if (o && t.kind === 'drift') return `<b>${esc(o.name)}</b>: engines off, drifting since ${shortDate(t.a)} ${muted(`(${fromClock(t.a, jd)})`)}${Number.isFinite(t.b) ? `, until ${shortDate(t.b)} ${muted(`(${fromClock(t.b, jd)})`)}` : ''}`;
-      if (o) return `<b>${esc(o.name)}</b>${t.shared ? ` with ${esc(nameOf(t.shared))}` : ''}: ${esc(t.from || 'open space')} to ${esc(t.to || 'open space')}, ${gapText(t.b - t.a)}${t.cut ? ' (not completed)' : ''} · leaves ${shortDate(t.a)} ${muted(`(${fromClock(t.a, jd)})`)}, ${t.cut ? 'engines cut' : 'arrives'} ${shortDate(t.b)} ${muted(`(${fromClock(t.b, jd)})`)}${t.marks.filter((m) => m.kind === 'flip').map((m) => ` ${muted(`· flips ${shortDate(m.jd)} (${fromClock(m.jd, jd)})`)}`).join('')}`;
+      if (o) return `<b>${esc(o.name)}</b>${companions(t) ? ` with ${esc(companions(t))}` : ''}: ${esc(t.from || 'open space')} to ${esc(t.to || 'open space')}, ${gapText(t.b - t.a)}${t.cut ? ' (not completed)' : ''} · leaves ${shortDate(t.a)} ${muted(`(${fromClock(t.a, jd)})`)}, ${t.cut ? 'engines cut' : 'arrives'} ${shortDate(t.b)} ${muted(`(${fromClock(t.b, jd)})`)}${t.marks.filter((m) => m.kind === 'flip').map((m) => ` ${muted(`· flips ${shortDate(m.jd)} (${fromClock(m.jd, jd)})`)}`).join('')}`;
     }
     const band = el.closest('[data-n]');
     if (band) return `${band.dataset.who ? `<b>${esc(band.dataset.who)}</b>: ` : ''}<b>${plural(Number(band.dataset.n), band.dataset.who ? 'trip' : 'ship')} under way</b> ${muted('· “More” shows each of them')}`;

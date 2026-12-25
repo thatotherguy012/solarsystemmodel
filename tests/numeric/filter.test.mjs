@@ -54,12 +54,13 @@ test('a filter by tag shows a fleet with its ships, and by place what is there o
 
 test('what there is to choose from: each with its number of ships, a fleet counted by the ships in it', () => {
   const c = filterChoices(stateAt(WAR_T0, null));
-  const ships = (id) => war.objects.filter((o) => o.faction === id && o.type !== 'fleet').length;
-  assert.deepEqual(c.factions.map((f) => [f.name, f.n]), war.factions.map((f) => [f.name, ships(f.id)]));
-  assert.equal(c.none, 0);
-  assert.equal(c.tags.find((t) => t.id === 'Act 3').n, 11);
-  assert.equal(c.places.reduce((n, p) => n + p.n, 0), war.objects.filter((o) => o.type !== 'fleet').length);
-  assert.ok(c.places.every((p) => p.name && p.n > 0));
+  const ships = (id) => war.objects.filter((o) => o.faction === id && o.type === 'ship').length;
+  // (in words that say what is counted: ships, or things where there are no ships)
+  assert.deepEqual(c.factions.map((f) => [f.name, f.text]), war.factions.map((f) => [f.name, `${ships(f.id)} ships`]));
+  assert.equal(c.none, '');
+  assert.equal(c.tags.find((t) => t.id === 'Act 3').text, '11 ships');
+  assert.equal(c.places.reduce((n, p) => n + (/ship/.test(p.text) ? parseInt(p.text, 10) : 0), 0), war.objects.filter((o) => o.type === 'ship').length);
+  assert.ok(c.places.every((p) => p.name && /^\d+ (ship|thing)s?$/.test(p.text)));
 });
 
 test('a fleet that changed sides shows in each faction the trips it made for it', () => {

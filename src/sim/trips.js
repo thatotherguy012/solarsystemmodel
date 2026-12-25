@@ -216,6 +216,16 @@ export function nextUp(trips, events, jd) {
 }
 
 /**
+ * What is under way at a date, as it is counted wherever it is said: { fleets, ships } (a ship in a fleet goes with its fleet; a fleet
+ * that travels with another is a fleet too), and in words: "2 fleets and 3 ships", or '' for nothing.
+ */
+export function movers(trips, jd, ctx) {
+  const ids = new Set(trips.filter((t) => t.kind === 'trip' && t.a <= jd && t.b > jd).map((t) => t.objId)), fleets = [...ids].filter((id) => isFleet(ctx.byId.get(id))).length, ships = ids.size - fleets;
+  const say = (n, w) => (n ? `${n} ${w}${n === 1 ? '' : 's'}` : '');
+  return { ids, fleets, ships, text: [say(fleets, 'fleet'), say(ships, 'ship')].filter(Boolean).join(' and ') };
+}
+
+/**
  * The moments that "previous" and "next" stop at: story events, departures and arrivals, by date; those at the same
  * minute are one stop. An event of the user's that says what a milestone says ("Ardent arrives Mars" beside "Ardent
  * arrives at Mars") is said once, in the user's words.

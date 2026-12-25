@@ -66,7 +66,7 @@ test('a ship that joins keeps the trips it made before; one that leaves a fleet 
   const ctx = context(objects), arrive = objects[1].motion.stops[1].arriveJd, joined = arrive + 5;
   assert.equal(F.whyNotJoin(objects[1], objects[0], T + 3, ctx), 'Kestrel is not where Home Guard is on this date, so it cannot be put in it now.');
   assert.equal(F.whyNotJoin(objects[1], objects[0], joined, ctx), null);
-  assert.equal(F.laterPlans(objects[1], joined, ctx), 'Ceres', 'what goes when it joins');
+  assert.equal(F.laterPlans(objects[1], joined, ctx).text, 'Mars → Ceres', 'what goes when it joins');
   const l1 = F.joinFleet(objects, ['k'], 'f', joined, ctx), c1 = context(l1);
   sound(c1);
   assert.deepEqual(F.staysOf(by(l1, 'k')), [{ fleet: 'f', from: joined, until: Infinity, stop: 2 }]);
@@ -139,7 +139,7 @@ test('a course set for a ship in a fleet takes it out of the fleet at that momen
   assert.ok(p1.ok);
   const m1 = p1.apply(true), alone = planCourse(ship('x', 'X', at('earth')), { ref: 'jupiter' }, {}, arrive + 3, ctx).apply(true);
   assert.equal(m1.stops.at(-1).arriveJd, alone.stops.at(-1).arriveJd, 'the same trip as that of a ship at Earth');
-  const l1 = [objects[0], F.leftByCourse(objects[1], m1, arrive + 3, 'navy')], c1 = context(l1);
+  const l1 = [objects[0], F.leftByCourse(objects[1], m1, arrive + 3, () => 'navy', ctx)], c1 = context(l1);
   sound(c1);
   assert.equal(l1[1].faction, 'navy', 'it stays in the faction of its fleet');
   assert.equal(F.fleetAt(l1[1], arrive + 2.9), 'f');
@@ -232,7 +232,8 @@ test('deleting a fleet: its ships make its trips as their own, exactly, whenever
   const before = context(list);
   sound(before);
   const said = describeDeletion('f', before, s1.arriveJd + 7);
-  assert.equal(said[0].name, '8 ships (Always, Late, Early, Leaver, Stayer and 3 more)');
+  assert.equal(said[0].name, '5 ships (Always, Late, Early, Visitor, Rejoins)');
+  assert.deepEqual([said[1].name, said[1].text], ['3 ships (Leaver, Stayer, Sender)', 'are not in it on this date, but are earlier in the scenario: they keep the trips and dates of that time, each as a ship on its own.']);
   assert.equal(said[0].text, 'stay, each as a ship on its own, with the trips and dates it had in the fleet, in the faction of the fleet.');
   assert.match(said.find((d) => d.id === 'g').text, /^is attached to it: it goes on with the same trips and dates, on its own, and is no longer attached to anything\.$/);
   const res = withoutObject('f', list, before), after = context(res.objects);
@@ -382,8 +383,8 @@ test('a ship whose trip has become longer than the date it was to join another f
   const f = fleet('f', 'Second Fleet', at('earth')), g = fleet('g', 'Mars Guard', at('mars'));
   let list = [f, g, ship('s', 'Ares', at('earth'))];
   list = F.joinFleet(list, ['s'], 'f', T, context(list));
-  list = F.leaveFleet(list, ['s'], T + 10, context(list), noFaction);
-  const c = context(list), o = by(list, 's'), plan = planCourse(o, { ref: 'mars' }, { mode: 'rendezvous' }, T + 10, c);
+  list = F.leaveFleet(list, ['s'], T + 60, context(list), noFaction);
+  const c = context(list), o = by(list, 's'), plan = planCourse(o, { ref: 'mars' }, { mode: 'rendezvous' }, T + 60, c);
   list = list.map((x) => (x.id === 's' ? { ...x, motion: plan.apply(true) } : x));
   const arrives = by(list, 's').motion.stops.at(-1).arriveJd;
   list = F.joinFleet(list, ['s'], 'g', arrives + 3, context(list));

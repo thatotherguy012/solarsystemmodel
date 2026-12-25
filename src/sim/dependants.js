@@ -40,10 +40,10 @@
 // set aside, with nothing pointing at the deleted thing.
 import {
   isHold, isSetAside, nameOf, parentName, routePhase, referencedIds, directRefs, positionOf, checkTrips, DRIVE_TYPES,
-  keptRefsOf, keptDef, defineKept, keptName, isKeptId, isJoined, carrierAt, createContext, stopFrameBody,
+  keptRefsOf, keptDef, defineKept, keptName, isKeptId, isJoined, carrierAt, createContext, stopFrameBody, legData, terminalDrift,
 } from './custom.js';
 import { perturberIdFor } from './ephemeris.js';
-import { onItsOwn, isFleet, staysOf } from './fleets.js';
+import { onItsOwn, isFleet, staysOf, memberAt } from './fleets.js';
 
 const clone = (x) => structuredClone(x);
 const isPlaced = (m) => m?.kind === 'orbit' || m?.kind === 'colocated';
@@ -115,21 +115,31 @@ export function describeDeletion(id, ctx, jd) {
   const hasTrip = X.motion?.kind === 'route';
   const lost = noPlaceToKeep(X, ctx);
   const all = dependantsOf(id, ctx), out = [];
-  // the ships of a fleet are one line, however many; each fleet attached to it has its own
-  const ships = all.filter((d) => !isFleet(d.obj) && d.links[0].how === 'member' && d.links.length === 1).map((d) => d.obj);
+  // the ships of a fleet are one line, however many; each fleet attached to it has its own. The question is asked on a date: its ships are
+  // those that are in it then; those that were in it before, or join it later, are said to be so.
+  const inIt = (o) => memberAt(o, jd, ctx)?.fleet === id, everIn = all.filter((d) => !isFleet(d.obj) && d.links[0].how === 'member' && d.links.length === 1).map((d) => d.obj);
+  const ships = everIn.filter(inIt), once = everIn.filter((o) => !inIt(o));
+  /** When it was in it, or with it, seen from this date: "earlier", "later", or both. */
+  const when = (list) => { const stays = list.flatMap((o) => staysOf(o).filter((b) => b.fleet === id)), past = stays.some((b) => b.until <= jd), next = stays.some((b) => b.from > jd); return past && next ? 'at another time in the scenario' : next ? 'later in the scenario' : 'earlier in the scenario'; };
+  const named = (list) => { const names = list.map((o) => o.name), n = names.length; return n === 1 ? names[0] : `${n} ships (${n <= 6 ? names.join(', ') : `${names.slice(0, 5).join(', ')} and ${n - 5} more`})`; };
   if (ships.length) {
-    const names = ships.map((o) => o.name), n = names.length;
-    const who = n === 1 ? names[0] : `${n} ships (${n <= 6 ? names.join(', ') : `${names.slice(0, 5).join(', ')} and ${n - 5} more`})`;
+    const n = ships.length, who = named(ships);
     const then = lost ? `${n === 1 ? 'has' : 'have'} no place either: ${X.name} is set aside. ${n === 1 ? 'It stays' : 'They stay'} set aside until you edit ${n === 1 ? 'it' : 'them'}`
       : hasTrip ? `${n === 1 ? 'stays, as a ship' : 'stay, each as a ship'} on its own, with the trips and dates it had in the fleet` : `${n === 1 ? 'stays' : 'stay'} where ${n === 1 ? 'it is, as a ship' : 'they are, each as a ship'} on its own`;
     out.push({ id: ships[0].id, ids: ships.map((o) => o.id), name: who, text: `${then}${X.faction || X.factionWas ? ', in the faction of the fleet' : ''}.` });
   }
-  const others = all.filter((d) => !ships.includes(d.obj));
+  if (once.length) {
+    const n = once.length, one = n === 1;
+    out.push({ id: once[0].id, ids: once.map((o) => o.id), name: named(once), text: lost ? `${one ? 'is' : 'are'} in it ${when(once)}, and ${one ? 'has' : 'have'} no place for that time either: ${X.name} is set aside.`
+      : `${one ? 'is' : 'are'} not in it on this date, but ${one ? 'is' : 'are'} ${when(once)}: ${one ? 'it keeps' : 'they keep'} the trips and dates of that time, ${one ? 'as a ship' : 'each as a ship'} on its own.` });
+  }
+  const others = all.filter((d) => !everIn.includes(d.obj));
   return [...out, ...others.map(({ obj: o, links }) => {
     const own = `as ${KIND_WORD[o.type] ?? 'a thing'} on its own`;
     const parts = [];
     for (const l of links) {
       if (l.how === 'member') {
+        if (!inIt(o) && !lost) { parts.push(`is not ${isFleet(o) ? 'attached to' : 'in'} it on this date, but is ${when([o])}: it keeps the trips and dates of that time, on its own`); continue; }
         const what = isFleet(o) ? 'is attached to it' : 'is a ship of it', root = carrierAt(id, jd, ctx)?.obj, on = isFleet(o) && root && root.id !== id && isFleet(root) ? root : null;
         parts.push(lost ? `${what}: ${X.name} has no place itself (it is set aside), so ${o.name} will have none either and stays set aside until you edit it`
           : `${what}: it goes on ${hasTrip ? 'with the same trips and dates' : 'where it is'}, on its own${isFleet(o) ? on ? `, and stays with ${on.name}, to which ${X.name} is attached` : ', and is no longer attached to anything' : ''}`);
@@ -253,7 +263,8 @@ function motionWithout(m, X, K, where) {
  * file.
  */
 function keptPlace(s, motion, was, at = null, keptId = null) {
-  const { ref: _r, kind: _k, motion: _m, x: _x, y: _y, z: _z, keptId: _n, joined: _j, ...rest } = s;
+  const { ref: _r, kind: _k, motion: _m, x: _x, y: _y, z: _z, keptId: _n, joined, ...rest } = s;
+  if (joined) rest.atWorld = true; // (it was in that fleet: its trips from there leave from the world where the fleet stood)
   const point = Array.isArray(at) && at.length === 3 && at.every(Number.isFinite) ? { x: at[0], y: at[1], z: at[2] } : {};
   return { ...rest, ref: null, kind: 'hold', ...(motion ? { motion } : {}), was: s.was ?? was, ...(keptId ? { keptId } : {}), ...point };
 }
@@ -311,9 +322,26 @@ function sameCourse(id, before, after, X) {
   const dates = marks.flatMap((t, i) => [t - 1e-3, t + 1e-3, ...(marks[i + 1] > t + 0.01 ? [t + (marks[i + 1] - t) * 0.31, t + (marks[i + 1] - t) * 0.77] : [])]);
   for (const t of new Set([marks[0] - 30, ...dates, marks[marks.length - 1] + 40, marks[marks.length - 1] + 900])) {
     if (!(apart(t) < 3e-15)) return false; // (half a millimetre)
+    // (and it will still be so when the exact course has been worked out: that is one and the same job, or it is not the same course)
+    if (flown(id, t, before) !== flown(id, t, after)) return false;
   }
   return true;
 }
+
+/** What an object is flying at a date, wherever it is parked or docked: the name of the job that works that trip out; '' at rest. */
+function flown(id, jd, ctx, depth = 0) {
+  const o = ctx.byId.get(id) ?? keptDef(id), m = o?.motion;
+  if (!m || depth > 40) return '';
+  const at = (s) => (s?.ref ? flown(s.ref, jd, ctx, depth + 1) : s?.keptId ? flown(s.keptId, jd, ctx, depth + 1) : s?.motion ? carried(s.motion) : '');
+  const carried = (x) => (x.parent || x.parentKeptId ? flown(x.parent ?? x.parentKeptId, jd, ctx, depth + 1) : '');
+  if (m.kind !== 'route') return carried(m);
+  const ph = routePhase(m, jd);
+  if (ph.kind === 'transit') { const l = legData(o, ph.leg, ctx); return l.profile === 'drift' && l.drift ? drifts(l.drift) : l.thrustKey ?? l.nbodyKey ?? l.auditKey ?? l.driftKey ?? l.profile; }
+  if (ph.stop == null) return '';
+  const drift = ph.kind === 'arrived' ? terminalDrift(o, ctx) : null;
+  return drift ? drifts(drift) : at(m.stops[ph.stop]);
+}
+const drifts = (src) => `drift|${src.t}|${src.r}|${src.v}`;
 
 function rewritten(id, objects, ctx, asKept) {
   const X = ctx.byId.get(id);

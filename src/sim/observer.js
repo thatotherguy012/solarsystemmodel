@@ -27,7 +27,7 @@ import { surfaceOf } from '../data/surfaces.js';
 import { getBody, getState, getStateUncached, getBodyFrame, getMu, getPerturbers } from './ephemeris.js';
 import {
   customState, routePhase, legData, legState, legSolution, legNbody, legThrustRefined, driftResult, driftState,
-  terminalDrift, stopStateOf, stopFrameBody, stopFrameBodyOf, isWaypoint, isHold, isFlybyStop, existsAt, nameOf, MAX_DEPTH, isKeptPlace, stopStandIn,
+  terminalDrift, stopStateOf, stopFrameBody, stopFrameBodyOf, isWaypoint, isHold, isFlybyStop, existsAt, nameOf, MAX_DEPTH, isKeptPlace, stopStandIn, isJoined,
 } from './custom.js';
 import { stopGravity, defaultParkAltKm } from './legPhysics.js';
 
@@ -505,7 +505,7 @@ function motionObserver(obj, motion, state, jd, ctx, st, depth) {
     }
     const parent = ctx?.byId?.get(m.parent);
     if (!parent) return fail('missing', `${name}: the thing it is attached to (${m.parent}) is missing`);
-    return relabel(objectObserver(parent, jd, ctx, st, depth + 1), name, id, 'docked at');
+    return relabel(objectObserver(isJoined(m) ? always(parent) : parent, jd, ctx, st, depth + 1), name, id, 'docked at');
   }
   if (m.kind === 'orbit') {
     const s = state();
@@ -547,6 +547,9 @@ const stopName = (stop, ctx) => {
   return 'a point in space';
 };
 
+/** A fleet for one of its ships: that is there also before the fleet is formed, and after it has ended (src/sim/fleets.js). */
+const always = (o) => (o.existsFromJd == null && o.existsUntilJd == null ? o : { ...o, existsFromJd: null, existsUntilJd: null });
+
 /** A ship waiting at a route stop. */
 function stopObserver(obj, stop, jd, ctx, st, depth) {
   const name = obj.name || 'This ship', id = obj.id ?? null;
@@ -557,7 +560,7 @@ function stopObserver(obj, stop, jd, ctx, st, depth) {
     }
     const other = ctx.byId.get(stop.ref);
     if (!other) return fail('missing', `${name}: the stop it is waiting at (${stop.ref}) is missing`);
-    return relabel(objectObserver(other, jd, ctx, st, depth + 1), name, id, 'docked at');
+    return relabel(objectObserver(isJoined(stop) ? always(other) : other, jd, ctx, st, depth + 1), name, id, 'docked at');
   }
   if (isKeptPlace(stop)) {
     // the place of something deleted since: stood at exactly as that thing was stood at

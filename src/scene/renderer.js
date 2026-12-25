@@ -8,12 +8,13 @@ import { tick } from '../sim/clock.js';
 import { getBody, hasBody, getBodyFrame } from '../sim/ephemeris.js';
 import { bodyRadiiKm } from '../astro/rotation.js';
 import { createBeThere } from './beThere.js';
-import { positionOf, routePhase, existsAt, routeAnchor, isSetAside } from '../sim/custom.js';
+import { positionOf, routePhase, existsAt, routeAnchor, isSetAside, nameOf } from '../sim/custom.js';
 import { surfacePoint } from '../sim/observer.js';
 import { createBodies, largestMoonOrbitAu } from './bodies.js';
 import { createScenic } from './scenic/index.js';
 import { QUALITY, pickQuality, createQualityGovernor } from './scenic/quality.js';
 import { createCustomObjects, readPileId } from './customObjects.js';
+import { createLabelLayout } from './labels.js';
 import { groupsOf } from '../sim/fleets.js';
 import { filterOf } from '../sim/filter.js';
 import { createGrid } from './grid.js';
@@ -585,40 +586,25 @@ export function createRenderer(container, opts) {
     g.resolve(result);
   }
 
-  // ---------------------------------------------------------------- label declutter
+  // ---------------------------------------------------------------- where the names go (labels.js)
+  const labelLayout = createLabelLayout(labelRenderer.domElement);
   function declutter(items, scenicLook = false) {
-    const cands = items.filter((it) => it.label);
-    cands.sort((a, b) => b.priority - a.priority);
-    const placed = [];
     // Scenic look: worlds are drawn at true size, so one can hide another. A name floating over the Moon's disc for a
     // planet that is really behind it reads as a mark on the Moon: hide the names of things behind a disc.
     const discs = scenicLook ? items.filter((d) => d.kind === 'body' && d.visible && !d.behind && d.r >= 6 && d.camDist > 0) : [];
-    for (const it of cands) {
-      // where the name's text begins and its middle (it is written to the right of its mark)
-      const x0 = it.kind === 'grid' ? it.x : it.x + Math.min(it.r, 400) + 4;
-      const xm = x0 + 0.5 * (it.labelW || 0);
-      // on screen: the text itself must begin inside the view (a mark just off the left edge used to leave the tail
-      // of its name, a stray letter or two, at the edge)
-      let show = it.wantLabel && !it.behind && x0 > -2 && it.x < width + 50 && it.y > -20 && it.y < height + 20;
-      if (show && scenicLook) {
+    const { ctx } = store.get();
+    labelLayout.lay(items, {
+      width, height, nameOf: (id) => nameOf(id, ctx),
+      hiddenBehind(it, x0) {
+        if (!scenicLook) return false;
         // a world so large in the view that its own name would be written across its face needs no name
-        if (it.kind === 'body' && it.r > 400) show = false;
+        if (it.kind === 'body' && it.r > 400) return true;
         // the name of something behind a nearer world: hidden when its mark, or the middle of its text, lies on
         // that world's disc (the mark of a far thing can sit just off the limb with its name across the face)
-        for (const d of discs) {
-          if (!show || d === it || !(it.camDist > 0) || !(d.camDist < it.camDist)) continue;
-          if (Math.hypot(it.x - d.x, it.y - d.y) < d.r - 1 || Math.hypot(xm - d.x, it.y - d.y) < d.r - 1) show = false;
-        }
-      }
-      if (show) {
-        const rect = [x0, it.y - 8, x0 + it.labelW, it.y + 8];
-        for (const p of placed) {
-          if (rect[0] < p[2] && rect[2] > p[0] && rect[1] < p[3] && rect[3] > p[1]) { show = false; break; }
-        }
-        if (show) placed.push(rect);
-      }
-      it.label.visible = !!show; // never undefined: the label layer hides only what is exactly false
-    }
+        const xm = x0 + 0.5 * (it.labelW || 0);
+        return it.camDist > 0 && discs.some((d) => d !== it && d.camDist < it.camDist && (Math.hypot(it.x - d.x, it.y - d.y) < d.r - 1 || Math.hypot(xm - d.x, it.y - d.y) < d.r - 1));
+      },
+    });
   }
 
   // ---------------------------------------------------------------- loop
@@ -965,6 +951,8 @@ export function createRenderer(container, opts) {
     get items() { return lastItems; },
     /** What the folded lines at a world stand for ([{ faction, ids }]), or null: see customObjects.js. */
     pileAt: (world) => custom.rowsAt(world),
+    /** What a small count ("+3") beside some marks stands for: the ids, or null (labels.js). */
+    hereAt: (id) => labelLayout.hereAt(id),
     existsAt,
     _debug: { custom, bodies, scene, belt, controls },
     hasBody,
