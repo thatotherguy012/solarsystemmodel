@@ -518,7 +518,7 @@ export function leaveFleetNow(ids) {
  */
 export function formFleet(fleet, ids, { fromStart = false } = {}) {
   const s = store.get(), all = [...s.objects, fromStart ? fleet : { ...fleet, existsFromJd: s.jd }];
-  const next = joinFleet(all, ids, fleet.id, fromStart ? null : s.jd, createContext(all));
+  const next = followed(joinFleet(all, ids, fleet.id, fromStart ? null : s.jd, createContext(all)));
   return history.step(`make the fleet ${fleet.name}`, () => store.set({ objects: next }));
 }
 

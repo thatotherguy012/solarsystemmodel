@@ -10,7 +10,7 @@ const { buildCatalog } = await import('../../src/data/catalog.js');
 const { initEphemeris } = await import('../../src/sim/ephemeris.js');
 const C = await import('../../src/sim/custom.js');
 const F = await import('../../src/sim/fleets.js');
-const { planCourse, planCutEngines, courseBase } = await import('../../src/sim/commands.js');
+const { planCourse, planCutEngines, finalCourse } = await import('../../src/sim/commands.js');
 const { withoutObject, describeDeletion } = await import('../../src/sim/dependants.js');
 const { computeTrajectoryNow } = await import('../../src/sim/trajectory.js');
 const { civilToJd, parseDateToJd } = await import('../../src/astro/time.js');
@@ -343,4 +343,79 @@ test('the war: every ship is with its fleet, the numbers are right, and an unsou
   assert.equal(c2.problems.size, 13);
   assert.match(c2.problems.get('sh-ares').why, /Ares depends on Red Guard, which is set aside/);
 });
-void courseBase;
+
+
+// ------------------------------------------------------------------ found by long random runs (tests/numeric/undo-random.test.mjs)
+
+/** Nothing but `gone` moves when it is deleted: every other object at many dates, the courses worked out exactly. */
+function nothingMoves(list, gone, ends = [-20, 320]) {
+  const c1 = context(list), out = withoutObject(gone, list, c1).objects, c2 = context(out);
+  const exact = (c, l) => { for (let k = 0; k < 2; k++) for (const o of l) C.settleDrift(o, T + 400, c); };
+  exact(c1, list); exact(c2, out);
+  sound(c2);
+  for (const o of out) for (const t of dates(T + ends[0], T + ends[1], 60)) assert.ok(apart(o.id, o.id, t, c1, c2) < 1e-5, `${o.name} moved ${apart(o.id, o.id, t, c1, c2)} km on day ${(t - T).toFixed(1)}`);
+  return out;
+}
+
+test('a deleted fleet that had flown through its target: a ship that left it out there, years of drift later, stays on that course', () => {
+  const f = fleet('f', 'Runner', trip('earth', 0, { ref: 'mars', leg: { profile: 'thrust', mode: 'intercept', accelG: 0.02 } }));
+  let list = [f, ship('s', 'Ares', inFleet('f')), ship('u', 'Hellas', inFleet('f'))];
+  const c = context(list);
+  assert.ok(C.terminalDrift(f, c), 'it flies on');
+  list = F.leaveFleet(list, ['s'], T + 200, c, noFaction);
+  const out = nothingMoves(list, 'f');
+  const s = by(out, 's').motion.stops;
+  assert.deepEqual(s.slice(0, 2).map((x) => x.ref), ['earth', 'mars'], 'and it still says where it went');
+  assert.equal(by(out, 'u').motion.stops.length, 2);
+});
+
+test('a ship that left at the very moment its fleet set out has that trip as its own when the fleet is deleted', () => {
+  const f = fleet('f', 'Runner', route([{ ref: 'mars', departStr: String(T - 90) }, { ref: 'earth', departStr: '+30' }, { ref: 'ceres' }]));
+  const go = f.motion.stops[1].departJd;
+  const list = F.leaveFleet([f, ship('s', 'Ares', inFleet('f'))], ['s'], go, context([f, ship('s', 'Ares', inFleet('f'))]), noFaction);
+  const s = by(nothingMoves(list, 'f', [-120, 320]), 's').motion.stops;
+  assert.ok(!JSON.stringify(s).includes('along') && !JSON.stringify(s).includes('gone:'), JSON.stringify(s));
+  assert.deepEqual(s.map((x) => x.ref).filter((x, i, a) => x !== a[i - 1]), ['mars', 'earth', 'ceres']);
+});
+
+test('a ship whose trip has become longer than the date it was to join another fleet stays where it arrives, and that is said', () => {
+  const f = fleet('f', 'Second Fleet', at('earth')), g = fleet('g', 'Mars Guard', at('mars'));
+  let list = [f, g, ship('s', 'Ares', at('earth'))];
+  list = F.joinFleet(list, ['s'], 'f', T, context(list));
+  list = F.leaveFleet(list, ['s'], T + 10, context(list), noFaction);
+  const c = context(list), o = by(list, 's'), plan = planCourse(o, { ref: 'mars' }, { mode: 'rendezvous' }, T + 10, c);
+  list = list.map((x) => (x.id === 's' ? { ...x, motion: plan.apply(true) } : x));
+  const arrives = by(list, 's').motion.stops.at(-1).arriveJd;
+  list = F.joinFleet(list, ['s'], 'g', arrives + 3, context(list));
+  assert.equal(F.fleetAt(by(list, 's'), arrives + 5), 'g');
+  // now the fleet it was in goes to Jupiter before it leaves: from there Mars is much further
+  const before = context(list), far = trip('earth', 1, { ref: 'jupiter' });
+  const r = F.followFleets(list.map((x) => (x.id === 'f' ? { ...x, motion: far } : x)), before), now = by(r.objects, 's');
+  assert.deepEqual(r.missed.map((m) => [m.id, m.fleet]), [['s', 'g']]);
+  const last = now.motion.stops.at(-1);
+  assert.ok(last.ref === 'mars' && last.departJd == null && last.arriveJd > arrives + 3, JSON.stringify(now.motion));
+  sound(context(r.objects));
+});
+
+test('a fleet cannot be sent to a ship that leaves it only later: that is said, and nothing is set aside', () => {
+  const f = fleet('f', 'Grand Fleet', trip('earth', 0, { ref: 'mars' }), { drive: { kind: 'torch', accelG: 0.01 } });
+  const arrives = f.motion.stops[1].arriveJd;
+  let list = [f, ship('s', 'Lynx', inFleet('f'))];
+  list = F.leaveFleet(list, ['s'], arrives + 20, context(list), noFaction);
+  const c = context(list), plan = planCourse(f, { ref: 's' }, { mode: 'rendezvous' }, T + 3, c);
+  const res = plan.ok ? finalCourse(f, plan, list) : plan;
+  assert.equal(res.ok, false);
+  assert.match(res.reason, /Lynx/);
+  assert.doesNotMatch(res.reason, /undefined|\bs\b is/);
+});
+
+test('a trip to a ship is the same trip when that ship joins a fleet, or leaves it, where it is', () => {
+  const first = [fleet('g', 'Mars Guard', at('mars')), ship('s', 'Ares', at('mars')), ship('c', 'Chaser', at('earth'))], plan = planCourse(first[2], { ref: 's' }, { mode: 'intercept' }, T + 5, context(first));
+  const list = first.map((o) => (o.id === 'c' ? { ...o, motion: plan.apply(true) } : o)), c1 = context(list);
+  const joined = F.joinFleet(list, ['s'], 'g', T + 2, c1), c2 = context(joined);
+  const left = F.leaveFleet(joined, ['s'], T + 4, c2, noFaction), c3 = context(left);
+  const key = (c) => C.legData(c.byId.get('c'), 0, c).thrustKey;
+  assert.ok(key(c1));
+  assert.equal(key(c2), key(c1));
+  assert.equal(key(c3), key(c1));
+});

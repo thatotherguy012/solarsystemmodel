@@ -402,5 +402,16 @@ function perturberOfMotion(m, lookupCustom, depth) {
     return depth + 1 > 4 ? null : perturberOfMotion(kept, lookupCustom, depth + 1);
   }
   if (m.kind === 'lagrange') return perturberIdFor(m.primary === 'sun' ? m.secondary : m.primary, lookupCustom, depth + 1);
+  const rest = restStops(m);
+  if (rest && depth < 4) {
+    const of = (s) => (s.ref ? perturberIdFor(s.ref, lookupCustom, depth + 1) : perturberOfMotion(s.keptId ? lookupCustom?.(s.keptId)?.motion : s.motion, lookupCustom, depth + 1));
+    const first = of(rest[0]);
+    return rest.every((s) => of(s) === first) ? first : null;
+  }
   return null;
 }
+/**
+ * The stops of a route that never flies: that of a ship which has only joined fleets, and left them, where it was. It is as much at
+ * its world as before, so a trip to it is the same trip. Null for any other motion. (Only fleets make such routes: a trip takes time.)
+ */
+export const restStops = (m) => (m?.kind === 'route' && m.stops?.length > 1 && m.stops.every((s, i) => i === 0 || (!s.aborted && s.kind !== 'waypoint' && s.arriveJd === m.stops[i - 1].departJd)) ? m.stops : null);

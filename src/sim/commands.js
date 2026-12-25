@@ -19,7 +19,7 @@ import {
   thrustSetup, driveOf, nameOf, customPosition, velocityOf, DEFAULT_ACCEL_G, problemOf, problemIfSaved, carrierAt,
 } from './custom.js';
 import { endBurn, solutionPeakSpeed } from './legPhysics.js';
-import { leaveForCourse, stayAt } from './fleets.js';
+import { leaveForCourse, stayAt, problemAfter } from './fleets.js';
 
 const clone = (x) => structuredClone(x);
 
@@ -114,7 +114,7 @@ function destStopFor(target) {
  */
 export function finalCourse(obj, plan, objects) {
   const motion = plan.apply(true);
-  const p = problemIfSaved({ ...obj, motion }, objects);
+  const p = problemAfter({ ...obj, motion }, objects);
   return p ? { ok: false, reason: `with this course, ${(p.root ?? p).why}` } : { ok: true, motion };
 }
 

@@ -17,8 +17,9 @@ import { vsub, vlen } from '../astro/vec3.js';
 import { AU_KM } from '../astro/constants.js';
 import {
   createContext, carrierAt, isJoined, isWaypoint, isHold, legSpec, routePhase, routeState, terminalDrift,
-  customPosition, velocityOf, positionOf, stopStateOf, hostWorldId, existsAt, isSetAside, dependentsOf, settleDrift, checkTrips, stopFrameBodyOf, nameOf, driveOf, DEFAULT_ACCEL_G, alongLeg,
+  customPosition, velocityOf, positionOf, stopStateOf, hostWorldId, existsAt, isSetAside, dependentsOf, settleDrift, checkTrips, stopFrameBodyOf, nameOf, driveOf, DEFAULT_ACCEL_G, alongLeg, problemIfSaved,
 } from './custom.js';
+import { hasBody } from './ephemeris.js';
 import { workOut } from './upgradeRoutes.js';
 
 /** What can be a member of a fleet: things that fly. (A fleet joined to a fleet is attached, not a member.) */
@@ -194,7 +195,7 @@ function historyUntil(o, jd, ctx) {
     return [...m.stops.slice(0, ph.leg + 1).map(clone), waypointAt(st, jd, { aborted: planned(m.stops[ph.leg + 1]) })];
   }
   const keep = m.stops.slice(0, (ph.stop ?? 0) + 1).map(clone), end = keep[keep.length - 1];
-  if (ph.kind === 'arrived' && terminalDrift(o, ctx)) {
+  if (ph.kind === 'arrived' && terminalDrift(o, ctx) && !(isWaypoint(end) && end.arriveJd === jd)) {
     const st = routeState(o, jd, ctx);
     end.departJd = end.arriveJd ?? jd;
     return [...keep, waypointAt(st, jd, { leg: { profile: 'drift' } })];
@@ -375,10 +376,36 @@ export function joinFleet(objects, ids, fleetId, jd, ctx) {
  * in words; or null. It is tried on a copy.
  */
 export function joinProblem(objects, ids, fleetId, jd, ctx) {
-  const c = createContext(joinFleet(objects, ids, fleetId, jd, ctx));
+  const next = joinFleet(objects, ids, fleetId, jd, ctx), c = createContext(next);
   checkTrips(c);
-  const p = [...c.problems].find(([id, x]) => !ctx.problems.has(id) && x.kind !== 'depends') ?? [...c.problems].find(([id]) => !ctx.problems.has(id));
-  return p ? `${p[1].why[0].toUpperCase()}${p[1].why.slice(1)}.` : null;
+  const p = newProblem(c, ctx)?.[1] ?? followProblem(next, ctx);
+  return p ? `${p.why[0].toUpperCase()}${p.why.slice(1)}.` : null;
+}
+/** The first object that is set aside in one version of the story and not in another, one that is itself at fault if there is one. */
+function newProblem(now, before) {
+  const list = [...now.problems].filter(([id]) => !before.problems.has(id));
+  return list.find(([, x]) => x.kind !== 'depends') ?? list[0] ?? null;
+}
+/**
+ * Would the ships that leave a fleet later be left without a place once they are brought up to date (followFleets)? So it is
+ * when a fleet is sent to a ship that leaves it only afterwards: the ship would be on its way to itself.
+ */
+export function followProblem(next, before) {
+  const r = followFleets(next, before);
+  if (!r.moved.length && !r.missed.length) return null;
+  const was = createContext(next), c = createContext(r.objects);
+  checkTrips(was); checkTrips(c);
+  const p = newProblem(c, was);
+  if (!p) return null;
+  const { name } = c.byId.get(p[0]);
+  const why = `${name} leaves its fleet at a later date, and its way from there would lead back to itself`, advice = `Choose another destination, or change first what ${name} does later.`;
+  return { kind: 'circle', why, advice, root: { kind: 'circle', why, advice } };
+}
+/** Why an object cannot be saved like this (problemIfSaved of custom.js), the ships that leave or join its fleet later included; or null. */
+export function problemAfter(candidate, objects) {
+  const p = problemIfSaved(candidate, objects);
+  if (p || !objects.some((o) => o.id === candidate.id) || !anyDated(objects)) return p;
+  return followProblem(objects.map((o) => (o.id === candidate.id ? candidate : o)), createContext(objects));
 }
 /** Take ships out of their fleet, or fleets from the one they are attached to, at a date. `factionOf(id)`: their faction then. */
 export function leaveFleet(objects, ids, jd, ctx, factionOf) {
@@ -416,26 +443,35 @@ function itinerary(X, from, until, keepJoined, ctx) {
   const ph = from === -Infinity ? { kind: 'before', stop: 0 } : routePhase(m, from);
   if (ph.stop == null || (ph.kind === 'arrived' && terminalDrift(X, ctx))) return null;
   const p = ph.stop, stops = [];
+  const flewOn = until !== Infinity ? terminalDrift(X, ctx) : null; // (it flew through its last stop, or cut its engines: it does not stay there)
   for (let i = p; i < m.stops.length; i++) {
-    const s = plain(m.stops[i], i);
+    const s = plain(m.stops[i], i), last = m.stops[i];
     if (i === p && from !== -Infinity) { delete s.leg; delete s.flyby; delete s.aborted; s.arriveJd = from; s.left = true; }
     if (i > p && s.arriveJd != null && s.arriveJd >= until) {
       // it was left on the way there: the trip up to that moment
-      if (s.arriveJd === until && !s.aborted) { s.departJd = until; stops.push(s); return { stops, cutAt: null }; }
+      if (s.arriveJd === until && !s.aborted) { s.departJd = until; stops.push(s); return { stops, cutAt: null, last }; }
       return { stops, cutAt: s };
     }
     stops.push(s);
-    if (s.departJd == null || s.departJd >= until) { s.departJd = until === Infinity ? s.departJd : until; return { stops, cutAt: null }; }
+    if (flewOn && i === m.stops.length - 1) {
+      if (s.arriveJd == null || s.arriveJd >= until) return null;
+      settleDrift(X, until, ctx);
+      s.departJd = s.arriveJd;
+      stops.push(waypointAt({ r: customPosition(X, until, ctx), v: velocityOf(X.id, until, ctx) }, until, { leg: { profile: 'drift' } }));
+      return { stops, cutAt: null };
+    }
+    if (s.departJd == null || s.departJd >= until) { s.departJd = until === Infinity ? s.departJd : until; return { stops, cutAt: null, last }; }
   }
-  if (until !== Infinity) { if (terminalDrift(X, ctx)) return null; stops[stops.length - 1].departJd = until; }
+  if (until !== Infinity) stops[stops.length - 1].departJd = until;
   return { stops, cutAt: null };
 }
 
 /**
  * An object that was in the fleet X, now that X is to go: it makes X's trips as its own, on the same dates.
+ * @param {boolean} [asKept] leave its stays in a route as they are: the general rule of deleting then keeps X's own course for them
  * @returns {Object} the object; a stay that could not be rewritten is left in it, for the general rule of deleting
  */
-export function onItsOwn(o, X, ctx) {
+export function onItsOwn(o, X, ctx, asKept = false) {
   let motion = o.motion, now = o;
   const own = isFleet(o);
   const stays = staysOf(o).filter((b) => b.fleet === X.id);
@@ -444,7 +480,7 @@ export function onItsOwn(o, X, ctx) {
     const m = X.motion || {};
     motion = clone(m);
     if (!own) { delete motion.joined; for (const s of motion.stops ?? []) delete s.joined; }
-  } else {
+  } else if (!asKept) {
     for (const b of [...stays].reverse()) { // (from the last to the first, so that the numbers of the stops hold)
       const stops = motion.stops.slice(), next = stops[b.stop + 1];
       if (b.stop > 0 && stops[b.stop].leg?.profile !== HOP.profile) continue; // (a trip leads to the fleet itself)
@@ -461,6 +497,16 @@ export function onItsOwn(o, X, ctx) {
           put.push(whole);
           skip = 2;
         } else put.push(waypointAt(stopStateOf({ ref: X.id }, b.until, ctx), b.until, { aborted: planned(it.cutAt) }));
+      } else if (next) {
+        // it left at the very moment X set out, and made that trip to its end: X's stops of that moment come with it
+        const along = alongLeg(stops[b.stop], next.aborted ?? next, ctx), from = X.motion.stops?.indexOf(it.last) ?? -1;
+        if (along?.obj.id === X.id && from >= 0) {
+          for (let k = from + 1; k <= along.leg; k++) { const s = clone(X.motion.stops[k]); if (!own) delete s.joined; if (k === along.leg) s.departJd = b.until; put.push(s); }
+          const whole = clone(next);
+          delete (whole.aborted ?? whole).leg.along;
+          put.push(whole);
+          skip = 2;
+        }
       }
       stops.splice(b.stop, skip, ...put);
       motion = { ...motion, stops };
@@ -528,6 +574,11 @@ export function followFleets(objects, before) {
 function rejoin(o, b, ctx) {
   if (b.from === -Infinity || b.stop === 0) return null;
   const stops = o.motion.stops, prev = stops[b.stop - 1], own = stops[b.stop];
+  // (a trip before it has become longer: it is still on its way on the day it was to join, and stays where that trip ends)
+  if (own.leg?.profile === HOP.profile && prev.arriveJd != null && prev.arriveJd > own.arriveJd) {
+    const there = { ...clone(prev), departJd: isWaypoint(prev) ? prev.arriveJd : null };
+    return { obj: { ...o, motion: tidy({ ...o.motion, stops: [...stops.slice(0, b.stop - 1).map(clone), there] }) }, missed: { id: o.id, fleet: b.fleet, jd: own.arriveJd } };
+  }
   if (own.leg?.profile !== HOP.profile || own.arriveJd !== prev.departJd) return null; // (it flew to the fleet)
   // where the ship is just before, without the stay
   const alone = tidy({ ...o.motion, stops: [...stops.slice(0, b.stop - 1).map(clone), { ...clone(prev), departJd: isWaypoint(prev) ? prev.departJd : null }] });
@@ -557,12 +608,21 @@ function releave(o, b, ctx, before) {
   let tail = stops.slice(b.stop + 1).map(clone);
   const fresh = stopsAfterLeaving(b.fleet, b.until, ctx);
   if (!fresh) return null;
-  if (next.left) {
+  // (it went straight over to another fleet that has been deleted since, whose course is kept: is that still where this one is?)
+  const over = !next.left && !isJoined(next) && !next.aborted && next.leg?.profile === HOP.profile && next.arriveJd === b.until;
+  if (over && besides(next, b, ctx)) return null;
+  if (next.left || over) {
     // it stayed where the fleet was: it stays where the fleet is now, or finishes the trip the fleet is now on
     const [place] = fresh;
     if (place.left) { place.departJd = isWaypoint(place) ? b.until : tail[0].departJd; if (tail[0].parkAltKm != null) place.parkAltKm = tail[0].parkAltKm; }
     else place.departJd = tail[0].departJd == null ? null : Math.max(tail[0].departJd, place.arriveJd);
-    tail = [place, ...tail.slice(1)];
+    const rest = tail.slice(1);
+    // (it drifted on from there with its engines off: from a place where it is at rest it does not, nor for no time at all)
+    while (place.left && rest.length && isWaypoint(rest[0]) && rest[0].leg?.profile === 'drift' && !rest[0].aborted && (!isWaypoint(place) || rest[0].arriveJd === b.until)) {
+      const w = rest.shift();
+      if (!isWaypoint(place)) place.departJd = rest.length ? w.departJd : null;
+    }
+    tail = [place, ...rest];
   } else if (isJoined(next)) {
     return null; // (straight into another fleet: whether it still can is asked there, see rejoin)
   } else {
@@ -575,6 +635,13 @@ function releave(o, b, ctx, before) {
   const again = workOut({ ...o, motion: { ...o.motion, stops: [...head, ...tail] } }, ctx, b.stop);
   if (JSON.stringify(again.motion) === JSON.stringify(o.motion)) return null;
   return { obj: again };
+}
+/** Is a stop at the world where the fleet is when a stay ends, or at the same point? */
+function besides(stop, b, ctx) {
+  const id = stop.keptId ?? stop.ref, there = worldAt(b.fleet, b.until, ctx);
+  if (there && (hasBody(id) ? id : id && worldAt(id, b.until, ctx)) === there) return true;
+  const p = stopStateOf(stop, b.until, ctx)?.r, q = positionOf(b.fleet, b.until, ctx);
+  return !!p && !!q && vlen(vsub(p, q)) * AU_KM < TOGETHER_KM;
 }
 /** Does what follows a stay fit what the fleet is doing when it ends? (True after it has been worked out again.) */
 function leavesSoundly(o, b, ctx) {

@@ -26,7 +26,7 @@ import { lambert, propagateUniversal, brachistochroneFraction, brachistochroneTi
 import { lagrangePoint } from '../astro/lagrange.js';
 import { interpolateSamples } from '../astro/nbody.js';
 import { solveRendezvous, solveIntercept } from '../astro/maneuver.js';
-import { hasBody, getState, getStateUncached, getPosition, getMu, getBody, perturberIdFor } from './ephemeris.js';
+import { hasBody, getState, getStateUncached, getPosition, getMu, getBody, perturberIdFor, restStops } from './ephemeris.js';
 import { requestTrajectory, peekTrajectory, isTrajectoryPending, computeTrajectoryNow, trajGeneration, trajectoryKey, stateKey } from './trajectory.js';
 
 /** How deep other modules follow references when they ask what a trip depends on (src/sim/upgradeRoutes.js, observer.js). */
@@ -750,6 +750,12 @@ export function stopFrameBody(ref, ctx, depth = 0) {
 }
 /** The same for a motion at depth `depth` (a kept parent counts as one more object in the chain, as it did when it existed). */
 function motionFrameBody(m, ctx, depth) {
+  const rest = restStops(m); // (a ship that has only joined and left fleets where it was)
+  if (rest) {
+    if (depth + 1 > MAX_DEPTH) return null;
+    const of = (s) => (s.ref ? stopFrameBody(s.ref, ctx, depth + 1) : motionFrameBody((stopStandIn(s) ?? s).motion, ctx, depth + 1)), first = of(rest[0]);
+    return rest.every((s) => of(s) === first) ? first : null;
+  }
   if (m?.kind !== 'orbit' && m?.kind !== 'colocated') return null;
   const g = parentStandIn(m);
   if (!g) return stopFrameBody(m.parent, ctx, depth + 1);

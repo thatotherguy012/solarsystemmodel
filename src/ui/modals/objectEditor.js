@@ -10,9 +10,9 @@ import { store, newId, upsertObject, selectAndFocus } from '../../sim/store.js';
 import { getBody, equatorialPlane, getPosition } from '../../sim/ephemeris.js';
 import {
   OBJECT_TYPES, TYPE_GLYPHS, DRIVE_TYPES, DEFAULT_ACCEL_G, resolveRoute, positionOf, muOf, nameOf, nameOfStop, idExists,
-  driveOf, isWaypoint, isHold, isKeptPlace, legSpec, problemIfSaved, problemOf, motionLost, hasKeptParent, keptPlaceLost, motionSummary, isJoined,
+  driveOf, isWaypoint, isHold, isKeptPlace, legSpec, problemOf, motionLost, hasKeptParent, keptPlaceLost, motionSummary, isJoined,
 } from '../../sim/custom.js';
-import { groupsNow, staysOf, FLEET_SHIPS } from '../../sim/fleets.js';
+import { groupsNow, staysOf, FLEET_SHIPS, problemAfter } from '../../sim/fleets.js';
 import { newsText, changeFaction } from '../fleetUi.js';
 import { onTrajectoryUpdate } from '../../sim/trajectory.js';
 import { ballisticSummary, auditSummary, thrustSummary, stopGravity } from '../../sim/legPhysics.js';
@@ -832,7 +832,7 @@ export function openObjectEditor(app, id = null, prefill = null) {
     // Saved like this, could it be worked out? Not if it is placed at, or travels to, something that is set aside,
     // or if it would close a circle (its trip ends at a ship whose own trip ends at it). Refused here, with the reason.
     if (motion && !errors.length) {
-      const p = problemIfSaved({ ...(existing ?? {}), id: d.id, name: d.name.trim() || 'This object', type: d.type, motion }, store.get().objects);
+      const p = problemAfter({ ...(existing ?? {}), id: d.id, name: d.name.trim() || 'This object', type: d.type, motion }, store.get().objects);
       if (p) errors.push(`This cannot be worked out: ${(p.root ?? p).why}. ${(p.root ?? p).advice}`);
     }
     return { motion, errors, warnings, info, from, until };

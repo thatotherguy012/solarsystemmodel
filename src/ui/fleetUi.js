@@ -194,7 +194,7 @@ export function askNewFleet(app, ids = []) {
     const first = at.ctx.byId.get(list[0]), faction = g.factionOf(list[0]);
     const fleet = { id: newId(), name: name.value.trim() || 'New fleet', type: 'fleet', color: first.color, notes: '', tags: [], existsFromJd: null, existsUntilJd: null, showPath: true, motion: place.motion, ...(first.drive ? { drive: first.drive } : {}), ...(faction ? { faction } : {}) };
     const step = formFleet(fleet, list, { fromStart });
-    app.undoToast(`${fleet.name} is formed at ${place.where} with ${count(list.length, 'ship')}${fromStart ? '' : ', from this date on'}. Select it to send it somewhere.`, step, { ms: 9000 });
+    app.undoToast(`${fleet.name} is formed at ${place.where} with ${count(list.length, 'ship')}${fromStart ? '' : ', from this date on'}. Select it to send it somewhere. ${newsText()}`.trim(), step, { ms: 9000 });
     app.pick(fleet.id);
     return null;
   }

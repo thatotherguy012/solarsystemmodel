@@ -40,8 +40,9 @@
 // set aside, with nothing pointing at the deleted thing.
 import {
   isHold, isSetAside, nameOf, parentName, routePhase, referencedIds, directRefs, positionOf, checkTrips, DRIVE_TYPES,
-  keptRefsOf, keptDef, defineKept, keptName, isKeptId, isJoined, carrierAt,
+  keptRefsOf, keptDef, defineKept, keptName, isKeptId, isJoined, carrierAt, createContext, stopFrameBody,
 } from './custom.js';
+import { perturberIdFor } from './ephemeris.js';
 import { onItsOwn, isFleet, staysOf } from './fleets.js';
 
 const clone = (x) => structuredClone(x);
@@ -286,13 +287,42 @@ function stopWithout(s, X, K, where) {
  * @returns {{objects:Object[], changed:string[]}} the new list, and the ids of the objects that were rewritten
  */
 export function withoutObject(id, objects, ctx) {
+  // Ships of a deleted fleet make its trips as their own. Whether that is the very same course is then looked at, ship by ship; for one
+  // where it is not (some tangle of trips that involve one another), the fleet's course is kept as for any other thing.
+  const asKept = new Set();
+  for (let k = 0; ; k++) {
+    const r = rewritten(id, objects, ctx, asKept);
+    if (!r.onOwn.size || k > 8) return { objects: r.objects, changed: r.changed };
+    const after = createContext(r.objects), wrong = [...r.onOwn].filter((x) => !asKept.has(x) && !sameCourse(x, ctx, after, ctx.byId.get(id)));
+    if (!wrong.length) return { objects: r.objects, changed: r.changed };
+    for (const x of wrong) asKept.add(x);
+  }
+}
+
+/** Is an object at the same place at every date in two versions of the story, and at the same world for trips to it? (X: what goes.) */
+function sameCourse(id, before, after, X) {
+  const at = (c) => [perturberIdFor(id, (x) => c.byId.get(x) ?? keptDef(x)), stopFrameBody(id, c)].join('|');
+  if (at(before) !== at(after)) return false;
+  const marks = [before.byId.get(id), after.byId.get(id), X].flatMap((o) => (o.motion?.stops ?? []).flatMap((s) => [s.arriveJd, s.departJd])).filter(Number.isFinite).sort((a, b) => a - b);
+  if (!marks.length) return true;
+  const apart = (t) => { const p = positionOf(id, t, before), q = positionOf(id, t, after); return p && q ? Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) : Infinity; };
+  // (at the very moment of an arrival the place is that of the thing arrived at, some metres from the course that was worked out)
+  if (marks.some((t) => !(apart(t) < 7e-9))) return false; // (a kilometre)
+  const dates = marks.flatMap((t, i) => [t - 1e-3, t + 1e-3, ...(marks[i + 1] > t + 0.01 ? [t + (marks[i + 1] - t) * 0.31, t + (marks[i + 1] - t) * 0.77] : [])]);
+  for (const t of new Set([marks[0] - 30, ...dates, marks[marks.length - 1] + 40, marks[marks.length - 1] + 900])) {
+    if (!(apart(t) < 3e-15)) return false; // (half a millimetre)
+  }
+  return true;
+}
+
+function rewritten(id, objects, ctx, asKept) {
   const X = ctx.byId.get(id);
   let rest = objects.filter((o) => o.id !== id);
-  if (!X) return { objects: rest, changed: [] };
+  if (!X) return { objects: rest, changed: [], onOwn: new Set() };
   const raw = noPlaceToKeep(X, ctx) ? null : slimMotion(X.motion);
   // its ships, and fleets attached to it, make its trips as their own from here on
   const onOwn = new Set();
-  if (raw && isFleet(X)) rest = rest.map((o) => { const x = onItsOwn(o, X, ctx); if (x !== o) onOwn.add(o.id); return x; });
+  if (raw && isFleet(X)) rest = rest.map((o) => { const x = onItsOwn(o, X, ctx, asKept.has(o.id)); if (x !== o) onOwn.add(o.id); return x; });
   // The name X's motion is kept under says all that the kept motion depends on: the same name is the same motion, in
   // every version of the story.
   const nameX = raw ? keptName(`${id}|${X.name}|${JSON.stringify(raw)}`) : null;
@@ -322,7 +352,7 @@ export function withoutObject(id, objects, ctx) {
     if (!onOwn.has(o.id)) changed.push(o.id);
     return { ...o, motion: slimMotion(motionWithout(o.motion, X, K, where)) };
   });
-  return { objects: out, changed };
+  return { objects: out, changed, onOwn };
 }
 
 // ---------------------------------------------------------------------------------------------- kept motions in the story
